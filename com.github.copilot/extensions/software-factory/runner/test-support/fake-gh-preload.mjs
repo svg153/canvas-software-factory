@@ -4,7 +4,8 @@
 // proceso hijo para simular la CLI `gh` sin binario ni red:
 //  - SF_TEST_FAKE_GH_LOG      archivo donde se registran las llamadas (JSON por línea)
 //  - SF_TEST_FAKE_GH_COUNTER  archivo con el contador de números de issue (multi-proceso)
-//  - SF_TEST_FAKE_GH_MODE     "fail" -> exit 1 con stderr de error; "garbage" -> stdout no-URL
+//  - SF_TEST_FAKE_GH_MODE     "fail" -> exit 1 con stderr de error; "garbage" -> stdout no-URL;
+//                             "ratelimit" -> exit 1 con stderr de rate limit (fallo transitorio)
 // Cualquier otro comando distinto de "gh" se delega al execFile real.
 // El código de producción (lib/gh.mjs) no lee ninguna de estas variables: si se
 // retira la simulación, no queda nada que "contamine" el estado, porque nunca
@@ -37,6 +38,12 @@ function simulateGh(args) {
       const err = new Error(`Command failed: gh ${args.join(" ")}`);
       err.code = 1;
       err.stderr = "error: gh auth could not complete";
+      return { err, stdout: "", stderr: err.stderr };
+    }
+    if (MODE === "ratelimit") {
+      const err = new Error(`Command failed: gh ${args.join(" ")}`);
+      err.code = 1;
+      err.stderr = "HTTP 429: You have exceeded a secondary rate limit";
       return { err, stdout: "", stderr: err.stderr };
     }
     const stdout = MODE === "garbage"

@@ -129,6 +129,14 @@ repo with `--force` (see contract below).
   validated as an issue URL *before* anything is persisted. The repo slug
   `owner/name` is validated before touching the CLI, so a misconfigured state can
   never create issues against the runner's cwd.
+- **The issues phase never advances without an explicit outcome.** If a run created
+  zero issues and at least one `gh issue create` failed, `next`/`advance` stays in
+  the `issues` phase (`advance.blocked = true`, plus a note and an event) instead of
+  silently skipping to `implement`. Each failure is classified as *transient*
+  (rate limit, HTTP 429/5xx, network/timeout) or *deterministic*: deterministic
+  failures with an identical signature are skipped until the draft changes, while
+  transient ones are retried on every run, incrementing `attempts` in
+  `state.issue_failures`; a successful create clears the failure record.
 - **`state.json` is written atomically** (unique temp file + rename): a crash mid
   write leaves the previous state intact. It does not protect against concurrent
   lost updates; drive one factory per repo from one process at a time.

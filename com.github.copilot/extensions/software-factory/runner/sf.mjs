@@ -188,6 +188,24 @@ async function advance(state, { dryRun = isDryRun() } = {}) {
     });
     preview.issues = created;
     preview.failures = created.failures;
+    // Gate: con 0 issues creadas y fallos NO se avanza a implement (se quedaría
+    // sin work orders y la fábrica seguiría como si hubiera progreso). Sí se
+    // avanza si el draft está vacío (outcome explícito: nada que crear) o si la
+    // creación fue parcial (implement tiene trabajo real). Los fallos transitorios
+    // se reintentan en el siguiente next; los deterministas exigen corregir el
+    // draft o limpiar issue_failures — el mensaje lo dice.
+    if (created.length === 0 && created.failures.length > 0) {
+      preview.blocked = true;
+      const msg = `issues phase bloqueada: 0 issues creadas, ${created.failures.length} fallo(s) ` +
+        `(${created.failures.map((f) => f.title).join(", ")}). La fábrica se queda en issues: ` +
+        `corrige el draft o limpia issue_failures en state.json y vuelve a ejecutar next.`;
+      if (!dryRun) {
+        work.notes = (work.notes || "") + `\n${msg}`;
+        await logEvent(work.repo_path, msg);
+        await saveState(work.repo_path, work);
+      }
+      return preview;
+    }
     if (!dryRun) await logEvent(work.repo_path, `issues phase: ${created.length} issues`);
   }
   if (work.phase === "review") {
@@ -313,6 +331,9 @@ Comandos:
       (done exige informe no vacio en result_file; --force es la alternativa explicita)
   issues <repo> [--dry|--dry-run]  (crea issues del draft + añade al Project; la simulacion
       no escribe en state.issues ni llama a gh: solo devuelve la previsualizacion)
+      La fase issues avanza a implement solo si hubo issues creadas o un fallo explicito;
+      con 0 creadas y fallos, next/advance se queda en issues (advance.blocked) y los
+      fallos transitorios (rate limit, red) se reintentan en cada ejecucion.
   advance <repo> [--dry|--dry-run] (fuerza avance de fase; en simulacion solo previsualiza,
       NO avanza ni guarda: la fase real sigue intacta para la ejecucion posterior)
 Simulacion: --dry y --dry-run son equivalentes y se admiten SOLO en next/advance/issues.

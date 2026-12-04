@@ -1216,6 +1216,127 @@ test("gh exit code decides: stderr noise with 0 succeeds, exit 1 aborts, garbage
   assert.ok(existsSync(stateFile), "state.json sigue íntegro");
 });
 
+test("transient gh failures retry every run while deterministic ones stay skipped", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-transient-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  await mkdir(join(tempDir, ".software-factory"));
+  await writeFile(join(tempDir, ".software-factory", "issues-draft.json"), JSON.stringify({
+    issues: [{ title: "Flaky" }, { title: "Broken" }],
+  }));
+  const state = { repo_path: tempDir, repo: "org/repo", project_id: "", issues: [] };
+
+  const rateLimitError = () => {
+    const e = new Error("Command failed: gh issue create --title Flaky");
+    e.code = 1;
+    e.stderr = "HTTP 429: You have exceeded a secondary rate limit";
+    return e;
+  };
+  let issueCalls = [];
+  const runGh = async (args) => {
+    if (args[0] === "issue") {
+      const title = args[args.indexOf("--title") + 1];
+      issueCalls.push(title);
+      if (title === "Flaky") throw rateLimitError();
+      if (title === "Broken") throw new Error("boom");
+    }
+    return "";
+  };
+
+  const first = await createIssuesFromDraft(state, { runGh });
+  assert.deepEqual(first.failures.map((f) => f.title), ["Flaky", "Broken"]);
+  assert.equal(first.failures[0].transient, true, "rate limit se clasifica como transitorio");
+  assert.equal(first.failures[1].transient, false, "error genérico sigue siendo determinista");
+  assert.equal(state.issue_failures.Flaky.attempts, 1);
+
+  // Segunda ejecución: el transitorio se reintenta (nunca se salta); el
+  // determinista idéntico sigue saltado sin gastar llamadas gh.
+  issueCalls = [];
+  const second = await createIssuesFromDraft(state, { runGh });
+  assert.deepEqual(second.failures.map((f) => f.title), ["Flaky", "Broken"]);
+  assert.equal(second.failures[0].skipped, undefined, "un fallo transitorio jamás se salta permanentemente");
+  assert.equal(second.failures[1].skipped, true);
+  assert.deepEqual(issueCalls, ["Flaky"], "solo el transitorio se reintenta");
+  assert.equal(state.issue_failures.Flaky.attempts, 2, "el contador de intentos crece por reintento");
+  assert.equal(state.issue_failures.Broken.attempts, 1);
+
+  // Tercera ejecución: el rate limit se resuelve y la issue se crea; el éxito
+  // limpia el registro de fallos.
+  const recoverGh = async (args) => {
+    const title = args[args.indexOf("--title") + 1];
+    if (title === "Flaky") return "https://github.com/org/repo/issues/9";
+    throw new Error("boom");
+  };
+  const third = await createIssuesFromDraft(state, { runGh: recoverGh });
+  assert.deepEqual(third.map((i) => i.title), ["Flaky"]);
+  assert.equal(state.issue_failures.Flaky, undefined, "el éxito limpia el registro de fallos");
+  assert.deepEqual(state.issues.map((i) => i.title), ["Flaky"]);
+});
+
+test("issues phase gate: 0 created with failures blocks the advance and a transient recovers", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-issues-gate-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  const repo = join(tempDir, "repo");
+  await mkdir(repo);
+  const logPath = join(tempDir, "gh-calls.log");
+  const runWith = (mode, ...args) => execFileAsync(process.execPath, [runnerPath, ...args], {
+    env: ghEnv(tempDir, mode || undefined),
+  });
+
+  await runWith("", "init", repo, "--repo", "org/repo", "--rounds", "1");
+  await runWith("", "start", repo);
+  await writeFile(join(repo, ".software-factory", "issues-draft.json"), JSON.stringify({ issues: [{ title: "Alpha" }] }));
+
+  // Ciclo real hasta grill y advance explícito hasta la fase issues.
+  let out = JSON.parse((await runWith("", "next", repo)).stdout);
+  let iterations = 0;
+  while (out.phase !== "grill" && out.status === "running" && iterations++ < 20) {
+    for (const task of out.tasks || []) await runWith("", "complete", repo, task.id, "--force");
+    out = JSON.parse((await runWith("", "next", repo)).stdout);
+  }
+  assert.equal(out.phase, "grill");
+  for (const task of out.tasks || []) await runWith("", "complete", repo, task.id, "--force");
+  await runWith("", "advance", repo);
+  assert.equal((await loadState(repo)).phase, "issues");
+
+  // gh con rate limit: next bloquea la fase issues en vez de avanzar a implement.
+  const blocked = JSON.parse((await runWith("ratelimit", "next", repo)).stdout);
+  assert.equal(blocked.phase, "issues", "la fábrica se queda en issues");
+  assert.deepEqual(blocked.tasks, [], "sin tasks sin issues creadas");
+  assert.equal(blocked.advance.blocked, true);
+  assert.equal(blocked.advance.advanced, false);
+  assert.equal(blocked.advance.to, "issues");
+  assert.equal(blocked.advance.failures[0].transient, true);
+  assert.deepEqual((await loadState(repo)).issues, [], "0 issues creadas con gh caído");
+  const st1 = await loadState(repo);
+  assert.equal(st1.issue_failures.Alpha.attempts, 1);
+  assert.match(st1.notes, /issues phase bloqueada/);
+  const events1 = await readFile(join(repo, ".software-factory", "events.log"), "utf8");
+  assert.match(events1, /issues phase bloqueada: 0 issues creadas, 1 fallo\(s\) \(Alpha\)/);
+
+  // Rate limit persistente: cada next reintenta (no salta) y suma intentos.
+  const blocked2 = JSON.parse((await runWith("ratelimit", "next", repo)).stdout);
+  assert.equal(blocked2.phase, "issues");
+  assert.equal(blocked2.advance.failures[0].skipped, undefined, "el transitorio no se salta");
+  assert.equal((await loadState(repo)).issue_failures.Alpha.attempts, 2);
+  const creates = (await ghCalls(logPath)).filter((a) => a[0] === "issue" && a[1] === "create");
+  assert.equal(creates.length, 2, "cada next reintenta la issue transitoria");
+
+  // Recuperación: gh vuelve a la normalidad, la fase avanza a implement y el
+  // siguiente next emite la task del issue creado.
+  const recovered = JSON.parse((await runWith("", "next", repo)).stdout);
+  assert.equal(recovered.phase, "implement");
+  assert.equal(recovered.advance.to, "implement");
+  assert.equal(recovered.advance.advanced, true);
+  assert.deepEqual(recovered.tasks, [], "la transición no emite tasks en la misma pasada");
+  const emitted = JSON.parse((await runWith("", "next", repo)).stdout);
+  assert.equal(emitted.phase, "implement");
+  assert.equal(emitted.tasks.length, 1);
+  assert.match(emitted.tasks[0].title, /Alpha/);
+  assert.deepEqual((await loadState(repo)).issues.map((i) => i.title), ["Alpha"]);
+  const events2 = await readFile(join(repo, ".software-factory", "events.log"), "utf8");
+  assert.match(events2, /issues phase: 1 issues/);
+});
+
 test("repoSlug validates owner/name before touching gh; invalid slug creates nothing", async (t) => {
   assert.equal(repoSlug({ repo: "org/repo" }), "org/repo");
   for (const bad of [{ repo: "org" }, { repo: "" }, { repo: "a/b/c" }, {}]) {

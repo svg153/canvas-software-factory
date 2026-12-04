@@ -46,6 +46,17 @@ export function projectItemAddArgs(state, url) {
   ];
 }
 
+// Errores transitorios de gh: rate limit, 5xx, red/timeout. Se clasifica SOLO con
+// stderr (o message cuando no hay stderr) para no tropear con el título/cuerpo del
+// draft, que execFile incluye en "Command failed: ...". Un fallo transitorio se
+// reintenta en cada ejecución; uno determinista idéntico se salta hasta cambio explícito.
+const TRANSIENT_ISSUE_FAILURE_RE =
+  /(rate limit|secondary rate|abuse detection|http 429|\b429\b|http 5\d\d|\b5\d\d\b|timeout|timed out|econn|socket hang|network|temporar|try again|service unavailable|bad gateway)/i;
+export function isTransientIssueFailure(e) {
+  const text = String(e?.stderr || e?.message || "");
+  return TRANSIENT_ISSUE_FAILURE_RE.test(text);
+}
+
 // Slug válido de GitHub: owner/name. Sin él, "--repo ." crearía issues en el cwd del
 // runner (no en el repo de la fábrica), así que se valida antes de tocar la CLI.
 export function repoSlug(state) {
@@ -125,11 +136,13 @@ export async function createIssuesFromDraft(state, {
       created.push({ title: it.title, url: "(dry-run)", number: ++nextFakeNumber, dry: true });
       continue;
     }
-    // Un fallo determinista idéntico (mismos args) no se repite en re-runs.
+    // Un fallo determinista idéntico (mismos args) no se repite en re-runs; uno
+    // transitorio NUNCA se salta permanentemente: se reintenta en cada ejecución
+    // y acumula contador de intentos para hacerlo visible.
     const signature = JSON.stringify(args);
     const prev = state.issue_failures[it.title];
-    if (prev && prev.signature === signature) {
-      created.failures.push({ title: it.title, error: prev.error, skipped: true });
+    if (prev && prev.signature === signature && !prev.transient) {
+      created.failures.push({ title: it.title, error: prev.error, skipped: true, transient: false });
       continue;
     }
     let url;
@@ -143,9 +156,18 @@ export async function createIssuesFromDraft(state, {
         throw new Error(`salida de gh issue create no utilizable para "${it.title}": ${JSON.stringify(String(url).slice(0, 200))}`);
       }
     } catch (e) {
-      state.issue_failures[it.title] = { signature, error: e.message };
-      created.failures.push({ title: it.title, error: e.message });
+      const transient = isTransientIssueFailure(e);
+      const prevSame = prev && prev.signature === signature ? prev : null;
+      const attempts = transient && prevSame?.transient ? (Number(prevSame.attempts) || 0) + 1 : 1;
+      state.issue_failures[it.title] = {
+        signature, error: e.message, transient, attempts,
+        last_at: new Date().toISOString(),
+      };
+      created.failures.push({ title: it.title, error: e.message, transient });
       addNote(`issue create failed for "${it.title}": ${e.message}`);
+      if (transient) {
+        addNote(`issue "${it.title}" falló de forma transitoria (intento ${attempts}); se reintentará en la próxima ejecución`);
+      }
       await persistState();
       continue;
     }
