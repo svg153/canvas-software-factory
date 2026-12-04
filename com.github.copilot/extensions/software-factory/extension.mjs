@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { CanvasError, createCanvas, joinSession } from "@github/copilot-sdk/extension";
 import { createFactoryService, ActionError } from "./runner/lib/service.mjs";
 import { createRepoAllowlist } from "./runner/lib/allowlist.mjs";
+import { detectRepo } from "./runner/lib/repo-detect.mjs";
 import { bootstrapPrompt } from "./runner/lib/prompts.mjs";
 import { RUNNER } from "./runner/lib/service.mjs";
 
@@ -204,27 +205,17 @@ const factoryCanvas = createCanvas({
   ],
   async open({ instanceId, input, session: sessionCtx }) {
     // El host de extensiones puede estar en una sesión de chat con un repo asociado.
-    // Usar input.repo (previo) o sessionCtx.workingDirectory (fallback del runtime).
-    let repoDir = "";
-    try {
-      repoDir = input?.repo ? allowlist.authorize(input.repo) : "";
-    } catch {
-      /* no es allowlist: seguir */
-    }
-    if (!repoDir && sessionCtx?.workingDirectory) {
-      const wd = sessionCtx.workingDirectory;
-      // Si hay workspacePath, workingDirectory debe estar dentro (worktrees son problema).
-      // Si no, validar como workspace git independiente.
-      if (session.workspacePath && !repoIsGitWorkspace(wd)) {
-        session.log(`workingDirectory fuera de workspace: ${wd}`, { level: "warning" });
-      } else {
-        try {
-          repoDir = allowlist.authorize(wd);
-        } catch {
-          // fuera de allowlist + no workspace git → seguir vacío (UI muestra aviso)
-        }
-      }
-    }
+    // Auto-detección: input.repo (previo) o sessionCtx.workingDirectory (fallback del runtime).
+    // detectRepo exige que el workingDirectory sea un workspace git ANTES de adoptarlo:
+    // sin ese gate, un host de extensiones con cwd no-git adoptaba un directorio cualquiera (#121).
+    const repoDir = detectRepo({
+      inputRepo: input?.repo,
+      workingDirectory: sessionCtx?.workingDirectory,
+      workspacePath: session?.workspacePath,
+      authorize: (dir) => allowlist.authorize(dir),
+      isGitWorkspace: repoIsGitWorkspace,
+      log: (msg, opts) => session?.log(msg, opts),
+    });
     session.log(`Canvas abierto instanceId=${instanceId}${repoDir ? " repo=" + repoDir : " (sin repo)"}`, { level: "info" });
     return {
       url: `${baseUrl}/?instanceId=${encodeURIComponent(instanceId)}&repo=${encodeURIComponent(repoDir)}`,
