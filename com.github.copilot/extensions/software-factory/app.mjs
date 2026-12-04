@@ -10,7 +10,9 @@ let lastState = null;
 let lastGithub = null;
 const LOG_CAP = 200;
 const STORE_PREFIX = "sf.";
-const TAB_NAMES = ["pipeline", "board", "graph", "order"];
+// Vistas principales (Pipeline/Ideas) + paneles del dock. selectTab conmuta todos.
+const TAB_NAMES = ["pipeline", "ideas", "board", "graph", "order", "github", "intake", "log"];
+const DOCK_TABS = new Set(["board", "graph", "order", "github", "intake", "log"]);
 
 // Persistencia defensiva: sin localStorage (modo privado, tests) todo es no-op.
 function storeGet(key) {
@@ -100,6 +102,25 @@ function clearError() {
   document.getElementById("actionError").hidden = true;
 }
 
+// Toast de éxito efímero: feedback rápido sin interrumpir (el banner sigue siendo
+// el canal de corrección para errores). Se autocierra a los 6 s y lleva botón ✕.
+function toast(message, kind = "ok") {
+  const host = document.getElementById("toasts");
+  if (!host?.appendChild) return;
+  const el = document.createElement("div");
+  el.className = `toast ${kind}`;
+  el.textContent = message;
+  const close = document.createElement("button");
+  close.className = "toast-close";
+  close.title = "Cerrar aviso";
+  close.textContent = "✕";
+  close.onclick = () => el.remove?.();
+  el.appendChild(close);
+  host.appendChild(el);
+  const timer = setTimeout(() => el.remove?.(), 6000);
+  timer.unref?.();
+}
+
 function setStartCard(collapsed) {
   document.getElementById("startCard").hidden = collapsed;
   const toggle = document.getElementById("configToggle");
@@ -162,6 +183,7 @@ async function action(actionName, input = {}, btn) {
       showError(`«${actionName}» falló: ${result.error}. Corrige la configuración e inténtalo de nuevo.`);
     } else {
       log(`✔ ${result.status || JSON.stringify(result).slice(0, 120)}`);
+      toast(`✔ ${result.status || "hecho"}`);
       if (result.needs_force) log(`el repo ya tiene estado: marca «Forzar reinicio» y vuelve a pulsar Init solo si quieres perder el progreso`);
       if (actionName === "play" || actionName === "init") setStartCard(true);
     }
@@ -200,6 +222,7 @@ document.getElementById("play").onclick = () => action("play", {}, document.getE
 document.getElementById("pause").onclick = () => action("pause", {}, document.getElementById("pause"));
 document.getElementById("initBtn").onclick = applyConfig;
 document.getElementById("configToggle").onclick = () => setStartCard(!document.getElementById("startCard").hidden);
+document.getElementById("drawerClose").onclick = () => setStartCard(true);
 document.getElementById("detectBtn").onclick = () => autofill();
 document.getElementById("ghBtn").onclick = () => refreshGithub();
 document.getElementById("importBtn").onclick = () => importExisting();
@@ -217,20 +240,33 @@ document.getElementById("syncBoardBtn").onclick = async () => {
   if (result && !result.error) log(`sync board: ${result.updated} item(s) actualizados${result.failures ? `, ${result.failures} fallo(s)` : ""}`);
 };
 
-// Pestañas Pipeline / Tablero / Grafo / Orden de merge.
+// Pestañas: vistas principales (Pipeline/Ideas) + paneles del dock plegable.
 const tabButtons = [...(document.getElementById("tabs")?.children || [])];
+const dockButtons = [...(document.getElementById("docktabs")?.children || [])];
+let dockOpen = false;
+
+function setDock(open) {
+  dockOpen = open;
+  const dock = document.getElementById("dock");
+  if (dock) dock.className = `dock${open ? "" : " closed"}`;
+  document.getElementById("dockToggle")?.setAttribute?.("aria-expanded", String(open));
+}
+
+document.getElementById("dockToggle").onclick = () => setDock(!dockOpen);
+
 function selectTab(name, { user = true } = {}) {
-  for (const btn of tabButtons) btn.classList.toggle("active", btn.dataset.tab === name);
+  for (const btn of [...tabButtons, ...dockButtons]) btn.classList.toggle("active", btn.dataset.tab === name);
   for (const id of TAB_NAMES) {
     const section = document.getElementById(`tab-${id}`);
     if (section) section.hidden = id !== name;
   }
+  if (DOCK_TABS.has(name)) setDock(true);
   if (user) {
     storeSet("tab", name);
     try { location.hash = `tab=${name}`; } catch { /* entorno sin hash */ }
   }
 }
-for (const btn of tabButtons) btn.addEventListener("click", () => selectTab(btn.dataset.tab));
+for (const btn of [...tabButtons, ...dockButtons]) btn.addEventListener("click", () => selectTab(btn.dataset.tab));
 
 // Filtro compartido Tablero/Grafo/Orden: ui.mjs lee #tabFilter al renderizar.
 document.getElementById("tabFilter").oninput = () => renderAll();
@@ -397,8 +433,9 @@ for (const id of ["ghrepo", "project", "projectOwner", "rounds"]) {
 }
 document.getElementById("repoInput").oninput = persistConfig;
 
-// Atajos de teclado globales: 1-4 cambian pestaña, Ctrl+Enter acciona, Esc colapsa ajustes.
-const TAB_KEYS = { 1: "pipeline", 2: "board", 3: "graph", 4: "order" };
+// Atajos de teclado globales: 1 Pipeline, 5 Ideas, 2-4 paneles del dock (abren el dock),
+// G abre/cierra el dock, Ctrl+Enter acciona, Esc cierra ajustes.
+const TAB_KEYS = { 1: "pipeline", 2: "board", 3: "graph", 4: "order", 5: "ideas" };
 document.addEventListener?.("keydown", (event) => {
   const tag = String(event.target?.tagName || "").toLowerCase();
   const inField = tag === "input" || tag === "textarea" || tag === "select";
@@ -412,6 +449,7 @@ document.addEventListener?.("keydown", (event) => {
     return;
   }
   if (inField || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.key === "g" || event.key === "G") { setDock(!dockOpen); return; }
   const name = TAB_KEYS[event.key];
   if (name) selectTab(name);
 });

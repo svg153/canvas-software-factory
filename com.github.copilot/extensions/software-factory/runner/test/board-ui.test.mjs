@@ -1,6 +1,7 @@
-// Tests del espejo de UI (ui.mjs): derivación del tablero/grafo en el navegador y
+// Tests de la UI (ui.mjs): derivación del tablero/grafo en el navegador y
 // renderizado seguro (solo textContent, enlaces https, SVG vía createElementNS).
-// La fuente canónica es runner/lib/graph.mjs; aquí se valida que el mirror coincide.
+// R3 (#105): ui.mjs ya no duplica la lógica — importa runner/lib/graph.mjs
+// (fuente canónica) y la re-exporta; estos tests ejercitan esa misma fuente.
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -48,7 +49,7 @@ const state = {
   ],
 };
 
-test("deriveBoard (mirror UI) coincide con las columnas del runner", () => {
+test("deriveBoard (ui.mjs → graph.mjs) coincide con las columnas del runner", () => {
   const board = deriveBoard(state, null);
   const col = (k) => board.columns.find((c) => c.key === k).cards.map((i) => i.number);
   assert.deepEqual(col("in_review"), [1]);

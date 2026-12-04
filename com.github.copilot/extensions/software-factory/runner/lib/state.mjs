@@ -2,6 +2,7 @@
 // Lives in <repo>/.software-factory/
 import { mkdir, readFile, writeFile, appendFile, readdir, rename, unlink, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { normTitle, unclaimedIssues } from "./graph.mjs";
 
 export const SF_DIR = ".software-factory";
 export const PHASES = ["discover", "plan", "grill", "issues", "implement", "review"];
@@ -153,9 +154,7 @@ export function failedTasks(state, phase = state.phase, round = state.round) {
   return state.tasks.filter((t) => t.phase === phase && t.round === round && t.status === "failed");
 }
 
-export function normTitle(title) {
-  return String(title ?? "").normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
-}
+export { normTitle } from "./graph.mjs";
 
 // Identidad canónica: number/url; el título normalizado solo es fallback.
 export function sameIssue(a, b) {
@@ -166,20 +165,7 @@ export function sameIssue(a, b) {
   return ta !== "" && ta === normTitle(b.title);
 }
 
-// Una issue es reclamable si no tiene tarea implement, o si la última terminó en failed.
-// done (o una tarea aún viva) la mantiene excluida; el historial de fallos se conserva.
-export function unclaimedIssues(state) {
-  const latest = new Map();
-  for (const task of state.tasks.filter((t) => t.phase === "implement")) {
-    const n = task.issue?.number || task.meta?.issue?.number;
-    if (n) latest.set(Number(n), task);
-  }
-  return (state.issues || []).filter((issue) => {
-    if (!issue.number) return false;
-    const task = latest.get(Number(issue.number));
-    return !task || task.status === "failed";
-  });
-}
+export { unclaimedIssues } from "./graph.mjs";
 let seq = 0;
 export function newTask(state, phase, title) {
   seq = state.tasks.length;

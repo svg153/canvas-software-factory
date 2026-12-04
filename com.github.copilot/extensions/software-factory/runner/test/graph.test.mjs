@@ -13,6 +13,10 @@ import {
   blockedIssues,
   issueColumn,
   deriveBoard,
+  graphLayout,
+  mergeOrder,
+  normTitle,
+  unclaimedIssues,
 } from "../lib/graph.mjs";
 
 function index(issues) {
@@ -175,4 +179,76 @@ test("deriveBoard: columnas kanban derivadas del estado + closedNumbers", () => 
   assert.deepEqual(col("done"), []);
   assert.deepEqual(deriveBoard(state, new Set([1])).columns.find((c) => c.key === "done").cards.map((i) => i.number), [1]);
   assert.equal(issueColumn(state, state.issues[0], new Set([1])), "done");
+});
+
+test("graphLayout: olas de arriba a abajo, coordenadas estables y edges por depends_on (R3)", () => {
+  const state = {
+    issues: [
+      { number: 1, title: "A", wave: 0, depends_on: [] },
+      { number: 2, title: "B", wave: 1, depends_on: [1] },
+      { number: 3, title: "C", wave: 1, depends_on: [1] },
+      { number: 4, title: "D", wave: 2, depends_on: [3] },
+      { number: "x", title: "basura" }, // número no numérico: se ignora
+    ],
+  };
+  const layout = graphLayout(state);
+  assert.equal(layout.waves, 3);
+  const byNum = new Map(layout.nodes.map((n) => [n.number, n]));
+  assert.equal(byNum.get(1).y, 20); // ola 0 arriba (pad)
+  assert.equal(byNum.get(2).y, 20 + 46 + 90); // ola 1
+  assert.equal(byNum.get(2).x, 20); // dentro de la ola, orden por número (2→col0, 3→col1)
+  assert.equal(byNum.get(3).x, 20 + 170 + 30);
+  assert.equal(byNum.get(4).y, 20 + 2 * (46 + 90)); // ola 2 abajo
+  assert.deepEqual(layout.edges, [
+    { from: 1, to: 2 }, { from: 1, to: 3 }, { from: 3, to: 4 },
+  ]);
+  assert.equal(layout.nodeW, 170);
+  assert.equal(layout.nodeH, 46);
+  assert.ok(layout.width >= 170 && layout.height >= 3 * 46 + 2 * 90);
+});
+
+test("mergeOrder: bloques por ola ascendente y número ascendente dentro (R3)", () => {
+  const state = {
+    issues: [
+      { number: 3, title: "C", wave: 1, depends_on: [1], url: "https://github.com/o/r/issues/3" },
+      { number: 2, title: "B", wave: 1, depends_on: [1], url: "https://github.com/o/r/issues/2" },
+      { number: 1, title: "A", wave: 0, depends_on: [], url: "https://github.com/o/r/issues/1" },
+      { number: 4, title: "D", wave: 2, depends_on: [3] }, // sin url
+      { number: "x", title: "basura" }, // se ignora
+    ],
+    tasks: [],
+  };
+  const order = mergeOrder(state);
+  assert.deepEqual(order.map((b) => b.wave), [0, 1, 2]);
+  assert.deepEqual(order[0].issues.map((i) => i.number), [1]);
+  assert.deepEqual(order[1].issues.map((i) => i.number), [2, 3]);
+  assert.deepEqual(order[2].issues.map((i) => i.number), [4]);
+  assert.equal(order[1].issues[0].url, "https://github.com/o/r/issues/2");
+  assert.deepEqual(order[1].issues[1].depends_on, [1]);
+  assert.deepEqual(order[2].issues[0].depends_on, [3]);
+  // waves sin definir cuentan como ola 0
+  assert.deepEqual(mergeOrder({ issues: [{ number: 5, title: "S" }] }).map((b) => b.wave), [0]);
+  // estados vacíos / undefined no revientan
+  assert.deepEqual(mergeOrder({}), []);
+  assert.deepEqual(mergeOrder(undefined), []);
+});
+
+test("normTitle y unclaimedIssues viven ahora en graph.mjs (R3, re-exportadas por state.mjs)", () => {
+  assert.equal(normTitle("  Add   Auth  MODULE "), "add auth module");
+  assert.equal(normTitle(null), "");
+  const state = {
+    issues: [
+      { number: 1, title: "A" },
+      { number: 2, title: "B" },
+      { number: 3, title: "C" },
+      { number: 4, title: "D" },
+    ],
+    tasks: [
+      { phase: "implement", issue: { number: 1 }, status: "done" },
+      { phase: "implement", issue: { number: 2 }, status: "failed" },
+      { phase: "implement", issue: { number: 3 }, status: "awaiting_agent" },
+      { phase: "review", issue: { number: 4 }, status: "done" }, // otra fase: no cuenta
+    ],
+  };
+  assert.deepEqual(unclaimedIssues(state).map((i) => i.number), [2, 4]);
 });

@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import { deriveBoard, graphLayout, mergeOrder } from "./graph.mjs";
 
 // Token aleatorio por instancia. GET / ya no lo incrusta: la UI lo pide a /token (mismo origen,
 // tras validar Host/Origin) y lo envía en `x-sf-token` en /state, /events y POST.
@@ -97,7 +98,10 @@ export function createFactoryServer({
       const requestUrl = new URL(req.url, "http://127.0.0.1");
       const path = requestUrl.pathname;
       let repoDir;
-      if (path === "/state" || path === "/events" || path === "/action") {
+      // R3 (#105): /board, /graph y /order derivan del mismo estado que /state y
+      // exigen el mismo token (son GET de lectura, mismo privilegio que /state).
+      const statePaths = new Set(["/state", "/events", "/action", "/board", "/graph", "/order"]);
+      if (statePaths.has(path)) {
         try {
           repoDir = resolveRepo(requestUrl.searchParams.get("repo") || "");
         } catch {
@@ -125,7 +129,7 @@ export function createFactoryServer({
         res.end(JSON.stringify({ token: actionToken }));
         return;
       }
-      const needsToken = path === "/state" || path === "/events" || path === "/action";
+      const needsToken = statePaths.has(path);
       if (needsToken) {
         // /events lo consume EventSource, que no puede enviar cabeceras: acepta ?token=.
         // Riesgo aceptado: solo localhost, Host/Origin validados y el token puede quedar en historial/logs locales.
@@ -137,11 +141,46 @@ export function createFactoryServer({
         res.end(await readFile(join(extensionDir, path.slice(1))));
         return;
       }
+      // R3 (#105): la UI (ui.mjs) importa runner/lib/graph.mjs como módulo puro.
+      // Ruta fija (sin interpolación de user input): mismo criterio que /ui.mjs.
+      if (req.method === "GET" && path === "/runner/lib/graph.mjs") {
+        res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(await readFile(join(extensionDir, "runner", "lib", "graph.mjs"), "utf8"));
+        return;
+      }
+      // R1: hoja de estilos externa (antes CSS inline en index.html). Solo este archivo:
+      // ninguna otra ruta de assets se sirve (mismo criterio de mínimo privilegio que /ui.mjs).
+      if (req.method === "GET" && path === "/styles.css") {
+        res.writeHead(200, { "Content-Type": "text/css; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(await readFile(join(extensionDir, "styles.css"), "utf8"));
+        return;
+      }
       if (req.method === "GET" && path === "/state") {
         ensureWatch(repoDir);
         const state = await readState(repoDir);
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify(state || { status: "missing", repo: repoDir }));
+        return;
+      }
+      // R3 (#105): derivaciones server-side sobre el mismo estado (fuente canónica
+      // graph.mjs). GET de lectura: mismo token que /state.
+      if (req.method === "GET" && (path === "/board" || path === "/graph" || path === "/order")) {
+        ensureWatch(repoDir);
+        const state = await readState(repoDir) || {};
+        let payload;
+        if (path === "/board") {
+          const closedRaw = requestUrl.searchParams.get("closed") || "";
+          const closed = new Set(
+            closedRaw.split(",").map((s) => Number(s.trim())).filter((n) => Number.isFinite(n)),
+          );
+          payload = deriveBoard(state, closed.size ? closed : undefined);
+        } else if (path === "/graph") {
+          payload = graphLayout(state);
+        } else {
+          payload = mergeOrder(state);
+        }
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(payload));
         return;
       }
       if (req.method === "GET" && path === "/events") {
