@@ -137,6 +137,13 @@ export function createFactoryServer({
         res.end(await readFile(join(extensionDir, path.slice(1))));
         return;
       }
+      // R1: hoja de estilos externa (antes CSS inline en index.html). Solo este archivo:
+      // ninguna otra ruta de assets se sirve (mismo criterio de mínimo privilegio que /ui.mjs).
+      if (req.method === "GET" && path === "/styles.css") {
+        res.writeHead(200, { "Content-Type": "text/css; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(await readFile(join(extensionDir, "styles.css"), "utf8"));
+        return;
+      }
       if (req.method === "GET" && path === "/state") {
         ensureWatch(repoDir);
         const state = await readState(repoDir);
