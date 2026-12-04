@@ -225,6 +225,32 @@ test("app.mjs: setRepo autodetecta owner/repo y Project (#82/#83)", async () => 
   assert.equal(autofills.length, 1);
 });
 
+test("#130: cambiar de repo descarta lastGithub (no se heredan las columnas Done del repo anterior)", async () => {
+  const stateWithIssues = { status: "running", phase: "plan", issues: [{ number: 1, title: "Open" }, { number: 2, title: "Closed" }] };
+  const { els, calls } = await runApp({
+    fetchImpl: async (url, opts) => {
+      if (url.startsWith("/action")) {
+        const body = JSON.parse(opts.body);
+        if (body.actionName === "github_status") {
+          // Solo #1 sigue abierta en GitHub: #130 pinta #2 en Done vía closedNumbers.
+          return { json: async () => ({ status: "github_status", slug: "o/r", issues: [{ number: 1, title: "Open", url: "https://github.com/o/r/issues/1" }], pulls: [], note: "" }) };
+        }
+        return { json: async () => ({ status: "ok" }) };
+      }
+      return { json: async () => stateWithIssues };
+    },
+  });
+  const doneText = () => (walk(els.board).find((e) => /col-done\b/.test(e.className))?.textContent || "");
+  // Lectura de GitHub: #2 (no abierta) aparece en Done.
+  await els.ghBtn.onclick();
+  assert.match(doneText(), /#2 Closed/);
+  // Al cambiar de carpeta, lastGithub se resetea: Done deja de arrastrar el repo anterior.
+  els.repoInput.value = "C:\\otro";
+  await els.setRepo.onclick();
+  assert.doesNotMatch(doneText(), /#2/);
+  assert.ok(calls.some((c) => c.url === "/state?repo=C%3A%5Cotro"));
+});
+
 test("extension.mjs: acciones, init_factory (github_repo vs repo-dir) y guardas", () => {
   const src = read("extension.mjs");
   for (const name of ["get_state", "play", "pause", "init_factory", "next_work"]) {
