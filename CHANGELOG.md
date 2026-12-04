@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.1.8
+
+### Changed
+- **Rediseño completo del canvas Software Factory (#103–#106)**:
+  - **R1 — Shell nuevo**: header con pipeline pill (indicador de fase actual), drawer de ajustes deslizable, tab Ideas para vocal ideas, dock colapsable con 6 paneles (tablero/grafo/orden/GitHub/ingesta/log) y sistema de toasts para notificaciones.
+  - **R2 — Dock plegable**: panel lateral replegable con navegación por pestañas, estados vacíos mejorados (flex-column centrado con iconografía), y toasts con auto-dismiss.
+  - **R3 — Dedupe de lógica**: `graph.mjs` como fuente canónica de `graphLayout`, `deriveBoard` y `mergeOrder`; `ui.mjs` y `state.mjs` re-exportan; endpoints HTTP `/board`, `/graph`, `/order` expuestos por el runner.
+  - **R4 — Design tokens**: sistema de espaciado (`--space-1..5`), radios (`--radius-sm/md/lg/xl/full`) y gaps (`--gap-sm/md/lg`) aplicados en ~15 selectores; dark mode y `prefers-reduced-motion` ya cubiertos por tokens previos.
+- **CSS extraído a archivo externo** (`styles.css`): 17 KB de estilos con 91 referencias a tokens, llaves balanceadas 163/163.
+- **Validación**: 197/197 tests verdes (`node --test runner/test/`), preview verificado con Playwright (carga OK, sin errores de consola).
 ## Unreleased
 
 ### Fixed
