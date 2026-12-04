@@ -2,7 +2,29 @@
 // Pure functions (no fs, no gh): the mechanical "issues" phase fills depends_on,
 // implement waves are computed here, and the implement phase gates on them so the
 // factory never implements everything at once (merge-conflict trains).
-import { normTitle, unclaimedIssues } from "./state.mjs";
+//
+// R3 (#105): normTitle / unclaimedIssues movidas aquí (desde state.mjs) para que
+// este módulo sea puro y navegable en el navegador (http.mjs lo sirve en
+// /runner/lib/graph.mjs) y la UI no duplica la derivación.
+export function normTitle(title) {
+  return String(title ?? "").normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+// Una issue es reclamable si no tiene tarea implement, o si la última terminó en
+// failed. done (o una tarea aún viva) la mantiene excluida; el historial de fallos
+// se conserva.
+export function unclaimedIssues(state) {
+  const latest = new Map();
+  for (const task of state.tasks.filter((t) => t.phase === "implement")) {
+    const n = task.issue?.number || task.meta?.issue?.number;
+    if (n) latest.set(Number(n), task);
+  }
+  return (state.issues || []).filter((issue) => {
+    if (!issue.number) return false;
+    const task = latest.get(Number(issue.number));
+    return !task || task.status === "failed";
+  });
+}
 
 // Refs allowed in draft depends_on: draft id ("d1"), issue number (12 or "#12"),
 // or exact draft title. Anything else is an unknown ref and gets dropped (with a
@@ -176,4 +198,70 @@ export function deriveBoard(state, closedNumbers) {
   }
   for (const list of buckets.values()) list.sort((a, b) => a.wave - b.wave || a.number - b.number);
   return { columns: BOARD_COLUMNS.map((c) => ({ ...c, cards: buckets.get(c.key) })) };
+}
+
+// Layout del DAG por olas (movido desde ui.mjs, R3/#105): fila = wave, de arriba a
+// abajo. Coordenadas listas para SVG; la UI solo las dibuja.
+export function graphLayout(state) {
+  const issues = (state?.issues || []).filter((i) => Number.isFinite(Number(i.number)));
+  const nodeW = 170, nodeH = 46, gapX = 30, gapY = 90, pad = 20;
+  const byWave = new Map();
+  for (const i of issues) {
+    const w = Number(i.wave ?? 0);
+    if (!byWave.has(w)) byWave.set(w, []);
+    byWave.get(w).push(i);
+  }
+  const waves = [...byWave.keys()].sort((a, b) => a - b);
+  const nodes = new Map();
+  let widest = 0;
+  for (const w of waves) {
+    const list = byWave.get(w).sort((a, b) => Number(a.number) - Number(b.number));
+    widest = Math.max(widest, list.length);
+    list.forEach((i, col) => {
+      nodes.set(Number(i.number), {
+        number: Number(i.number),
+        title: String(i.title ?? ""),
+        wave: w,
+        x: pad + col * (nodeW + gapX),
+        y: pad + waves.indexOf(w) * (nodeH + gapY),
+      });
+    });
+  }
+  const edges = [];
+  for (const i of issues) {
+    for (const d of i.depends_on || []) {
+      const from = nodes.get(Number(d));
+      const to = nodes.get(Number(i.number));
+      if (from && to) edges.push({ from: from.number, to: to.number });
+    }
+  }
+  return {
+    nodes: [...nodes.values()],
+    edges,
+    nodeW, nodeH,
+    width: pad * 2 + Math.max(1, widest) * nodeW + Math.max(0, widest - 1) * gapX,
+    height: pad * 2 + Math.max(1, waves.length) * nodeH + Math.max(0, waves.length - 1) * gapY,
+    waves: waves.length,
+  };
+}
+
+// Orden de merge canónico (R3/#105): issues agrupadas por ola (la fase issues ya
+// fijó wave), olas ascendentes y número ascendente dentro de cada ola. Fuente única
+// del panel "Orden" de la UI y del endpoint /order.
+export function mergeOrder(state) {
+  const issues = (state?.issues || []).filter((i) => Number.isFinite(Number(i.number)));
+  const byWave = new Map();
+  for (const i of issues) {
+    const w = Number(i.wave ?? 0);
+    if (!byWave.has(w)) byWave.set(w, []);
+    byWave.get(w).push({
+      number: Number(i.number),
+      title: String(i.title ?? ""),
+      url: String(i.url ?? ""),
+      depends_on: Array.isArray(i.depends_on) ? i.depends_on : [],
+    });
+  }
+  return [...byWave.keys()]
+    .sort((a, b) => a - b)
+    .map((wave) => ({ wave, issues: byWave.get(wave).sort((a, b) => a.number - b.number) }));
 }

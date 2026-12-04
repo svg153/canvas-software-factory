@@ -11,107 +11,12 @@ const PHASE_LABELS = {
 };
 const TASK_STATUSES = new Set(["pending", "awaiting_agent", "done", "failed"]);
 
-// --- Tablero/grafo: espejo display-only de runner/lib/graph.mjs ---------------
-// El navegador solo carga ui.mjs (http.mjs no sirve el runner), así que estas
-// funciones puras se duplican a propósito; graph.mjs es la fuente canónica.
-const BOARD_COLUMNS = [
-  { key: "backlog", label: "Backlog" },
-  { key: "ready", label: "Ready" },
-  { key: "in_progress", label: "In Progress" },
-  { key: "in_review", label: "In Review" },
-  { key: "done", label: "Done" },
-];
-
-function latestImplementTaskFor(state, number) {
-  let latest = null;
-  for (const t of state?.tasks || []) {
-    if (t.phase !== "implement") continue;
-    const n = t.issue?.number ?? t.meta?.issue?.number;
-    if (Number(n) === Number(number)) latest = t;
-  }
-  return latest;
-}
-
-function depsSatisfiedFor(state, issue) {
-  for (const d of issue.depends_on || []) {
-    const dep = (state?.issues || []).find((i) => Number(i.number) === Number(d));
-    if (!dep) continue; // fuera del grafo: no bloquea
-    if (latestImplementTaskFor(state, d)?.status !== "done") return false;
-  }
-  return true;
-}
-
-export function issueColumnFor(state, issue, closedNumbers) {
-  const n = Number(issue.number);
-  if (closedNumbers?.has(n)) return "done";
-  const task = latestImplementTaskFor(state, n);
-  if (task) {
-    if (task.status === "done") return "in_review"; // PR abierto por el work order; el merge es humano
-    if (task.status === "pending" || task.status === "awaiting_agent") return "in_progress";
-    // failed: re-reclamable, vuelve a la cola abajo
-  }
-  return depsSatisfiedFor(state, issue) ? "ready" : "backlog";
-}
-
-export function deriveBoard(state, closedNumbers) {
-  const buckets = new Map(BOARD_COLUMNS.map((c) => [c.key, []]));
-  for (const issue of state?.issues || []) {
-    if (!Number.isFinite(Number(issue.number))) continue;
-    buckets.get(issueColumnFor(state, issue, closedNumbers)).push({
-      number: Number(issue.number),
-      title: String(issue.title ?? ""),
-      url: String(issue.url ?? ""),
-      wave: Number(issue.wave ?? 0),
-      depends_on: Array.isArray(issue.depends_on) ? issue.depends_on : [],
-    });
-  }
-  for (const list of buckets.values()) list.sort((a, b) => a.wave - b.wave || a.number - b.number);
-  return { columns: BOARD_COLUMNS.map((c) => ({ ...c, cards: buckets.get(c.key) })) };
-}
-
-// Layout del DAG por olas: fila = wave, de arriba a abajo. Coordenadas listas para SVG.
-export function graphLayout(state) {
-  const issues = (state?.issues || []).filter((i) => Number.isFinite(Number(i.number)));
-  const nodeW = 170, nodeH = 46, gapX = 30, gapY = 90, pad = 20;
-  const byWave = new Map();
-  for (const i of issues) {
-    const w = Number(i.wave ?? 0);
-    if (!byWave.has(w)) byWave.set(w, []);
-    byWave.get(w).push(i);
-  }
-  const waves = [...byWave.keys()].sort((a, b) => a - b);
-  const nodes = new Map();
-  let widest = 0;
-  for (const w of waves) {
-    const list = byWave.get(w).sort((a, b) => Number(a.number) - Number(b.number));
-    widest = Math.max(widest, list.length);
-    list.forEach((i, col) => {
-      nodes.set(Number(i.number), {
-        number: Number(i.number),
-        title: String(i.title ?? ""),
-        wave: w,
-        x: pad + col * (nodeW + gapX),
-        y: pad + waves.indexOf(w) * (nodeH + gapY),
-      });
-    });
-  }
-  const edges = [];
-  for (const i of issues) {
-    for (const d of i.depends_on || []) {
-      const from = nodes.get(Number(d));
-      const to = nodes.get(Number(i.number));
-      if (from && to) edges.push({ from: from.number, to: to.number });
-    }
-  }
-  return {
-    nodes: [...nodes.values()],
-    edges,
-    nodeW, nodeH,
-    width: pad * 2 + Math.max(1, widest) * nodeW + Math.max(0, widest - 1) * gapX,
-    height: pad * 2 + Math.max(1, waves.length) * nodeH + Math.max(0, waves.length - 1) * gapY,
-    waves: waves.length,
-  };
-}
+// --- Tablero/grafo: fuente canónica runner/lib/graph.mjs (R3/#105) ------------
+// El espejo display-only se eliminó: ui.mjs importa la derivación real y la
+// re-exporta. http.mjs sirve graph.mjs en /runner/lib/graph.mjs (mismo origen,
+// CSP 'self' ok) y expone /board, /graph y /order con la misma lógica server-side.
+import { deriveBoard, graphLayout, mergeOrder } from "./runner/lib/graph.mjs";
+export { deriveBoard, graphLayout };
 
 
 export function createInitPayload({ repo, project, projectOwner, rounds, force }) {
@@ -519,30 +424,27 @@ function renderOrderView(state, doc) {
   if (!host) return;
   host.replaceChildren();
   const q = filterQuery(doc);
-  const issues = (state?.issues || []).filter((i) => Number.isFinite(Number(i.number)));
-  if (!issues.length) {
+  const allIssues = state?.issues || [];
+  if (!allIssues.some((i) => Number.isFinite(Number(i.number)))) {
     appendEmpty(host, "Sin issues todavía: el orden aparece tras la fase issues.", doc);
     return;
   }
-  const matched = q ? issues.filter((i) => issueMatches(i, q)) : issues;
-  if (!matched.length) {
+  // mergeOrder es la fuente canónica (graph.mjs): olas asc, número asc dentro.
+  const blocks = mergeOrder(state)
+    .map((b) => ({ wave: b.wave, issues: q ? b.issues.filter((i) => issueMatches(i, q)) : b.issues }))
+    .filter((b) => b.issues.length);
+  if (!blocks.length) {
     appendEmpty(host, `Ningún issue coincide con «${q}».`, doc);
     return;
   }
-  const byWave = new Map();
-  for (const i of matched) {
-    const w = Number(i.wave ?? 0);
-    if (!byWave.has(w)) byWave.set(w, []);
-    byWave.get(w).push(i);
-  }
-  for (const w of [...byWave.keys()].sort((a, b) => a - b)) {
+  for (const { wave: w, issues } of blocks) {
     const block = doc.createElement("div");
     block.className = "waveBlock";
     const head = doc.createElement("h3");
     head.textContent = `Ola ${w} — se implementa en paralelo (sin dependencias pendientes)`;
     block.appendChild(head);
     const list = doc.createElement("ol");
-    for (const i of byWave.get(w).sort((a, b) => Number(a.number) - Number(b.number))) {
+    for (const i of issues) {
       const li = doc.createElement("li");
       li.className = "issue";
       const href = issueHref(i.url);
