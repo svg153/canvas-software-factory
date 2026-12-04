@@ -184,7 +184,7 @@ async function action(actionName, input = {}, btn) {
     } else {
       log(`✔ ${result.status || JSON.stringify(result).slice(0, 120)}`);
       toast(`✔ ${result.status || "hecho"}`);
-      if (result.needs_force) log(`el repo ya tiene estado: marca «Forzar reinicio» y vuelve a pulsar Init solo si quieres perder el progreso`);
+      if (result.needs_force) log("el repo ya tiene estado: marca «Forzar reinicio» y vuelve a pulsar Init solo si quieres perder el progreso");
       if (actionName === "play" || actionName === "init") setStartCard(true);
     }
     return result;

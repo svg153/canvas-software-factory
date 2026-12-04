@@ -123,7 +123,7 @@ async function cmdInit() {
       : "state.json ilegible (¿JSON corrupto?)";
     console.error(
       `Ya existe estado en ${paths(repoPath).root}: ${detail}. ` +
-      `Usa init <repo> ... --force para reiniciar de verdad (perderás el progreso).`,
+      "Usa init <repo> ... --force para reiniciar de verdad (perderás el progreso).",
     );
     process.exit(1);
   }
@@ -410,7 +410,7 @@ async function cmdComplete() {
   if (!fail && !extra.includes("--force") && !(await hasResult(t))) {
     console.error(
       `Sin informe utilizable en ${t.result_file} (no existe o esta vacio). Escribe el resultado de la tarea antes de cerrarla ` +
-      `(o usa complete <repo> <taskId> --force como alternativa explícita).`,
+      "(o usa complete <repo> <taskId> --force como alternativa explícita).",
     );
     process.exit(1);
   }

@@ -22,8 +22,8 @@ function invLines(items, n = 30) {
 // Prompt de arranque que el canvas envía a la sesión del agente.
 export function bootstrapPrompt(repoDir, runnerPath, state) {
   return [
-    `# Software Factory — arrancar bucle`,
-    ``,
+    "# Software Factory — arrancar bucle",
+    "",
     `Lee la skill "software-factory" y ejecuta el bucle de la fábrica contra ${repoDir}.`,
     `Runner: node "${runnerPath}"`,
     state
@@ -31,7 +31,7 @@ export function bootstrapPrompt(repoDir, runnerPath, state) {
       : `Sin estado: ejecuta primero node "${runnerPath}" init "${repoDir}" --repo owner/name (deduce owner/name con gh repo view --json nameWithOwner; no continúes sin estado).`,
     `Empieza con: node "${runnerPath}" next "${repoDir}" — luego trabaja cada work order pendiente,`,
     `guarda resultados y marca complete con: node "${runnerPath}" complete "${repoDir}" <taskId>.`,
-    `Avanza fases hasta pausar o terminar.`,
+    "Avanza fases hasta pausar o terminar.",
   ].join("\n");
 }
 

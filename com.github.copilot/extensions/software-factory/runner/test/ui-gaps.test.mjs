@@ -555,6 +555,6 @@ test("#32: la copia local de PHASES en ui.mjs coincide con la canónica de state
 
 test("#32: no reaparecen copias extra de PHASES fuera de state.mjs y ui.mjs", () => {
   for (const name of ["extension.mjs", "app.mjs"]) {
-    assert.ok(!new RegExp(`const PHASES\\s*=`).test(read(name)), `${name} no debe redefinir PHASES`);
+    assert.ok(!new RegExp("const PHASES\\s*=").test(read(name)), `${name} no debe redefinir PHASES`);
   }
 });
