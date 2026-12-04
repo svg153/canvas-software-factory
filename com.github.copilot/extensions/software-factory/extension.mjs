@@ -1,5 +1,5 @@
 // Software Factory canvas — cliente fino del SDK; la lógica vive en runner/lib/service.mjs.
-import { statSync, realpathSync } from "node:fs";
+import { statSync } from "node:fs";
 import { join } from "node:path";
 import { CanvasError, createCanvas, joinSession } from "@github/copilot-sdk/extension";
 import { createFactoryService, ActionError } from "./runner/lib/service.mjs";
@@ -26,24 +26,16 @@ const repoIsGitWorkspace = (dir) => {
 const repoFrom = (input) => allowlist.resolve(input?.repo);
 
 // El input de open_canvas no siempre es utilizable (limitación de la app al serializar),
-// así que el panel permite escribir la ruta del repo en su propia UI. Aceptamos cualquier
-// ruta absoluta que sea un workspace git; el servidor solo escucha en 127.0.0.1 y exige
-// Host+CSRF, y applyAction sigue rechazando todo lo que no sea git.
+// así que el panel permite escribir la ruta del repo en su propia UI. #132: la allowlist es
+// el boundary efectivo — la ruta solo se autoriza si cae dentro del scope de la sesión/
+// instancia (workspace de la sesión, SF_ALLOWED_ROOTS o raíces autorizadas al abrir el
+// canvas). Sin fallbacks implícitos (ni "es workspace git", ni formas de drive C:):
+// si no se puede verificar contra la allowlist, se rechaza (sf_repo_no_permitido).
+// El servidor solo escucha en 127.0.0.1 y exige Host+CSRF; applyAction sigue rechazando
+// todo lo que no sea git.
 function resolveRepoInput(requested) {
   if (requested === undefined || requested === null || requested === "") return "";
-  try {
-    return allowlist.resolve(requested);
-  } catch {
-    /* fuera de raíces autorizadas; probamos el criterio de workspace git */
-  }
-  let real;
-  try {
-    real = realpathSync.native(requested);
-  } catch {
-    throw new Error("sf_repo_no_permitido");
-  }
-  if (!repoIsGitWorkspace(real)) throw new Error("sf_repo_no_permitido");
-  return real;
+  return allowlist.resolve(requested);
 }
 
 const service = createFactoryService({
