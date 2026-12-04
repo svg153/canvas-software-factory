@@ -50,8 +50,18 @@ const service = createFactoryService({
   resolveRepo: resolveRepoInput,
   async onPlay(repoDir, state) {
     if (!session) return false;
-    await session.send({ prompt: bootstrapPrompt(repoDir, RUNNER, state) });
-    return true;
+    try {
+      const prompt = bootstrapPrompt(repoDir, RUNNER, state);
+      // sendAndWait captura la primera respuesta del agente para feedback; el timeout
+      // de 45 s evita bloquear si el bucle tarda más — el panel sigue funcionando.
+      const result = await session.sendAndWait({ prompt }, 45000);
+      const preview = result?.data?.content ? `: ${result.data.content.slice(0, 200)}` : "";
+      session.log(`Fábrica arrancada${preview}`, { level: "info" });
+      return true;
+    } catch (e) {
+      session.log(`Error al arrancar fábrica: ${e.message}`, { level: "warning" });
+      return false;
+    }
   },
   playMessage: "Fábrica en running (sin sesión Copilot activa).",
 });
@@ -74,7 +84,7 @@ const factoryCanvas = createCanvas({
   inputSchema: {
     type: "object",
     properties: {
-      repo: { type: "string", description: "Ruta absoluta del repo a gestionar (obligatoria: el host de extensiones no está ligado a una sesión)." },
+      repo: { type: "string", description: "Ruta absoluta del repo a gestionar (opcional: se auto-detecta del cwd de la sesión si se omite)." },
       title: { type: "string" },
     },
   },
@@ -192,11 +202,30 @@ const factoryCanvas = createCanvas({
       },
     },
   ],
-  async open({ instanceId, input }) {
-    // El host de extensiones es un proceso propio (no una sesión de chat): la única
-    // forma fiable de conocer el repo es input.repo. Sin él, dejar repo vacío para
-    // que la UI muestre el aviso en lugar de gestionar un directorio aleatorio.
-    const repoDir = input?.repo ? allowlist.authorize(input.repo) : "";
+  async open({ instanceId, input, session: sessionCtx }) {
+    // El host de extensiones puede estar en una sesión de chat con un repo asociado.
+    // Usar input.repo (previo) o sessionCtx.workingDirectory (fallback del runtime).
+    let repoDir = "";
+    try {
+      repoDir = input?.repo ? allowlist.authorize(input.repo) : "";
+    } catch {
+      /* no es allowlist: seguir */
+    }
+    if (!repoDir && sessionCtx?.workingDirectory) {
+      const wd = sessionCtx.workingDirectory;
+      // Si hay workspacePath, workingDirectory debe estar dentro (worktrees son problema).
+      // Si no, validar como workspace git independiente.
+      if (session.workspacePath && !repoIsGitWorkspace(wd)) {
+        session.log(`workingDirectory fuera de workspace: ${wd}`, { level: "warning" });
+      } else {
+        try {
+          repoDir = allowlist.authorize(wd);
+        } catch {
+          // fuera de allowlist + no workspace git → seguir vacío (UI muestra aviso)
+        }
+      }
+    }
+    session.log(`Canvas abierto instanceId=${instanceId}${repoDir ? " repo=" + repoDir : " (sin repo)"}`, { level: "info" });
     return {
       url: `${baseUrl}/?instanceId=${encodeURIComponent(instanceId)}&repo=${encodeURIComponent(repoDir)}`,
       title: input?.title || "Software Factory",
