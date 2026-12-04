@@ -422,6 +422,10 @@ async function cmdComplete() {
   console.log(JSON.stringify({ ok: true, task: taskId, status: t.status, open_in_phase: remaining.length }, null, 2));
 }
 
+// #131: solo se registran URLs de PR en github.com con forma canónica; cualquier otra
+// cosa (otro dominio, rutas extra, números no numéricos) se rechaza antes de escribir state.
+const PR_URL_RE = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/;
+
 async function cmdPr() {
   const [taskId, urlArg] = rest;
   if (!taskId || !urlArg) {
@@ -434,9 +438,18 @@ async function cmdPr() {
   const m = /\/pull\/(\d+)/.exec(String(urlArg)) || /^(\d+)$/.exec(String(urlArg).trim());
   if (!m) { console.error(`No puedo extraer el número de PR de: ${urlArg}`); process.exit(1); }
   const number = Number(m[1]);
-  const url = /^https?:\/\//i.test(urlArg)
-    ? String(urlArg).replace(/[?#].*$/, "")
-    : (state.repo ? `https://github.com/${state.repo}/pull/${number}` : "");
+  let url;
+  if (/^https?:\/\//i.test(urlArg)) {
+    url = String(urlArg).trim().replace(/[?#].*$/, "");
+    if (!PR_URL_RE.test(url)) {
+      console.error(
+        `URL de PR no válida: ${urlArg}. Esperada https://github.com/<owner>/<repo>/pull/<número> (sin rutas ni parámetros extra).`,
+      );
+      process.exit(1);
+    }
+  } else {
+    url = state.repo ? `https://github.com/${state.repo}/pull/${number}` : "";
+  }
   state.prs = state.prs || [];
   const entry = { number, url, round: state.round, task_id: taskId, recorded_at: nowIso() };
   const existing = state.prs.find((p) => Number(p.number) === number);
