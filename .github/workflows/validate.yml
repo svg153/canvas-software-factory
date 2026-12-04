@@ -33,6 +33,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/sf-ext"
           node tools/make-canvas-manifest.mjs . "$RUNNER_TEMP/sf-ext"
           node --input-type=module -e "import fs from 'node:fs'; const m = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + '/sf-ext/canvas.json', 'utf8')); if (m.id !== 'software-factory' || m.main !== 'extension.mjs') process.exit(1)"
+      - name: Dependency audit (npm audit)
+        run: npm audit --audit-level=high
+        working-directory: com.github.copilot/extensions/software-factory
+        continue-on-error: true
 
   install:
     runs-on: windows-latest
