@@ -27,7 +27,7 @@
 //   checkout sucio/detached se usa otro worktree/rama (o se rechaza ejecutar);
 //   este módulo jamás stashea, resetea ni borra trabajo ajeno.
 import { mkdir, readFile, writeFile, rename, unlink, stat, readdir } from "node:fs/promises";
-import { randomBytes } from "node:crypto";
+import { randomBytes, createHash } from "node:crypto";
 import { join } from "node:path";
 import { paths, nowIso } from "./state.mjs";
 
@@ -59,10 +59,28 @@ export function taskClaimKey(taskId) {
 // Clave canónica de una tarea de la fábrica: las de implement con issue
 // conocida se excluyen POR ISSUE (es la identidad que comparten canvas,
 // runner y headless); el resto, por id de tarea.
+// Robustez (#241): si falta id y número de issue, degrada a una clave
+// determinista derivada de los campos identificadores disponibles (título,
+// prompt, fase) en vez de lanzar: preflightTaskRun no debe tumbar runFactory
+// por una tarea mal formada. Claves deterministas: la misma tarea produce la
+// misma clave entre procesos, así que la exclusión mutua sigue funcionando.
 export function claimKeyForTask(task) {
   const n = Number(task?.issue?.number);
   if (task?.phase === "implement" && Number.isInteger(n) && n > 0) return issueClaimKey(n);
-  return taskClaimKey(task?.id ?? "");
+  const id = task?.id;
+  if (id !== undefined && id !== null && String(id).trim() !== "") {
+    return taskClaimKey(id);
+  }
+  // Sin id: derivar clave estable de los campos identificadores presentes.
+  const seed = JSON.stringify([
+    task?.phase ?? "",
+    task?.title ?? "",
+    task?.round ?? "",
+    task?.issue?.number ?? "",
+    (task?.prompt ?? "").slice(0, 400),
+  ]);
+  const hash = createHash("sha256").update(seed).digest("hex").slice(0, 16);
+  return `task-noid-${hash}`;
 }
 
 function assertKey(key) {
@@ -241,6 +259,43 @@ export async function renewClaim(repoPath, key, token, { ttlMs } = {}) {
     await atomicWriteJson(file, cur);
     return { renewed: true, attempt: cur.attempt, claim: publicView(cur) };
   });
+}
+
+// Heartbeat con reintento (#241): renueva el claim con backoff exponencial
+// hasta N intentos; los fallos transitorios (lock ocupado, EBUSY, etc.) no
+// deben tumbar la ejecución en silencio. Si el claim fue sustituido
+// (token-mismatch) o ya no existe (no-claim), NO se reintenta: el intento se
+// perdió y el llamador debe abortar, no reintentar.
+export async function renewClaimWithRetry(
+  repoPath,
+  key,
+  token,
+  { attempts = 3, baseDelayMs = 500, ttlMs, onWarn = null } = {},
+) {
+  let lastErr = null;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const r = await renewClaim(repoPath, key, token, { ttlMs });
+      if (!r.renewed && r.reason !== "no-claim" && r.reason !== "token-mismatch") {
+        // razón inesperada: tratar como transitorio
+        if (typeof onWarn === "function") onWarn(r.reason);
+        if (i < attempts - 1) {
+          await sleep(baseDelayMs * 2 ** i);
+          continue;
+        }
+      }
+      return { ...r, attempts: i + 1 };
+    } catch (e) {
+      lastErr = e;
+      if (typeof onWarn === "function") onWarn(String(e.message || e));
+      if (i < attempts - 1) await sleep(baseDelayMs * 2 ** i);
+    }
+  }
+  const err = new Error(
+    `heartbeat ${key} falló tras ${attempts} intentos: ${String(lastErr?.message || lastErr)}`,
+  );
+  err.cause = lastErr;
+  throw err;
 }
 
 // Liberar el claim. Solo el token actual puede liberar: un trabajador obsoleto
