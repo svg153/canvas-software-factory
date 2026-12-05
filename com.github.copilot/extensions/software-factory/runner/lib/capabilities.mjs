@@ -44,10 +44,11 @@ function assertSlug(slug) {
 }
 
 // Señales específicas de "esta capacidad no está habilitada/soportada" (404, comando
-// o flag desconocido, Projects deshabilitado). Cualquier OTRO error de gh (auth, red,
-// rate limit) se considera "unknown": NO debe usarse para omitir operaciones.
+// o flag desconocido, Projects deshabilitado). Ancladas al formato real de error de gh
+// (prefijo "gh:" o status HTTP) para evitar falsos positivos con command-echo.
+// Cualquier OTRO error de gh (auth, red, rate limit) se considera "unknown".
 const UNSUPPORTED_RE =
-  /\b404\b|not found|could not be found|unknown (command|flag)|no such (command|flag)|projects?\b.{0,40}(not|disable)|disabled|not available|feature flag/i;
+  /(?:\b(?:gh|github)\s*:\s*.*?(?:\b404\b|not found|could not be found|unknown (?:command|flag)|no such (?:command|flag)|\bdisabled\b|not available|not enabled)|\bHTTP\s+(?:404|403)\b)/i;
 
 function classifyError(e) {
   const msg = String((e && e.message) || e || "");
@@ -132,10 +133,18 @@ export async function detectCapabilities(state, { runGh = gh } = {}) {
   await probe("issueTypes", () => issueTypesProbeArgs(slug));
   await probe("customFields", () => customFieldsProbeArgs(owner));
 
+  // Cap de notes: dedupe estable (capability+reason) y límite de longitud.
+  const MAX_NOTES_LENGTH = 4000;
+  const uniqueNotes = [...new Set(notes)]; // dedupe por string exacto
+  let notesStr = uniqueNotes.join("; ");
+  if (notesStr.length > MAX_NOTES_LENGTH) {
+    notesStr = notesStr.slice(0, MAX_NOTES_LENGTH) + "…[truncated]";
+  }
+
   return {
     detected_at: new Date().toISOString(),
     capabilities: KNOWN_CAPABILITIES.filter((c) => byName[c] === true),
     byName,
-    notes: notes.join("; "),
+    notes: notesStr,
   };
 }

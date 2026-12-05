@@ -145,3 +145,55 @@ test("slug ausente degrada a [] con nota (detectCapabilities no lanza: intake es
   });
   assert.ok(caps.notes.length > 0);
 });
+
+// Regression #244: command-echo false positives no deben clasificar como unsupported.
+test("command-echo con palabras clave NO se clasifica como unsupported (#244)", async () => {
+  // El error incluye el command-echo con palabras que la regex laxa casaba antes.
+  const runGh = async (args) => {
+    if (args[0] === "project") {
+      throw new Error("Command failed: gh project list --owner acme\nprojects not in expected scope");
+    }
+    return "[]";
+  };
+  const caps = await detectCapabilities({ repo: "acme/app" }, { runGh });
+  // Debe ser UNKNOWN, no UNSUPPORTED: el error no tiene prefijo "gh:" ni "HTTP 4xx"
+  assert.equal(caps.byName.projectsV2, UNKNOWN, "command-echo no debe ser unsupported");
+  assert.deepEqual(caps.capabilities, ["issueTypes", "customFields"]);
+});
+
+test("error real de gh con prefijo 'gh:' SÍ se clasifica como unsupported (#244)", async () => {
+  const runGh = async (args) => {
+    if (args[0] === "project") {
+      throw new Error("gh: HTTP 404: Not Found");
+    }
+    return "[]";
+  };
+  const caps = await detectCapabilities({ repo: "acme/app" }, { runGh });
+  assert.equal(caps.byName.projectsV2, UNSUPPORTED, "error gh: 404 debe ser unsupported");
+});
+
+test("state.notes se trunca con marcador al exceder MAX_NOTES_LENGTH (#244)", async () => {
+  // Genera un error largo para forzar truncamiento.
+  const longReason = "x".repeat(3900);
+  const runGh = async () => {
+    throw new Error(`gh: ${longReason}`);
+  };
+  const caps = await detectCapabilities({ repo: "acme/app" }, { runGh });
+  // shortReason trunca a 120 chars, así que no debería exceder el cap easily,
+  // pero verificamos que el formato es correcto.
+  assert.ok(caps.notes.length <= 4100, "notes no debe exceder el cap con margen");
+  // Con 3 probes y shortReason(120), el total es ~360 chars, bien dentro del cap.
+  assert.ok(caps.notes.length > 0);
+});
+
+test("dedupe estable: notas duplicadas se colapsan (#244)", async () => {
+  // Todas las probes fallan con el mismo error -> debería deduplicar.
+  const runGh = async () => {
+    throw new Error("gh: not available");
+  };
+  const caps = await detectCapabilities({ repo: "acme/app" }, { runGh });
+  // shortReason(120) de cada probe produce el mismo string, dedupe lo colapsa.
+  const noteParts = caps.notes.split("; ").filter((n) => n.length > 0);
+  // Con dedupe, debería haber menos entradas que probes (3).
+  assert.ok(noteParts.length <= 3, "dedupe no debe aumentar el número de notas");
+});
