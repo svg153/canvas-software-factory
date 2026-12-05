@@ -104,12 +104,14 @@ export function rebuildGraph(state) {
       const stuckSet = new Set([...edges.keys()].filter((n) => !wave.has(n)));
       const node = Math.min(...stuckSet);
       const nodeDeps = [...edges.get(node)];
-      const kept = nodeDeps.filter((d) => !stuckSet.has(d) || d > node);
-      const pool = kept.length > 0 ? kept : nodeDeps;
-      const unresolved = pool.filter(
-        (d) => stuckSet.has(d) && latestImplementTask(state, d)?.status !== "done",
+      // Romper solo aristas hacia miembros del ciclo (deps stuck): soltar una
+      // arista legítima fuera del ciclo no rompe nada y borra depends_on real.
+      const stuckDeps = nodeDeps.filter((d) => stuckSet.has(d));
+      const cand = stuckDeps.length > 0 ? stuckDeps : nodeDeps;
+      const unresolved = cand.filter(
+        (d) => latestImplementTask(state, d)?.status !== "done",
       );
-      const badDep = (unresolved.length > 0 ? unresolved : pool).sort((a, b) => b - a)[0];
+      const badDep = (unresolved.length > 0 ? unresolved : cand).sort((a, b) => b - a)[0];
       edges.get(node).delete(badDep);
       dropped.push({ issue: node, ref: `#${badDep}`, cycle: true });
       progress = true;

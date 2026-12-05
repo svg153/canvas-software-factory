@@ -145,6 +145,50 @@ test("#128: rebuildGraph sigue rompiendo el ciclo cuando la única arista apunta
   assert.equal(dropped[0].ref, "#2");
 });
 
+test("#128: rebuildGraph rompe solo la arista del ciclo y conserva deps legítimas layerizadas", () => {
+  const state = {
+    issues: [
+      { number: 1, title: "A", depends_on: [2, 10, 11, 12, 13] },
+      { number: 2, title: "B", depends_on: [1] },
+      { number: 10, title: "J", depends_on: [] },
+      { number: 11, title: "K", depends_on: [] },
+      { number: 12, title: "L", depends_on: [] },
+      { number: 13, title: "M", depends_on: [] },
+    ],
+    tasks: [
+      { phase: "implement", issue: { number: 10 }, status: "done" },
+      { phase: "implement", issue: { number: 11 }, status: "done" },
+      { phase: "implement", issue: { number: 12 }, status: "done" },
+      { phase: "implement", issue: { number: 13 }, status: "done" },
+    ],
+  };
+  const { dropped, waves } = rebuildGraph(state);
+  // El código previo a #128 soltaba también las 4 deps legítimas (#10-#13).
+  assert.equal(dropped.length, 1, "solo se rompe la arista del ciclo 1→2");
+  assert.equal(dropped[0].ref, "#2");
+  assert.equal(waves, 3); // #10-#13:0, #1:1, #2:2
+});
+
+test("#128: rebuildGraph no suelta deps fuera del ciclo cuando el fallback cae en una dep done", () => {
+  const state = {
+    issues: [
+      { number: 1, title: "A", depends_on: [2, 20] },
+      { number: 2, title: "B", depends_on: [1] },
+      { number: 20, title: "T", depends_on: [] },
+    ],
+    tasks: [
+      { phase: "implement", issue: { number: 2 }, status: "done" },
+    ],
+  };
+  const { dropped, waves } = rebuildGraph(state);
+  // #20 no es miembro del ciclo: romper 1→20 no desbloquea nada y borra una
+  // dependencia real. La rotura debe caer sobre la arista del ciclo 1→2.
+  assert.equal(dropped.length, 1);
+  assert.equal(dropped[0].ref, "#2");
+  assert.deepEqual(state.issues[0].depends_on, [20]);
+  assert.equal(waves, 3); // #20:0, #1:1, #2:2
+});
+
 test("claimableIssues/blockedIssues gatean por olas según el estado de tareas", () => {
   const base = () => ({
     issues: [
