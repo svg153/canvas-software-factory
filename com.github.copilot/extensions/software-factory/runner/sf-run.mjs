@@ -13,7 +13,7 @@ import { killAllChildren } from "./lib/adapters/core.mjs";
 import { validateHarnessConfig } from "./lib/harnesses.mjs";
 import {
   acquireClaim,
-  renewClaim,
+  renewClaimWithRetry,
   releaseClaim,
   claimKeyForTask,
   DEFAULT_CLAIM_TTL_MS,
@@ -176,14 +176,43 @@ export async function runFactory({
       await logEvent(repo, `sf-run ${task.id} preflight rechazado: ${pf.reason}`);
       continue;
     }
-    // Heartbeat: si la tarea dura más que el TTL, renueva el claim en vez de
-    // dejarlo caer en manos de otro proceso.
-    const hb = setInterval(
-      () => {
-        renewClaim(repo, pf.key, pf.token).catch(() => {});
-      },
-      Math.max(30_000, Math.min(DEFAULT_CLAIM_TTL_MS, timeoutMs || DEFAULT_CLAIM_TTL_MS) / 3),
+    // Heartbeat (#241): renueva el claim con reintento + log en vez de fallar
+    // en silencio. Si el intento se pierde (token-mismatch/no-claim) se
+    // registra: el complete posterior lo detectará, pero al menos queda traza.
+    const hbInterval = Math.max(
+      30_000,
+      Math.min(DEFAULT_CLAIM_TTL_MS, timeoutMs || DEFAULT_CLAIM_TTL_MS) / 3,
     );
+    let hbConsecutiveFailures = 0;
+    const hb = setInterval(() => {
+      renewClaimWithRetry(repo, pf.key, pf.token, {
+        attempts: 3,
+        baseDelayMs: 500,
+        onWarn: () => {},
+      }).then(
+        (r) => {
+          if (r.renewed) {
+            hbConsecutiveFailures = 0;
+          } else {
+            hbConsecutiveFailures++;
+            const msg = `[sf-run] heartbeat ${pf.key}: ${r.reason} (intento ${pf.token.slice(0, 8)}…)`;
+            log(msg);
+            logEvent(repo, msg).catch(() => {});
+          }
+        },
+        (e) => {
+          hbConsecutiveFailures++;
+          const msg = `[sf-run] heartbeat ${pf.key} falló (fallos consecutivos: ${hbConsecutiveFailures}): ${e.message}`;
+          log(msg);
+          logEvent(repo, msg).catch(() => {});
+          if (hbConsecutiveFailures >= 3) {
+            const warn = `[sf-run] AVISO: claim ${pf.key} puede caducar; el complete puede ser rechazado por stale-worker`;
+            log(warn);
+            logEvent(repo, warn).catch(() => {});
+          }
+        },
+      );
+    }, hbInterval);
     let outcome = "done";
     let note = "";
     try {

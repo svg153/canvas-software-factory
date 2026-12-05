@@ -76,9 +76,21 @@ export async function inspectCheckout(repoDir, { exec = run } = {}) {
   };
 }
 
+// Normalizar ruta para comparaciones cross-plataforma: git worktree list
+// emite forward-slashes en Windows, pero path.join produce backslashes;
+// además las rutas de unidad son case-insensitive (C: = c:).
+export function normPath(p) {
+  const s = String(p).replace(/\\/g, "/");
+  // drive-letter case-insensitive en Windows: C:/ == c:/
+  return s.replace(/^([A-Za-z]):\//, (_m, d) => `${d.toUpperCase()}:/`);
+}
+
 // Mapa rama -> path del worktree que la ocupa (git worktree list --porcelain).
 // Una rama solo puede estar checked-out en un worktree a la vez: aquí se
 // detectan los conflictos de rama ANTES de intentar crear nada.
+// Las rutas se normalizan (backslash → slash + drive-letter uppercase) para
+// que la comparación funcione en Windows donde git emite C:/ mientras join
+// produce C:\.
 export async function worktreeBranches(repoDir, { exec = run } = {}) {
   let out;
   try {
@@ -95,8 +107,9 @@ export async function worktreeBranches(repoDir, { exec = run } = {}) {
   const byBranch = new Map();
   let current = null;
   for (const line of String(out.stdout || "").split(/\r?\n/)) {
-    if (line.startsWith("worktree ")) current = line.slice("worktree ".length).trim();
-    else if (line.startsWith("branch refs/heads/") && current) {
+    if (line.startsWith("worktree ")) {
+      current = normPath(line.slice("worktree ".length).trim());
+    } else if (line.startsWith("branch refs/heads/") && current) {
       byBranch.set(line.slice("branch refs/heads/".length), current);
       current = null;
     } else if (line === "detached") current = null;
@@ -142,15 +155,14 @@ export async function planSafeWorkspace(repoDir, issueNumber, { exec = run, bran
   }
   const target = branch || defaultWorktreeBranch(n);
   const wt = await worktreeBranches(repoDir, { exec });
-  return {
+  const proposedPath = normPath(join(repoDir, ".software-factory", "worktrees", `issue-${n}`));
+    const occupied = wt.ok ? wt.byBranch.get(target) || null : null;
+    return {
     mode: "worktree",
-    path: join(repoDir, ".software-factory", "worktrees", `issue-${n}`),
+      path: join(repoDir, ".software-factory", "worktrees", `issue-${n}`),
     branch: target,
-    branch_conflict:
-      wt.ok &&
-      wt.byBranch.has(target) &&
-      wt.byBranch.get(target) !== join(repoDir, ".software-factory", "worktrees", `issue-${n}`),
-    occupied_worktree: wt.ok ? wt.byBranch.get(target) || null : null,
+      branch_conflict: Boolean(occupied) && normPath(occupied) !== proposedPath,
+      occupied_worktree: occupied,
     reasons,
     info,
   };
