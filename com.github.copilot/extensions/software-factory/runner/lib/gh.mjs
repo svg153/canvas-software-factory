@@ -4,6 +4,11 @@ import { promisify } from "node:util";
 import { readFile } from "node:fs/promises";
 import { sameIssue } from "./state.mjs";
 import { rebuildGraph } from "./graph.mjs";
+import {
+  normalizeDraftItems,
+  orderForMaterialization,
+  linkSubIssue,
+} from "./sub-issues.mjs";
 
 const run = promisify(execFile);
 
@@ -313,9 +318,62 @@ export async function createIssuesFromDraft(state, {
     "utf8",
   ).catch(() => '{"issues":[]}');
   const draft = JSON.parse(draftRaw);
+  // #169: normaliza el draft (id/parent_id/tipo/order estables) y ordena los ítems
+  // para que TODO padre se materialice antes que sus hijos (requisito de la REST de
+  // sub-issues: el padre debe existir para enlazar). En un draft plano (sin
+  // parent_id) el orden es el original: comportamiento idéntico al previo.
+  const normalized = normalizeDraftItems(draft.issues || []);
+  const { ordered, problems } = orderForMaterialization(normalized);
+  // Mapa clave-local-del-draft -> número real de issue. Se siembra con las issues ya
+  // persistidas (draft_id) para sobrevivir al borrado de caché / reimport: un padre
+  // creado en una pasada anterior se resuelve sin recrearlo.
+  const draftToNumber = new Map();
+  for (const iss of state.issues) {
+    const num = Number(iss.number);
+    if (iss.draft_id != null && Number.isInteger(num) && num > 0) {
+      draftToNumber.set(String(iss.draft_id), num);
+    }
+  }
+  // parent_id puede ser una clave del draft, o un número real (#164 / 164) de un issue
+  // ya existente (padre adoptado). Se resuelve a número o null.
+  const resolveParentNumber = (rec) => {
+    if (!rec.parentId) return null;
+    const m = /^#?(\d+)$/.exec(rec.parentId.trim());
+    if (m) return Number(m[1]);
+    return draftToNumber.get(rec.parentId) ?? null;
+  };
+  const hierarchy = { created: 0, linked: 0, already: 0, conflicts: 0, unsupported: 0, errors: 0, planned: 0 };
+  // Enlaza un hijo ya materializado bajo su padre usando la REST de sub-issues.
+  // Blando: registra el resultado en la nota, nunca aborta la fase.
+  const linkChild = async (childNumber, rec) => {
+    if (!rec.parentId) return;
+    const parentNumber = resolveParentNumber(rec);
+    if (parentNumber == null || parentNumber === childNumber) {
+      addNote(`padre no resoluble para "${rec.raw.title}" (parent_id=${JSON.stringify(rec.parentId)}): se crea sin enlazar`);
+      return;
+    }
+    if (dryRun) {
+      hierarchy.planned += 1;
+      return;
+    }
+    const res = await linkSubIssue(repoSlug(state), childNumber, parentNumber, { runGh });
+    if (res.status === "linked") hierarchy.linked += 1;
+    else if (res.status === "already") hierarchy.already += 1;
+    else if (res.status === "blocked-conflict") {
+      hierarchy.conflicts += 1;
+      addNote(`padre en conflicto en #${childNumber}: ${res.reason}; se respeta el padre actual (sin reparentar)`);
+    } else if (res.status === "unsupported") {
+      hierarchy.unsupported += 1;
+      addNote(`sub-issues no soportados para #${childNumber}: ${res.reason}`);
+    } else {
+      hierarchy.errors += 1;
+      addNote(`fallo al enlazar #${childNumber} como sub-issue: ${res.reason}`);
+    }
+    await persistState();
+  };
 const known = [...state.issues];
   const isKnown = (it) => known.some((k) => sameIssue(k, it));
-  const pending = (draft.issues || []).filter((it) => it?.title && !isKnown(it));
+  const pending = normalized.filter((rec) => rec.raw?.title && !isKnown(rec.raw));
   // Valida el slug antes de crear nada (también en dry-run): config inválida = fallo
   // accionable inmediato, nunca operación sobre el cwd del runner.
   if (pending.length > 0) repoSlug(state);
@@ -324,6 +382,11 @@ const known = [...state.issues];
   state.issue_failures = state.issue_failures || {};
   const labelOk = new Map();
   const addNote = (m) => { state.notes = (state.notes || "") + `\n${m}`; };
+  // Enlaces de jerarquía declarados pero imposibles (parent_id desconocido o ciclo):
+  // se anotan y se materializan sin enlazar, sin abortar la fase.
+  for (const pr of problems) {
+    addNote(`jerarquía: enlace descartado en "${pr.key}" (${pr.reason})`);
+  }
   // Pre-crea cada label (idempotente con --force); si no se puede, se filtra con nota.
   const ensureLabel = async (name) => {
     if (labelOk.has(name)) return labelOk.get(name);
@@ -346,7 +409,8 @@ const known = [...state.issues];
   // sembrada por pruebas) para no solaparse con issues existentes.
   let nextFakeNumber = state.issues.reduce((max, i) => Math.max(max, Number(i.number) || 0), 900);
 
-  for (const it of draft.issues || []) {
+  for (const rec of ordered) {
+    const it = rec.raw;
       if (!it?.title || isKnown(it)) continue;
       // Deduplicación DENTRO de la invocación (dry y real): dos títulos iguales en el
       // mismo draft se procesan una sola vez, no solo contra lo ya persistido.
@@ -357,15 +421,18 @@ const known = [...state.issues];
       const adoptNum = Number(it.number);
       if (Number.isInteger(adoptNum) && adoptNum > 0) {
         const url = (typeof it.url === "string" && it.url) || `https://github.com/${repoSlug(state)}/issues/${adoptNum}`;
+        if (rec.id) draftToNumber.set(rec.key, adoptNum);
         if (dryRun) {
-          created.push({ title: it.title, url, number: adoptNum, adopted: true, dry: true });
+          created.push({ title: it.title, url, number: adoptNum, adopted: true, type: rec.type, dry: true });
+          await linkChild(adoptNum, rec);
           continue;
         }
-        state.issues.push({ title: it.title, url, number: adoptNum, adopted: true, at: new Date().toISOString() });
+        state.issues.push({ title: it.title, url, number: adoptNum, adopted: true, at: new Date().toISOString(), type: rec.type, draft_id: rec.id, parent_id: rec.parentId ?? undefined });
         await persistState();
         await logAndAdd(state, url, runGh);
         await persistState();
-        created.push({ title: it.title, url, number: adoptNum, adopted: true });
+        await linkChild(adoptNum, rec);
+        created.push({ title: it.title, url, number: adoptNum, adopted: true, type: rec.type });
         continue;
       }
       const wanted = Array.isArray(it.labels) ? it.labels : [];
@@ -383,7 +450,10 @@ const known = [...state.issues];
       // Los ficticios van SOLO al output (dry: true): si entraran en state.issues,
       // una ejecución real los omitiría por título y la fase implement crearía
       // work orders contra números de issue inexistentes.
-      created.push({ title: it.title, url: "(dry-run)", number: ++nextFakeNumber, dry: true });
+      const fakeNumber = ++nextFakeNumber;
+      if (rec.id) draftToNumber.set(rec.key, fakeNumber);
+      if (rec.parentId) hierarchy.planned += 1;
+      created.push({ title: it.title, url: "(dry-run)", number: fakeNumber, type: rec.type, dry: true });
       continue;
     }
     // Un fallo determinista (o un transitorio ya agotado) con los mismos args no se
@@ -423,18 +493,23 @@ const known = [...state.issues];
       continue;
     }
     delete state.issue_failures[it.title];
-    created.push({ title: it.title, url, number });
+    created.push({ title: it.title, url, number, type: rec.type });
+    hierarchy.created += 1;
+    if (rec.id) draftToNumber.set(rec.key, number);
     state.issues.push({
       title: it.title,
       url,
       number,
       at: new Date().toISOString(),
-      draft_id: it.id ? String(it.id) : undefined,
+      draft_id: rec.id,
+      type: rec.type,
+      parent_id: rec.parentId ?? undefined,
       depends_on: Array.isArray(it.depends_on) ? it.depends_on.map(String) : [],
     });
     await persistState();
     await logAndAdd(state, url, runGh);
     await persistState();
+    await linkChild(number, rec);
   }
   // Normaliza depends_on a números reales y asigna waves. En dry-run el state es
   // una copia de trabajo que se descarta, así que no persistimos.
@@ -447,6 +522,7 @@ const known = [...state.issues];
   }
   if (graph.changed && !dryRun) await persistState();
   created.graph = { waves: graph.waves, dropped: graph.dropped.length };
+  created.hierarchy = hierarchy;
   return created;
 }
 
