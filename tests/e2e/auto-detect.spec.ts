@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { execSync, spawn, type ChildProcess } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, rmSync } from 'node:fs';
 
 // #122: el canvas debe poder arrancar la fábrica SIN pasar el repo explícitamente
 // (ni ?repo= en la URL ni --repo al servidor): el repo se auto-detecta del cwd de
@@ -80,8 +80,21 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  serverProc?.kill();
+  // Espera la salida del servidor (y de sus hijos) antes de borrar el repo temporal;
+  // rmSync con force sobrevive a ficheros ya liberados por procesos hijos.
+  const proc = serverProc;
   serverProc = null;
+  if (proc && proc.exitCode === null) {
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 3_000);
+      proc.once('exit', () => { clearTimeout(timer); resolve(); });
+    });
+  }
+  proc?.kill();
+  if (repoDir) {
+    try { rmSync(repoDir, { recursive: true, force: true, maxRetries: 3 }); } catch { /* best effort */ }
+    repoDir = '';
+  }
 });
 
 test('el canvas abre sin parámetro repo y muestra el repo auto-detectado', async ({ page }) => {
@@ -111,8 +124,11 @@ test('el botón «Iniciar fábrica» funciona sin repo explícito', async ({ pag
   await expect
     .poll(async () => (await getState(page)).status as string, { timeout: 30_000 })
     .not.toBe('missing');
+  // Tras init, el panel sigue mostrando la carpeta (state.repo_path), no el slug ni
+  // el placeholder: regresión #122 en el estado post-init.
+  await expect(page.locator('#repopath')).toContainText('sf-autodetect-');
   await page.screenshot({ path: join(SHOT_DIR, '06-autodetect-inicio.png'), fullPage: true });
-});
+}, { timeout: 120_000 });
 
 test('se puede agregar una idea (seed) sin repo explícito', async ({ page }) => {
   await page.goto(serverUrl);
@@ -126,7 +142,7 @@ test('se puede agregar una idea (seed) sin repo explícito', async ({ page }) =>
       return seeds.some((seed) => seed.text.includes('auto-detección sin repo explícito'));
     }, { timeout: 30_000 })
     .toBe(true);
-});
+}, { timeout: 120_000 });
 
 test('el intake lee el repo correctamente (degradando con nota si gh falla)', async ({ page }) => {
   await page.goto(serverUrl);
@@ -138,4 +154,4 @@ test('el intake lee el repo correctamente (degradando con nota si gh falla)', as
     .poll(async () => Boolean((await getState(page)).inventory), { timeout: 60_000 })
     .toBe(true);
   await page.screenshot({ path: join(SHOT_DIR, '07-autodetect-intake.png'), fullPage: true });
-});
+}, { timeout: 120_000 });

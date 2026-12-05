@@ -30,8 +30,10 @@
 ### Fixed
 - **Panel mostraba «Sin carpeta asignada» sin `?repo=` (#122)**: `showRepoPath` en
   `app.mjs` decidía con el parámetro `repo` de la URL en vez de la ruta resuelta por el
-  servidor (`state.repo`, que sin `?repo=` es el cwd de la sesión). Ahora muestra
-  «Carpeta local: <ruta>» cuando el servidor ya resolvió el repo, con o sin parámetro.
+  servidor. Ahora prioriza `state.repo_path` (la carpeta de `state.json`, disponible
+  tras `init`) y en su defecto usa `state.repo` (la ruta resuelta por el servidor en el
+  fallback `missing`, el cwd de la sesión sin `?repo=`). Muestra «Carpeta local: <ruta>»
+  tanto antes como después de iniciar la fábrica.
 - **Acción `run_intake` en el servidor HTTP autónomo (#116)**: el UI del canvas envía
   `run_intake` pero `service.applyAction` solo aceptaba `intake`; en el canvas el mapa de
   `extension.mjs` lo reescribía, pero el servidor standalone pasaba el nombre crudo y
