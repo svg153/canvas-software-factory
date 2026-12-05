@@ -14,7 +14,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
-import { logEvent, saveState, updateState } from "../lib/state.mjs";
+import { logEvent, saveState, updateState, redactSecrets } from "../lib/state.mjs";
 
 const fill = (c, n) => c.repeat(n);
 
@@ -150,3 +150,97 @@ test("updateState redacta secretos igual que saveState", async () => {
     await rm(repo, { recursive: true, force: true });
   }
 });
+test("kv pattern no false-positive en valores como bypass= y compass:", async () => {
+  const repo = await mkdtemp(join(tmpdir(), "sf-funnel-fp-"));
+  try {
+    // Casos de falso positivo que NO deben redactarse.
+    const falsePositives = [
+      "bypass=whatever1",
+      "compass: xyz123",
+      "enabled=false",
+      "verbose=true",
+      "debug_mode=off"
+    ];
+    
+    for (const text of falsePositives) {
+      await logEvent(repo, text);
+    }
+    
+    const log = await readFile(join(repo, ".software-factory", "events.log"), "utf8");
+    
+    // Verificar que ninguno se redactó (deben aparecer en claro).
+    for (const text of falsePositives) {
+      assert.equal(log.includes(text), true, `falso positivo redactado: ${text}`);
+    }
+    
+    // Verificar que NO hay [REDACTED] para estos casos.
+    assert.equal(log.includes("[REDACTED]"), false, "se redactó un falso positivo");
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
+test("base64 pattern no false-positive en URLs largas sin + o =", async () => {
+  const repo = await mkdtemp(join(tmpdir(), "sf-funnel-b64-fp-"));
+  try {
+    // URL larga sin caracteres + o = que NO debe activar la heurística base64.
+    const longUrl = "https://example.com/api/v1/resources/" + "x".repeat(60);
+    const longHash = "a".repeat(64);
+    
+    await logEvent(repo, longUrl);
+    await logEvent(repo, longHash);
+    
+    const log = await readFile(join(repo, ".software-factory", "events.log"), "utf8");
+    
+    // Ambos deben aparecer en claro (no se activó la heurística base64).
+    assert.equal(log.includes(longUrl), true, "URL larga fue redactada falsamente");
+    assert.equal(log.includes(longHash), true, "hash largo fue redactado falsamente");
+    assert.equal(log.includes("[REDACTED]"), false, "heurística base64 activó un falso positivo");
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
+// #210: la issue pide explícitamente fijar el comportamiento del "token
+// alfanumérico corto" (límite documentado de la heurística base64: <64 chars
+// o sin +/= no se detecta). Verifica que un token corto puramente alfanumérico
+// no se redacta (no es kv porque no va en forma clave=valor).
+test("token alfanumérico corto sin separador no se redacta (límite base64 #210)", () => {
+  const cases = [
+    "AbCdEf1234567890", // 16 chars alfanumérico, sin +/=, sin clave
+    fill("x", 20), // 20 chars, <64
+  ];
+  for (const c of cases) {
+    assert.equal(redactSecrets(c), c, `token corto redactado falsamente: ${c}`);
+  }
+});
+
+// #210: la heurística base64 ahora exige + o = (no /), así que un blob >=64 cuyo
+// ÚNICO carácter distintivo es "/" queda intacto (trade-off documentado en
+// docs/logging.md). Test que FIJA ese límite para que un cambio futuro no lo
+// "arregle" reabriendo el FP de URLs largas.
+test("blob >=64 cuyo único char base64-específico es / no se redacta (límite #210)", () => {
+  const onlySlash = "Q".repeat(40) + "/" + "R".repeat(30); // 71 chars, solo /
+  assert.equal(onlySlash.length >= 64, true, "sanity: cadena < 64");
+  assert.equal(redactSecrets(onlySlash), onlySlash, "blob solo-/ se redactó (límite no fijado)");
+  // Un blob base64 real con padding = sí se redacta (cobertura positiva).
+  const withPad = "Q".repeat(64) + "=="; // 64 chars de cuerpo + padding =
+  assert.equal(redactSecrets(withPad).includes("[REDACTED]"), true, "blob con = no se redactó");
+});
+
+// #210: cobertura positiva — los ajustes de kv/base64 NO deben dejar de detectar
+// secretos reales. Fija la afirmación del CHANGELOG "secretos reales siguen
+// redactados" dentro del mismo archivo de regresión.
+test("secretos reales kv siguen redactados tras el anclaje (#210)", () => {
+  const real = [
+    "password=secret123",
+    "api_key=abc123def456",
+    "db_secret=hunter2xyz", // término tras _ (lookbehind lo permite)
+    "x_password=abcdef123",
+    "access_token=ghp_abc123def456",
+  ];
+  for (const c of real) {
+    assert.equal(redactSecrets(c).includes("[REDACTED]"), true, `secreto real NO redactado: ${c}`);
+  }
+});
+

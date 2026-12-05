@@ -79,8 +79,22 @@ mismo que queda en disco.
 
 Regla: una clave que contiene un **término de secreto** — `password`, `passwd`,
 `pwd`, `secret`, `token`, `api_key`/`apikey`/`api-key`, `access_key`,
-`private_key`, `client_secret`, `credential` — con prefijo/sufijo opcional
-(`[A-Za-z0-9_-]*`), seguida de `=` o `:` en la misma línea. Case-insensitive.
+`private_key`, `client_secret`, `credential` — que debe iniciar el match
+(después de un lookbehind negativo `(?<![A-Za-z0-9])`, que exige que el término no
+va pegado a un alfanumérico; `.` y `_` sí lo permiten), seguida de `=` o `:` en la
+misma línea. Case-insensitive.
+
+> **Nota**: se eliminó el prefijo libre anterior (`[A-Za-z0-9_-]*`) que permitía
+> matchear subcadenas como `pass` dentro de `bypass` (ver #210). El término de
+> secreto debe iniciar el match: claves donde el término sigue a `_` o `-`
+> (`db_secret=`, `x_password=`) sí se detectan porque el lookbehind solo excluye
+> alfanuméricos; las que lo contienen a mitad de palabra (`bypass=...`) quedan intactas.
+
+> **Límite conocido (#210)**: una clave **sin separador** donde el término va pegado
+> a un alfanumérico (`mysecret=`, `apisecret=`, `refreshtoken=`) ya no se detecta,
+> porque el término debe iniciar el match. Usa `_`/`-` como separador (`db_secret=`,
+> `api-key=`) o uno de los términos compuestos de la lista (`client_secret=`,
+> `private_key=`).
 
 El valor se redacta si:
 
@@ -110,14 +124,14 @@ tiene coste y riesgo de falsos positivos). La detección es heurística por
 longitud + charset:
 
 - Se redacta un blob de **≥64 caracteres** de `[A-Za-z0-9+/]` (con padding `=`
-  opcional) que contiene al menos un carácter base64-específico (`+`, `/`) o
-  `=`. Esta exigencia es lo que lo distingue de un **hash hex** (p. ej. SHA-256
-  de 64 caracteres), que queda intacto.
+  opcional) que contiene al menos un carácter `+` o `=`. Esta exigencia es lo que
+  lo distingue de un **hash hex** (p. ej. SHA-256 de 64 caracteres) y de URLs largas
+  sin esos caracteres (ver #210), que quedan intactos.
 
 **Límite conocido**: un secreto codificado en base64 que mida menos de 64
-caracteres, o que sea puramente alfanumérico sin `+`, `/` ni `=`, **no se
+caracteres, o que no contenga `+` ni `=`, **no se
 detecta**. Es un trade-off deliberado: bajar el umbral o relajar el charset
-empezaría a redactar hashes, SHAs de git y datos codificados legítimos.
+empezaría a redactar hashes, SHAs de git, URLs largas y datos codificados legítimos.
 
 La detección funciona también justo después de `=` sin espacio (forma común
 `KEY=<blob>`, p. ej. dumps de `.env`): el borde izquierdo excluye
