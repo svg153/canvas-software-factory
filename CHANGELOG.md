@@ -62,6 +62,13 @@
   versiones de `apm.yml`; mantenerlas sincronizadas a mano al liberar.
 
 ### Tests
+- **Tests unitarios del dispatch de ingesta vía `applyAction` (#193)**: happy path con gh
+  simulado (`state.inventory` persistido, se consultan `issue list` y `pr list`) y path de
+  fallo (repo sin `state.json` rechaza propagando el error del runner). Además, test de
+  coherencia entre las entradas npm de `.github/dependabot.yml` y sus lockfiles, con
+  allowlist explícita de huecos conocidos (directorio de la extensión y `desktop`); si aún
+  no existe la config (#150 pendiente), el test es no-op y validará las entradas en cuanto
+  se añada.
 - **Cobertura desktop Tauri ampliada (#120)**: nuevos `desktop/test/sidecar-paths.test.mjs`
   (DEFAULT_SERVER existe y resuelve al runner standalone, DEFAULT_PORT, boundaries de
   `sidecarUrl`, `buildSidecarArgs` con override de `allowRepo` y puertos inválidos,
