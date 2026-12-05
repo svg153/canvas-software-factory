@@ -3,9 +3,16 @@
 //
 // Recorre TODOS los campos de texto libre de state.json (notes, inventory.notes,
 // seeds[*].text, tasks[*].title, issues[*].title, issue_failures[*].error y las
-// claves de issue_failures) con la matriz completa de patrones del módulo
+// claves de issue_failures) con los tokens sintéticos de la matriz del módulo
 // canónico de redacción (state.mjs → SECRET_PATTERNS). Debe fallar ante
 // cualquier coincidencia en claro tras saveState/updateState.
+//
+// Cobertura por patrón: cada SECRET_PATTERN de state.mjs es ejercitado por al
+// menos un FAKES construido para casar SOLO con ese patrón (ver comentarios en
+// FAKE). El kv con prefijo de #190 conserva la clave ($1$2[REDACTED]), por lo que
+// su salida (clave=[REDACTED]) volvería a casar su propio patrón: NO se incluye
+// en la matriz de detección SECRET_REGEXES (que exige "no casar" sobre la salida
+// redactada); su cobertura se verifica con raw.includes + el test dedicado.
 //
 // Tokens sintéticos (no reales), construidos por patrón para no emitir
 // secretos con forma de credenciales verdaderas.
@@ -18,7 +25,7 @@ import { saveState, updateState, redactSecrets } from "../lib/state.mjs";
 
 const fill = (c, n) => c.repeat(n);
 
-// Matriz completa de 12 formatos (superconjunto de #209 + #119 + #190).
+// Matriz de tokens: un FAKES por formato de SECRET_PATTERNS de state.mjs.
 const FAKE = {
   ghpClassic: `ghp_${fill("a", 36)}`,
   ghoOAuth: `gho_${fill("b", 36)}`,
@@ -35,12 +42,28 @@ const FAKE = {
   jwt: `eyJ${fill("r", 20)}.${fill("s", 20)}.${fill("t", 20)}`,
   bearer: `Bearer ${fill("k", 30)}.mC0_2ab==`,
   pemKey: `-----BEGIN RSA PRIVATE KEY-----\n${fill("A", 64)}\n${fill("B", 64)}\n-----END RSA PRIVATE KEY-----`,
-  // kv genérico (#190/#210): clave + valor largo
+  // Bloque base64 >=64 chars con + y = (padding): casa SOLO el patrón base64
+  // (#190/#210), ningún otro. El charset [A-Za-z0-9+/] y el lookahead [+=] lo
+  // exigen; sin + o = el blob largo no se detecta (límite documentado #210).
+  base64Blob: `${fill("W", 60)}+abc==`,
+  // kv con prefijo (#190): valor corto ENTRECOMILLADO. #190 admite valores
+  // entrecomillados de cualquier longitud; el kv genérico exige \S{12,}, así que
+  // este token casa SOLO #190 (rama quoted).
+  kvQuoted: `client_secret: "tiny11"`,
+  // kv genérico (#210): valor >=12 chars que empieza con un char excluido por
+  // #190 (comilla sin cerrar). #190 no matchea (requiere quote balanceada o
+  // [^\s"',;]{6,}), pero el kv genérico (\S{12,}) sí: casa SOLO el kv genérico.
+  kvGenericOnly: `auth_token:"${fill("v", 14)}`,
+  // kv con prefijo (#190) y kv genérico (#210) sobre clave desnuda + valor largo
+  // sin comillas: ambos lo catchan (prelimina la guarda del genérico).
   kvSecret: `password=${fill("z", 20)}`,
   kvApiKey: `api_key=${fill("u", 24)}`,
 };
 
-// Matriz de regex de detección (debe coincidir con SECRET_PATTERNS de state.mjs).
+// Matriz de detección: espejo de los SECRET_PATTERNS de state.mjs que NO preservan
+// la clave (todos menos el kv de prefijo #190). Cada regex debe dejar de casar en
+// la salida redactada. Omisión deliberada del kv #190: su reemplazo conserva la
+// clave (clave=[REDACTED]) y volvería a casar su propio patrón.
 const SECRET_REGEXES = [
   /(?<![A-Za-z0-9_])gh[posru]_[A-Za-z0-9]{36,}/,
   /(?<![A-Za-z0-9_])github_pat_[A-Za-z0-9]{22,}_[A-Za-z0-9]{22,}/,
@@ -53,20 +76,11 @@ const SECRET_REGEXES = [
   /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/,
   /(?<![A-Za-z0-9_])Bearer\s+[A-Za-z0-9._~+\/-]{16,}={0,2}/i,
   /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|$)/,
-  // kv genérico: espejo del patrón de state.mjs (#210), incluido el guard
+  // base64 (#190/#210): blob >=64 con + o =, bordes no base64.
+  /(?<![A-Za-z0-9+/])(?=[A-Za-z0-9+/]*[+=])[A-Za-z0-9+/]{64,}={0,2}(?![A-Za-z0-9+/=])/,
+  // kv genérico (#210): espejo exacto del patrón de state.mjs, incluida la guarda
   // (?!\[REDACTED\]) para no falso-positivar sobre el valor ya redactado.
   /(?<![A-Za-z0-9])(api[_-]?key|access[_-]?token|auth[_-]?token|secret|password|passwd|pwd)\s*[=:]\s*(?!\[REDACTED\])\S{12,}/i,
-];
-
-// Todos los campos de texto libre donde un secreto podría aparecer.
-const FREE_TEXT_FIELDS = [
-  "notes",
-  "inventory.notes",
-  "seeds[*].text",
-  "tasks[*].title",
-  "issues[*].title",
-  "issue_failures[*].error",
-  "issue_failures_keys",
 ];
 
 test("#211: ningún token de la matriz sobrevive en state.json tras saveState", async () => {
@@ -77,9 +91,9 @@ test("#211: ningún token de la matriz sobrevive en state.json tras saveState", 
       repo: "test/repo",
       status: "running",
       round: 1,
-      notes: `nota con ${FAKE.ghpClassic} y ${FAKE.jwt} y ${FAKE.kvSecret}`,
+      notes: `nota con ${FAKE.ghpClassic} y ${FAKE.jwt} y ${FAKE.kvSecret} y ${FAKE.base64Blob} y ${FAKE.kvGenericOnly}`,
       inventory: {
-        notes: `inventario con ${FAKE.googleKey} / ${FAKE.slack}`,
+        notes: `inventario con ${FAKE.googleKey} / ${FAKE.slack} y ${FAKE.kvQuoted}`,
         issues: [],
         prs: [],
         project: [],
@@ -90,7 +104,7 @@ test("#211: ningún token de la matriz sobrevive en state.json tras saveState", 
       ],
       tasks: [
         { id: "t1", status: "open", title: `tarea con ${FAKE.awsKey}` },
-        { id: "t2", status: "done", title: `tarea con ${FAKE.bearer}` },
+        { id: "t2", status: "done", title: `task con ${FAKE.bearer}` },
       ],
       issues: [
         { number: 1, title: `issue con ${FAKE.openaiKey}`, url: "https://github.com/test/repo/issues/1" },
@@ -106,12 +120,18 @@ test("#211: ningún token de la matriz sobrevive en state.json tras saveState", 
     await saveState(repo, state);
     const raw = await readFile(join(repo, ".software-factory", "state.json"), "utf8");
 
-    // Verificar: ningún token en claro.
+    // Verificar: ningún token en claro (en su forma cruda Y en su forma
+    // JSON-escapada para los que llevan saltos de línea, p. ej. el PEM).
     for (const [name, token] of Object.entries(FAKE)) {
-      assert.equal(raw.includes(token), false, `${name} en claro en state.json`);
+      const forms = token.includes("\n")
+        ? [token, token.replace(/\n/g, "\\n")]
+        : [token];
+      for (const form of forms) {
+        assert.equal(raw.includes(form), false, `${name} en claro en state.json`);
+      }
     }
 
-    // Verificar: ningún patrón de la matriz coincide en el state.json.
+    // Verificar: ningún patrón de detección casa en el state.json redactado.
     for (const re of SECRET_REGEXES) {
       assert.equal(re.test(raw), false, `patrón ${re} coincide en state.json`);
     }
@@ -119,7 +139,7 @@ test("#211: ningún token de la matriz sobrevive en state.json tras saveState", 
     // Verificar: la redacción se aplicó (hay [REDACTED]).
     assert.equal(raw.includes("[REDACTED]"), true, "no se aplicó redacción");
 
-    // Verificar: estructura intacta.
+    // Verificar: estructura intacta (no se perdió texto no sensible).
     const parsed = JSON.parse(raw);
     assert.equal(parsed.notes.includes("nota con"), true, "se perdió texto no sensible");
     assert.equal(parsed.tasks.length, 2, "se perdió una tarea");
@@ -149,7 +169,12 @@ test("#211: updateState también redacta todos los campos de texto libre", async
     const raw = await readFile(join(repo, ".software-factory", "state.json"), "utf8");
 
     for (const [name, token] of Object.entries(FAKE)) {
-      assert.equal(raw.includes(token), false, `${name} en claro tras updateState`);
+      const forms = token.includes("\n")
+        ? [token, token.replace(/\n/g, "\\n")]
+        : [token];
+      for (const form of forms) {
+        assert.equal(raw.includes(form), false, `${name} en claro en state.json`);
+      }
     }
     for (const re of SECRET_REGEXES) {
       assert.equal(re.test(raw), false, `patrón ${re} coincide tras updateState`);
@@ -169,11 +194,23 @@ test("#211: redactSecrets detecta todos los formatos de la matriz", () => {
     const redacted = redactSecrets(`contexto ${token} más texto`);
     assert.equal(redacted.includes("[REDACTED]"), true, `${name} no fue redactado por redactSecrets`);
     assert.equal(redacted.includes(token), false, `${name} quedó en claro tras redactSecrets`);
-    // Ningún patrón de detección debe coincidir con el resultado.
+    // Ningún patrón de detección debe casar con el resultado.
     for (const re of SECRET_REGEXES) {
       assert.equal(re.test(redacted), false, `${name} sigue casando ${re} tras redactSecrets`);
     }
   }
+});
+
+test("#211: el kv con prefijo (#190) conserva la clave al redactar", () => {
+  // #190 usa un reemplazo $1$2[REDACTED] que preserva clave y separador. Este
+  // comportamiento distinctive se ejercita aquí (no se puede poner su regex en la
+  // matriz de "no casar" porque casaría su propia salida clave=[REDACTED]).
+  const redacted = redactSecrets(`db ${FAKE.kvQuoted} fin`);
+  assert.equal(redacted.includes("tiny11"), false, "el valor entrecomillado sobrevive");
+  assert.equal(redacted.includes("[REDACTED]"), true, "no se redactó el kv entrecomillado");
+  // La clave client_secret debe preservarse (no el valor).
+  assert.equal(/client_secret:\s*\[REDACTED\]/.test(redacted), true,
+    `#190 no preservó la clave: ${redacted}`);
 });
 
 test("#211: texto normal del runner no se ve afectado", () => {
@@ -184,7 +221,7 @@ test("#211: texto normal del runner no se ve afectado", () => {
     "PR #218 registrado en r3-implement-76 (round 3)",
     "task r3-implement-76 -> done",
     "intake: 12 issues abiertas, 3 PRs abiertas, 0 items de Project",
-    "issue create failed for \"test\" (determinista): HTTP 422",
+    'issue create failed for "test" (determinista): HTTP 422',
     "dependencia descartada en #45: \"w1-auth\" (ciclo roto)",
   ];
   for (const m of normalMsgs) {
@@ -193,14 +230,12 @@ test("#211: texto normal del runner no se ve afectado", () => {
 });
 
 test("#211: PEM en forma JSON-escapada también se detecta", () => {
-  // En state.json los saltos de línea del PEM aparecen como \\n.
+  // En state.json los saltos de línea del PEM aparecen como \n literales (2
+  // chars). El patrón PEM usa [\s\S]*? entre BEGIN y END, que atraviesa esos
+  // \n literales, así que el bloque completo (cuerpo incluido) debe redactarse.
   const escapedPem = FAKE.pemKey.replace(/\n/g, "\\n");
   const redacted = redactSecrets(`error:\n${escapedPem}\nmas texto`);
-  // El cuerpo PEM no debe sobreviven (aunque el header escapado pueda no matchear
-  // el patrón con \n reales; verificamos que el contenido no queda en claro).
-  const bodyIntact = redacted.includes(fill("A", 64));
-  // Si el patrón PEM no matchea la forma escapada, al menos el cuerpo largo no
-  // debe quedar como substring detectable por los otros patrones.
-  assert.equal(bodyIntact || redacted.includes("[REDACTED]"), true,
-    "PEM escapado: ni se redactó ni el cuerpo es detectable");
+  // El cuerpo PEM NO debe sobrevivir en claro, y sí debe haber redacción.
+  assert.equal(redacted.includes(fill("A", 64)), false, "PEM escapado: cuerpo en claro");
+  assert.equal(redacted.includes("[REDACTED]"), true, "PEM escapado: no se redactó");
 });
