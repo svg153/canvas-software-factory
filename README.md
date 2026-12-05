@@ -13,6 +13,7 @@ reviews/audits the round, and repeats for a bounded number of rounds.
 | Runner CLI | `com.github.copilot/extensions/software-factory/runner/sf.mjs` | State machine in `<repo>/.software-factory/`: emits work orders per phase, executes the mechanical `issues` phase (`gh issue create` + `gh project item-add` + dependency wiring + repo intake inventory), and gates `implement` by **dependency waves** so issues are never all implemented at once (fewer merge conflicts). |
 | Graph lib | `com.github.copilot/extensions/software-factory/runner/lib/graph.mjs` | Pure dependency resolution + Kahn wave layering (with cycle breaking), claimable/blocked gating and kanban-column derivation. Canonical logic; `ui.mjs` mirrors it for the browser. |
 | Skill | `skills/software-factory/SKILL.md` | The loop contract the agent follows (phases, subagents, rules). |
+| Ops playbook | `skills/software-factory-ops/SKILL.md` | Companion operational playbook: how the engine runs the loop phases, review methodology with subagents, verification rules, PowerShell/`gh` quirks and session cleanup. This repo is its single source of truth; the `svg153/skills` catalog references it upstream. |
 
 Phases: `discover → plan → grill → issues → implement → review` · rounds capped by
 `max_rounds` (default 3) · `pause` stops re-cruitment at any time · inside `implement`,
