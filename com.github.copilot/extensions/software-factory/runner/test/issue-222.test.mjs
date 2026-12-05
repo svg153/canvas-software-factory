@@ -33,16 +33,24 @@ async function lockfileDirs() {
   );
 }
 
-// Pasos "run: npm ci|install" con su working-directory (ausente => raíz).
+// Pasos que invocan npm (ci/install/i) junto al directorio de trabajo efectivo.
+// Cubre `run:` inline, bloque `run: |`, comandos encadenados (`cd x && npm ci`)
+// y `npm i`; si no hay working-directory pero hay un `cd` previo, usa esa ruta.
 function installSteps(src) {
   const steps = [];
   // Trocea por "- " al inicio de línea de paso (indentación de 6 espacios bajo steps:).
   const blocks = src.split(/\n(?=\s{6}-\s)/);
   for (const b of blocks) {
-    const run = /\brun:\s*["']?(npm (?:ci|install)\b[^"'\n]*)/.exec(b);
-    if (!run) continue;
+    const inline = /\brun:\s*["']([^\n"]+)["']\s*$/m.exec(b) || /\brun:\s*(?!["'|>])([^\n]+)$/m.exec(b);
+    const blockScalar = /\brun:\s*[|>][-+]?\s*\n((?:[ \t]+\S[^\n]*\n?)+)/.exec(b);
+    const cmdText = blockScalar ? blockScalar[1] : inline ? inline[1] : "";
+    if (!/\bnpm\s+(?:ci|install|i)\b/.test(cmdText)) continue;
+    let dir = ".";
     const wd = /\bworking-directory:\s*["']?([^\s"'#]+)/.exec(b);
-    steps.push({ cmd: run[1], dir: wd ? posix.normalize(wd[1]) : "." });
+    const cd = /\bcd\s+(?:\/d\s+)?([^\s&;|]+)/.exec(cmdText);
+    if (wd) dir = posix.normalize(wd[1]);
+    else if (cd) dir = posix.normalize(cd[1]);
+    steps.push({ cmd: cmdText, dir });
   }
   return steps;
 }
@@ -53,7 +61,10 @@ test("dependabot.yml declara el ecosistema github-actions con schedule mensual",
   const gh = blocks.find((b) => /package-ecosystem:\s*["']?github-actions/.test(b));
   assert.ok(gh, "falta una entrada package-ecosystem: github-actions en dependabot.yml");
   assert.match(gh, /interval:\s*["']?monthly/, "el ecosistema github-actions debe ser mensual");
-  assert.match(gh, /directory:\s*["']?\//, "github-actions debe apuntar a un directorio");
+  // Dependabot exige directory: "/" para github-actions (escanea todos los workflows
+  // desde la raíz); otro valor rechaza la config. Exigir "/", no un prefijo cualquiera.
+  const dir = /^\s*directory:\s*["']?([^"'\s#]*)["']?\s*$/m.exec(gh);
+  assert.ok(dir && dir[1] === "/", "github-actions debe usar directory: \"/\" (raíz del repo)");
 });
 
 test("CI usa npm ci en cada directorio con lockfile versionado y nunca npm install sobre uno", async () => {
