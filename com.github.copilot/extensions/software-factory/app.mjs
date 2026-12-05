@@ -332,7 +332,10 @@ document.getElementById("intakeBtn").onclick = () => action("run_intake");
 function showRepoPath(text) {
   const repoPathEl = document.getElementById("repopath");
   if (!repoPathEl) return;
-  repoPathEl.textContent = repo
+  // #122: sin ?repo= el servidor resuelve el repo por defecto (cwd de la sesión);
+  // /state devuelve state.repo, así que mostramos la ruta resuelta (text) aunque
+  // la URL no traiga parámetro repo.
+  repoPathEl.textContent = text
     ? `Carpeta local: ${text}`
     : "Sin carpeta asignada: escribe la ruta de tu workspace git en «Arrancar la fábrica» y pulsa «Usar carpeta».";
 }

@@ -20,8 +20,18 @@
   CI con `npx playwright test` (paso "Run canvas E2E tests" de `validate.yml`), con
   screenshots subidos como artefacto. Root `package.json` nuevo (solo
   `@playwright/test`, sin lockfile por política del repo).
+- **Suite E2E de auto-detección sin repo explícito (#122)**: 5 tests Playwright
+  (`tests/e2e/auto-detect.spec.ts`) que arrancan el servidor standalone SIN `--repo`
+  (el repo por defecto es el cwd de la sesión) y verifican: el canvas abre sin `?repo=`
+  y muestra la carpeta auto-detectada, `autofill` deriva `owner/repo` del remote
+  origin, «Iniciar fábrica» funciona, se puede agregar una idea (seed) y `run_intake`
+  degrada con nota contra un repo fake. Screenshots en `artifacts/e2e/`.
 
 ### Fixed
+- **Panel mostraba «Sin carpeta asignada» sin `?repo=` (#122)**: `showRepoPath` en
+  `app.mjs` decidía con el parámetro `repo` de la URL en vez de la ruta resuelta por el
+  servidor (`state.repo`, que sin `?repo=` es el cwd de la sesión). Ahora muestra
+  «Carpeta local: <ruta>» cuando el servidor ya resolvió el repo, con o sin parámetro.
 - **Acción `run_intake` en el servidor HTTP autónomo (#116)**: el UI del canvas envía
   `run_intake` pero `service.applyAction` solo aceptaba `intake`; en el canvas el mapa de
   `extension.mjs` lo reescribía, pero el servidor standalone pasaba el nombre crudo y
