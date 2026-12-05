@@ -24,6 +24,9 @@ export function paths(repoPath) {
     state: join(root, "state.json"),
     pending: join(root, "pending"),
     results: join(root, "results"),
+    // Claims locales exclusivas (#171): un fichero JSON por clave (issue-N /
+    // task-<id>) con dueño + token de intento. Canvas, runner y headless.
+    claims: join(root, "claims"),
     log: join(root, "events.log"),
     plan: join(root, "plan.md"),
     draft: join(root, "issues-draft.json"),
@@ -380,6 +383,9 @@ export function openTasks(state, phase = state.phase) {
     (t) => t.phase === phase && t.status !== "done" && t.status !== "failed",
   );
 }
+
+export const CLOSED_PR_STATUSES = new Set(["merged", "closed"]);
+export const isClosedPr = (pr) => !!pr && CLOSED_PR_STATUSES.has(String(pr.status ?? ""));
 
 export function failedTasks(state, phase = state.phase, round = state.round) {
   return state.tasks.filter((t) => t.phase === phase && t.round === round && t.status === "failed");

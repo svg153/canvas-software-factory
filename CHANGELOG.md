@@ -114,14 +114,15 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
   reseteaba y el `delete` post-éxito era noop). Ahora las claves se normalizan con la
   misma función del embudo y, como `redactSecrets` no es inyectiva (dos títulos con
   secretos distintos colapsan al mismo valor), `failureKey` añade un digest SHA-256 del
-  título crudo cuando la redacción lo altera: cada item tiene su propio registro y el
-  hex sobrevive el embudo intacto. La `signature` pasa a ser un digest del JSON de
-  `args` (el título crudo embebido se redactaba en el valor persistido y rompía la
-  comparación post-reload). Para títulos sin pinta de secreto la normalización es
-  identidad, así que registros previos siguen siendo compatibles (una firma antigua
-  descasada provoca un único reintento inofensivo). Tests de regresión en
-  `runner/test/regressions.test.mjs` (loop-guard determinista, delete post-reload y
-  no-colisión entre títulos que redactan igual).
+  título crudo cuando la redacción lo altera (separado por " #" y validado como punto
+  fijo del embudo, con fallback al digest a secas). La `signature` pasa a ser un digest
+  del JSON de `args` (el título crudo embebido se redactaba en el valor persistido y
+  rompía la comparación post-reload). Para títulos sin pinta de secreto la normalización
+  es identidad, así que registros previos siguen siendo compatibles; los que quedaron
+  bajo la clave redactada antigua se migran a la nueva (un único reintento inofensivo,
+  sin entradas huérfanas). Tests de regresión en `runner/test/regressions.test.mjs`
+  (loop-guard determinista, delete post-reload, no-colisión entre títulos que redactan
+  igual, títulos acabados en `clave=valor` y migración de registros legacy).
 
 ### Security
 - **Endurecer `atomicWrite`: modo 0o600 y limpieza de `.tmp` huérfanos (#223)**:
