@@ -26,6 +26,12 @@
   y muestra la carpeta auto-detectada, `autofill` deriva `owner/repo` del remote
   origin, «Iniciar fábrica» funciona, se puede agregar una idea (seed) y `run_intake`
   degrada con nota contra un repo fake. Screenshots en `artifacts/e2e/`.
+- **Skills instalables por skills.sh y APM**: `skills/software-factory/` y
+  `skills/software-factory-ops/` ahora incluyen `apm.yml`, por lo que ambas skills
+  pueden instalarse sin el canvas vía `npx skills add svg153/canvas-software-factory`
+  o `apm install <repo>/skills/<nombre> --target agent-skills`. El README documenta
+  la nueva Opción D (solo skills). `tools/bump-version.mjs` aún no reescribe las
+  versiones de `apm.yml`; mantenerlas sincronizadas a mano al liberar.
 
 ### Fixed
 - **Panel mostraba «Sin carpeta asignada» sin `?repo=` (#122)**: `showRepoPath` en
