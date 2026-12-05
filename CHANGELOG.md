@@ -49,6 +49,24 @@
   `sub-issues.mjs` por HTTP (`http.mjs`, misma ruta fija que `graph.mjs`) porque `graph.mjs`
   lo importa. Tests `node --test` en `runner/test/sub-issues.test.mjs`.
 
+- **DAG nativa de dependencias como fuente de verdad (#172)**: nuevo módulo
+  `runner/lib/dependencies.mjs` que lee/escribe la API REST de `blocked_by` de `gh`
+  (`listBlockedBy` con paginación; `persistBlockedBy` resuelve el `issue_id` interno de ambos
+  extremos antes de escribir — el cuerpo usa el ID, nunca el número) y clasifica cada arista
+  en un estado explícito (`linked`/`already`/`external`/`inaccessible`/`unknown`/`removed`/
+  `cyclic`/`unsupported`). `syncNativeDependencies` persiste las aristas declaradas (solo con
+  ambos extremos confirmados como issues reales del mismo repo), relee la DAG nativa como
+  fuente de verdad y la reconcilia en el `state`. `graph.mjs` aporta la lógica pura:
+  `topoOrderStable` (Kahn sobre condensación de SCC, orden estable, no destructivo),
+  `cyclicNodes` (Tarjan iterativo) y `reconcileDependencies`, que reconstruye
+  `depends_on`/`wave`/`dep_state` honrando las ediciones manuales (`dep_manual`) y MARCANDO los
+  ciclos sin romperlos; `depsSatisfied` ya no asume "ausente => satisfecha": un estado
+  no confirmable bloquea salvo que la dependencia esté en el run con su tarea hecha. Modo
+  legacy conservador (`dependenciesSupported`) si la capability `dependencies` está a `false`
+  o la superficie responde 415/422: se conserva el grafo local del draft. `createIssuesFromDraft`
+  integra el sincronizado de forma blanda (dry-run y runs sin `depends_on` no tocan la REST;
+  un fallo degrada sin romper el run). Tests `node --test` en `runner/test/dependencies.test.mjs`.
+
 - Documentación de usuario y operador (#117): `docs/api.md` (comandos del runner CLI,
   servidor HTTP, autenticación, endpoints y acciones), `docs/architecture.md` (diagrama de
   componentes, flujo de datos y layout del estado `.software-factory/`) y
