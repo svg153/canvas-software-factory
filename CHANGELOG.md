@@ -13,6 +13,12 @@
 ## Unreleased
 
 ### Security
+- **Redacción de secretos antes de persistir seeds y notes (#189)**: `redactSecrets()`
+  (centralizado en `runner/lib/state.mjs`, #157) se aplica ahora también al `notes` de
+  tareas fallidas (`sf-run.mjs`) y a la idea del comando `idea` (`sf.mjs cmdIdea`) antes
+  de `saveState`/`logEvent`, de modo que ningún secreto queda en claro en
+  `.software-factory/state.json` ni en `events.log`. Tests de regresión e2e de idea y
+  de notes con token.
 - **events.log sin secretos (#119)**: auditoría de todos los puntos de escritura
   (único embudo `logEvent()` en `runner/lib/state.mjs`); `gh.mjs` y `service.mjs` no
   loggean y el runner no maneja tokens (auth gestionada por el `gh` CLI). Nueva

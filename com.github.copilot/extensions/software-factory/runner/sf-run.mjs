@@ -6,11 +6,10 @@ import { execFile } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { loadState, saveState, logEvent, hasResult } from "./lib/state.mjs";
+import { loadState, saveState, logEvent, hasResult, redactSecrets } from "./lib/state.mjs";
 import { resolve as resolveAdapter, DEFAULT_TIMEOUT_MS } from "./lib/adapters/index.mjs";
 import { killAllChildren } from "./lib/adapters/core.mjs";
 import { validateHarnessConfig } from "./lib/harnesses.mjs";
-import { redactSecrets } from "./lib/redact.mjs";
 
 const execFileAsync = promisify(execFile);
 const sfPath = join(dirname(fileURLToPath(import.meta.url)), "sf.mjs");

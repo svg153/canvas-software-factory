@@ -110,7 +110,7 @@ test("paused factory stops gracefully", async () => {
 
 import { validateOptions } from "../sf-run.mjs";
 import { killTree } from "../lib/adapters/core.mjs";
-import { redactSecrets } from "../lib/redact.mjs";
+import { redactSecrets } from "../lib/state.mjs";
 
 test("#189: un secret en el error de una tarea fallida no queda en claro en state.notes", async () => {
   const repo = await started();

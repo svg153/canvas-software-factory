@@ -15,7 +15,6 @@ import {
 import { createIssuesFromDraft, readRepoInventory, validateInitInputs } from "./lib/gh.mjs";
 import { claimableIssues, blockedIssues } from "./lib/graph.mjs";
 import { startGuardError } from "./lib/actions.mjs";
-import { redactSecrets } from "./lib/redact.mjs";
 
 const [, , cmd, repoArg = ".", ...rest] = process.argv;
 const repoPath = resolve(repoArg);

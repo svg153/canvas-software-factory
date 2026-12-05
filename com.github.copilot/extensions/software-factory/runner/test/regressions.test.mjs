@@ -34,9 +34,9 @@ import {
   paths,
   newTask,
   writeWorkOrder,
+  redactSecrets,
 } from "../lib/state.mjs";
 import { bootstrapPrompt, discoverPrompt, grillPrompt, planPrompt } from "../lib/prompts.mjs";
-import { redactSecrets } from "../lib/redact.mjs";
 import { createInitPayload, renderState, routeWithRepo } from "../../ui.mjs";
 import { buildCanvasManifest } from "../../../../../tools/make-canvas-manifest.mjs";
 import {
@@ -3068,11 +3068,15 @@ test("sin PRs registrados la fase implement avanza sin work orders de feedback (
 // #189: redacción de secretos antes de persistir seeds (y notes via sf-run, cubierto en sf-run.test.mjs)
 test("#189: redactSecrets cubre tokens GitHub, AWS, OpenAI, Slack, Bearer y PEM", () => {
   assert.equal(redactSecrets("token ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"), "token [REDACTED]");
-  assert.equal(redactSecrets("github_pat_11ABCDEF0123456789abcdef"), "[REDACTED]");
+  assert.equal(
+    redactSecrets("github_pat_11ABCDEF0123456789ABCDEF_0123456789ABCDEF012345"),
+    "[REDACTED]",
+  );
   assert.equal(redactSecrets("AKIAIOSFODNN7EXAMPLE"), "[REDACTED]");
   assert.equal(redactSecrets("sk-proj-abcdef0123456789"), "[REDACTED]");
   assert.equal(redactSecrets("xoxb-1234567890-abcdef"), "[REDACTED]");
-  assert.equal(redactSecrets("Authorization: Bearer abcdefghijklmnopqrst"), "Authorization: Bearer [REDACTED]");
+  // El patrón de main sustituye "Bearer <token>" completo por [REDACTED].
+  assert.equal(redactSecrets("Authorization: Bearer abcdefghijklmnopqrst"), "Authorization: [REDACTED]");
   const pem = "-----BEGIN RSA PRIVATE KEY-----\nZm9v\n-----END RSA PRIVATE KEY-----";
   assert.equal(redactSecrets(pem), "[REDACTED]");
   // texto inocente intacto; no-strings tolerados
