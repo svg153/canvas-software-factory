@@ -12,7 +12,20 @@
 - **Validación**: 197/197 tests verdes (`node --test runner/test/`), preview verificado con Playwright (carga OK, sin errores de consola).
 ## Unreleased
 
+### Added
+- **Suite E2E del canvas Software Factory (#116)**: 3 tests Playwright que arrancan el
+  servidor standalone en un repo temporal (`git init` + remote fake) y verifican en un
+  navegador real: (1) carga del canvas sin errores de consola/página, (2) auto-detección
+  del repo desde `origin`, (3) flujo init → idea → intake vía UI y runner. Se ejecutan en
+  CI con `npx playwright test` (paso "Run canvas E2E tests" de `validate.yml`), con
+  screenshots subidos como artefacto. Root `package.json` nuevo (solo
+  `@playwright/test`, sin lockfile por política del repo).
+
 ### Fixed
+- **Acción `run_intake` en el servidor HTTP autónomo (#116)**: el UI del canvas envía
+  `run_intake` pero `service.applyAction` solo aceptaba `intake`; en el canvas el mapa de
+  `extension.mjs` lo reescribía, pero el servidor standalone pasaba el nombre crudo y
+  devolvía `sf_unknown_action`. Ahora `applyAction` acepta ambos nombres.
 - Fallos de creación de issues reintentables (#27): `createIssuesFromDraft` clasifica cada
   error como transitorio (rate limit, 5xx, red) o determinista y guarda `transient`,
   `attempts` y `last_at` en `state.issue_failures`. Los transitorios se reintentan hasta
