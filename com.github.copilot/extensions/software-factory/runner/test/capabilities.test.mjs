@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 
 import {
   KNOWN_CAPABILITIES,
+  UNSUPPORTED,
+  UNKNOWN,
   projectsV2ProbeArgs,
   issueTypesProbeArgs,
   customFieldsProbeArgs,
@@ -50,47 +52,96 @@ test("detectCapabilities: gh autenticado y todo soportado -> las 3 capacidades",
   assert.equal(calls.length, 3, "una sonda por capacidad");
 });
 
-test("detectCapabilities degrada a [] con nota si gh falla en todo (patrón parseIssueList)", async () => {
+test("gh falla por transitorios (auth) -> capabilities [] pero byName=unknown, NO unsupported", async () => {
+  // Regresión clave del review #168: un pico de auth NO debe grabarse como "no soportado"
+  // porque los consumidores omitirían el Project en todos los rounds siguientes.
   const runGh = async () => {
     throw new Error("gh: not authenticated");
   };
   const caps = await detectCapabilities({ repo: "acme/app" }, { runGh });
   assert.deepEqual(caps.capabilities, []);
-  assert.deepEqual(caps.byName, { projectsV2: false, issueTypes: false, customFields: false });
-  // Cada capacidad anota el motivo, sin lanzar.
+  assert.deepEqual(caps.byName, {
+    projectsV2: UNKNOWN,
+    issueTypes: UNKNOWN,
+    customFields: UNKNOWN,
+  });
+  for (const c of KNOWN_CAPABILITIES) assert.notEqual(caps.byName[c], UNSUPPORTED);
   assert.match(caps.notes, /projectsV2: .*not authenticated/);
   assert.match(caps.notes, /issueTypes: .*not authenticated/);
   assert.match(caps.notes, /customFields: .*not authenticated/);
 });
 
+test("señal específica de no-soportado (404) -> byName=unsupported", async () => {
+  const runGh = async (args) => {
+    if (args[1] && args[1].includes("/issue-fields")) {
+      throw new Error("gh: HTTP 404 Not Found");
+    }
+    return "[]";
+  };
+  const caps = await detectCapabilities({ repo: "acme/app" }, { runGh });
+  assert.equal(caps.byName.customFields, UNSUPPORTED);
+  assert.deepEqual(caps.capabilities, ["projectsV2", "issueTypes"]);
+  assert.match(caps.notes, /customFields: .*404/);
+});
+
 test("detectCapabilities es blanda: un fallo parcial no arrastra a las demás", async () => {
   const runGh = async (args) => {
-    if (args[0] === "project") throw new Error("no projects here");
+    if (args[0] === "project") throw new Error("gh: Projects have been disabled");
     return "[]"; // issue-types y issue-fields OK (exit 0)
   };
   const caps = await detectCapabilities({ repo: "acme/app" }, { runGh });
   assert.deepEqual(caps.capabilities, ["issueTypes", "customFields"]);
-  assert.equal(caps.byName.projectsV2, false);
+  assert.equal(caps.byName.projectsV2, UNSUPPORTED);
   assert.equal(caps.byName.issueTypes, true);
-  assert.match(caps.notes, /projectsV2: no projects here/);
+  assert.match(caps.notes, /projectsV2: .*disabled/);
 });
 
-test("detectCapabilities: owner no válido degrada las 3 sin lanzar", async () => {
+test("slug inválido NO lanza: la sonda afectada degrada a unknown sin perder las demás", async () => {
+  // repoSlug acepta "owner/-weird" pero assertSlug lo rechaza: antes eso lanzaba fuera
+  // del try y descartaba el resultado ya obtenido de projectsV2.
+  const runGh = async (args) => {
+    if (args[0] === "project") return '{"projects":[]}';
+    return "[]";
+  };
+  const caps = await detectCapabilities({ repo: "owner/-weird" }, { runGh });
+  assert.equal(caps.byName.projectsV2, true);
+  assert.equal(caps.byName.issueTypes, UNKNOWN); // args inválidos -> unknown, no throw
+  assert.equal(caps.byName.customFields, true);
+  assert.deepEqual(caps.capabilities, ["projectsV2", "customFields"]);
+});
+
+test("owner no válido degrada las 3 a unknown sin lanzar ni llamar a gh", async () => {
+  let called = 0;
   const runGh = async () => {
-    throw new Error("no debería llamarse: owner inválido");
+    called++;
+    return "[]";
   };
   // repoSlug acepta "-bad/app" (REPO_RE), pero OWNER_RE/SLUG_RE rechazan el guion inicial.
   const caps = await detectCapabilities({ repo: "-bad/app" }, { runGh });
+  assert.equal(called, 0, "no debe llamarse a gh con owner inválido");
   assert.deepEqual(caps.capabilities, []);
-  assert.equal(caps.byName.projectsV2, false);
-  assert.match(caps.notes, /projectsV2: owner no válido/);
-  assert.match(caps.notes, /issueTypes: owner no válido/);
-  assert.match(caps.notes, /customFields: owner no válido/);
+  assert.deepEqual(caps.byName, {
+    projectsV2: UNKNOWN,
+    issueTypes: UNKNOWN,
+    customFields: UNKNOWN,
+  });
+  assert.match(caps.notes, /owner inválido/);
 });
 
-test("detectCapabilities lanza solo con slug ausente (intake lo captura y degrada)", async () => {
-  await assert.rejects(
-    detectCapabilities({ repo: "not-a-slug" }, { runGh: async () => "[]" }),
-    /repo GitHub válido/,
-  );
+test("slug ausente degrada a [] con nota (detectCapabilities no lanza: intake es seguro)", async () => {
+  let called = 0;
+  const caps = await detectCapabilities({ repo: "not-a-slug" }, {
+    runGh: async () => {
+      called++;
+      return "[]";
+    },
+  });
+  assert.equal(called, 0);
+  assert.deepEqual(caps.capabilities, []);
+  assert.deepEqual(caps.byName, {
+    projectsV2: UNKNOWN,
+    issueTypes: UNKNOWN,
+    customFields: UNKNOWN,
+  });
+  assert.ok(caps.notes.length > 0);
 });

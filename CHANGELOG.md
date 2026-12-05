@@ -26,13 +26,15 @@
 ### Added
 - **Adapter de detección de capacidades vía gh CLI (#168)**: nuevo módulo
   `runner/lib/capabilities.mjs` que sondea en una sola pasada qué soporta el destino
-  (`projectsV2`, `issueTypes`, `customFields`) y degrada con seguridad si `gh` falla
-  (auth, CLI sin el comando, 404): la capacidad no se marca y se anota el motivo sin
-  lanzar (mismo patrón blando que `parseIssueList`/`getGithubStatus`). Integrado en la
-  fase `issues/intake` (`cmdIntake`), que guarda `state.capabilities` y `readRepoInventory`
-  /`logAndAdd` usan para omitir las llamadas de Project (`item-list`/`item-add`) cuando
-  `projectsV2` no está soportado, en lugar de dispersar llamadas `gh` directas. Compatible
-  hacia atrás sin detección previa. Tests `node --test` en `runner/test/capabilities.test.mjs`.
+  (`projectsV2`, `issueTypes`, `customFields`) con tri-estado (`soportado`/`unsupported`
+  confirmado/`unknown`). Si `gh` falla por un transitorio (auth, red) queda como `unknown`
+  y se reintenta (sin regresión); solo una señal específica de no-soportado (404, comando
+  ausente, Projects deshabilitado) marca `unsupported`. `detectCapabilities` nunca lanza.
+  Integrado en la fase `issues/intake` (`cmdIntake`), que guarda `state.capabilities` y
+  `readRepoInventory`/`logAndAdd` usan para omitir las llamadas de Project
+  (`item-list`/`item-add`) solo cuando `projectsV2` está confirmado como no soportado, en
+  lugar de dispersar llamadas `gh` directas. Compatible hacia atrás sin detección previa.
+  Tests `node --test` en `runner/test/capabilities.test.mjs`.
 
 - Documentación de usuario y operador (#117): `docs/api.md` (comandos del runner CLI,
   servidor HTTP, autenticación, endpoints y acciones), `docs/architecture.md` (diagrama de

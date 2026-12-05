@@ -236,10 +236,13 @@ export async function readRepoInventory(state, { runGh = gh } = {}) {
     notes: "",
   };
   try {
-    // El inventario pide un subconjunto distinto al de getGithubStatus (reviewDecision
-    // en PRs), así que construye sus args aquí; openIssuesArgs sí se reutiliza porque
-    // sus campos coinciden exactamente.
-    inv.issues = parseJsonArray(await runGh(openIssuesArgs(slug)));
+    // Se construyen los args inline (no openIssuesArgs) para preservar el comportamiento
+    // exacto del inventario: openIssuesArgs añade assertRepoSlug y degradaría a [] slugs
+    // que gh sí acepta (p. ej. nombre con "-" inicial), asimetría con la lista de PRs.
+    inv.issues = parseJsonArray(await runGh([
+      "issue", "list", "--repo", slug, "--state", "open", "--limit", "200",
+      "--json", "number,title,url,labels",
+    ]));
   } catch (e) {
     inv.notes += `issue list: ${e.message}\n`;
   }
@@ -253,7 +256,9 @@ export async function readRepoInventory(state, { runGh = gh } = {}) {
   }
   if (state.project_id) {
     const owner = state.project_owner || slug.split("/")[0];
-    const projectsUnsupported = state.capabilities?.byName?.projectsV2 === false;
+    // #168: solo se omite cuando la sonda CONFIRMÓ "unsupported" (p. ej. 404). Un error
+    // transitorio de gh queda como "unknown" y se intenta igualmente (sin regresión).
+    const projectsUnsupported = state.capabilities?.byName?.projectsV2 === "unsupported";
     if (projectsUnsupported) {
       inv.notes += "project item-list: omitido (projectsV2 no soportado)\n";
     } else {
@@ -447,10 +452,10 @@ const known = [...state.issues];
 
 async function logAndAdd(state, url, runGh = gh) {
   if (!state.project_id || !url || url === "(dry-run)") return;
-  // #168: si la detección de capacidades confirmó que projectsV2 NO está soportado,
-  // se omite el item-add (antes fallaría cada issue con una nota repetida). Sin
-  // detección previa (capabilities ausente) se intenta como siempre: compat hacia atrás.
-  if (state.capabilities?.byName?.projectsV2 === false) {
+  // #168: solo se omite si la sonda CONFIRMÓ projectsV2="unsupported" (p. ej. 404).
+  // Un error transitorio de gh queda como "unknown" y se intenta igualmente (sin
+  // regresión). Sin detección previa (capabilities ausente) se intenta como siempre.
+  if (state.capabilities?.byName?.projectsV2 === "unsupported") {
     if (!state.notes?.includes("project add omitido")) {
       state.notes = (state.notes || "") + "\nproject add omitido: projectsV2 no soportado";
     }
