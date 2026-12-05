@@ -180,19 +180,37 @@ async function cmdIdea() {
   ));
 }
 
-async function cmdIntake() {
-  const state = need(await loadState(repoPath));
-  // Snapshot mecánico del trabajo ya abierto (issues/PRs/Project). readRepoInventory
-  // degrada cada fuente que falla a [] con nota; solo lanza si el repo no es owner/name.
-  let inventory;
+// Snapshot mecánico del trabajo ya abierto (issues/PRs/Project). readRepoInventory
+// degrada cada fuente que falla a [] con nota; solo lanza si el repo no es owner/name,
+// y ahí se degrada igualmente a un inventario vacío con nota para no romper el bucle.
+async function fetchInventory(state) {
   try {
-    inventory = await readRepoInventory(state);
+    return await readRepoInventory(state);
   } catch (e) {
-    inventory = {
+    return {
       fetched_at: nowIso(), issues: [], prs: [], project: [],
       notes: `ingesta fallida: ${e.message}`,
     };
   }
+}
+
+// #267: refresh automático del inventory al entrar en una fase nueva. Antes el
+// state.inventory solo se refrescaba con `sf intake` manual (o en discover), así
+// que plan/implement/review trabajaban con datos obsoletos (debilidad D9 del
+// informe r3-discover-32). Misma resiliencia que `sf intake`: una fuente que
+// falla se degrada a [] con nota y el refresh nunca bloquea el avance de fase.
+async function refreshInventoryOnPhaseEnter(work) {
+  work.inventory = await fetchInventory(work);
+  await logEvent(
+    work.repo_path,
+    `intake fase ${work.phase} (round ${work.round}): ${work.inventory.issues.length} issues abiertas, ` +
+      `${work.inventory.prs.length} PRs abiertas, ${work.inventory.project.length} items de Project`,
+  );
+}
+
+async function cmdIntake() {
+  const state = need(await loadState(repoPath));
+  const inventory = await fetchInventory(state);
   state.inventory = inventory;
   state.updated_at = nowIso();
   await logEvent(
@@ -280,14 +298,14 @@ async function cmdNext() {
           await log(`fase ${state.phase} (round ${state.round}) avanza con fallidas: ${failed.map((f) => f.id).join(", ")}`);
         }
         await noteBlocked();
-        advancePreview = await advance(state, { dryRun: dry });
+        advancePreview = await advance(state, { dryRun: dry, noIntake: flags("no-intake") !== undefined });
       }
       // advance puede terminar la fábrica (status=done): entonces no se emite nada más.
       if (state.status === "running" && openTasks(state).length === 0 && !hasPhaseTasks()) {
         const n = await emitTasks(state, { dryRun: dry });
         if (n === 0) {
           await noteBlocked(); // fases mecánicas o sin contenido (issues, implement sin reclamables)
-          advancePreview = await advance(state, { dryRun: dry });
+          advancePreview = await advance(state, { dryRun: dry, noIntake: flags("no-intake") !== undefined });
         }
       }
     }
@@ -329,7 +347,7 @@ async function cmdNext() {
 // disco y NO registra eventos: opera sobre un clon desechable y devuelve una
 // previsualización explícita (incluidas las issues ficticias del draft). Así una
 // simulación no puede dejar la fase `issues` por delante de una ejecución real.
-async function advance(state, { dryRun = isDryRun() } = {}) {
+async function advance(state, { dryRun = isDryRun(), noIntake = false } = {}) {
   const work = dryRun ? structuredClone(state) : state;
   const preview = {
     dryRun, from: work.phase, to: work.phase, advanced: false,
@@ -387,6 +405,8 @@ async function advance(state, { dryRun = isDryRun() } = {}) {
         ? `${sync.before.slice(0, 7) || "unborn"}->${sync.after.slice(0, 7)}${sync.stashed ? " (stashed)" : ""}`
         : `aviso: ${sync.warnings.join("; ") || "sin sync"}`;
       await logEvent(work.repo_path, `round ${work.round} iniciado; sync checkout: ${syncNote}`);
+      // #267: al entrar en la fase nueva del round, el inventory se refresca.
+      if (!noIntake) await refreshInventoryOnPhaseEnter(work);
       await saveState(work.repo_path, work);
     }
     return preview;
@@ -411,6 +431,10 @@ async function advance(state, { dryRun = isDryRun() } = {}) {
   preview.to = work.phase; preview.advanced = true;
   if (!dryRun) {
     await logEvent(work.repo_path, `fase -> ${work.phase} (round ${work.round})`);
+    // #267: entrar en una fase refresca el inventory (issues/PRs/Project abiertos)
+    // para que plan/implement/review no trabajen con un snapshot obsoleto.
+    // --no-intake lo omite para ejecuciones manuales. En dry-run nunca se llama a gh.
+    if (!noIntake) await refreshInventoryOnPhaseEnter(work);
     await saveState(work.repo_path, work);
   }
   return preview;
@@ -575,7 +599,7 @@ async function main() {
     case "issues": return cmdIssues();
     case "advance": {
       const s = need(await loadState(repoPath));
-      const preview = await advance(s, { dryRun: isDryRun() });
+      const preview = await advance(s, { dryRun: isDryRun(), noIntake: flags("no-intake") !== undefined });
       console.log(JSON.stringify({ ok: true, ...preview }, null, 2));
       return;
     }
@@ -593,6 +617,8 @@ Comandos:
       continuar un repo "a medias" y NO recrear issues existentes; para adoptar una issue
       abierta ya creada, pon su number real en el draft y issues la registra sin crear otra)
   start|pause|status|next <repo>
+      (next/advance refrescan el inventory automaticamente al entrar en cada fase (#267);
+       --no-intake omite ese refresh para ejecuciones manuales)
   serve <repo> [--port N] [--allow-repo <ruta>]  (panel web standalone, alias de runner/server.mjs)
   complete <repo> <taskId> [--fail|--force]
       (done exige informe no vacio en result_file; --force es la alternativa explicita)

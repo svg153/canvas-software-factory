@@ -57,7 +57,13 @@ async function fixture(t) {
   return { base, origin, repo, remote };
 }
 
-const cli = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { windowsHide: true });
+// gh simulado también aquí: el avance de fase refresca el inventory (#267) y estos
+// tests de sync no deben tocar la red ni depender del gh de la máquina.
+const cli = (...args) =>
+  execFileAsync(process.execPath, [runnerPath, ...args], {
+    windowsHide: true,
+    env: { ...process.env, NODE_OPTIONS: `--import=${pathToFileURL(fakeGhPreload).href}` },
+  });
 
 // Inicializa la fabrica sobre un repo existente y planta fase/round concretos.
 async function seedState(repo, { phase, round = 1, status = "running" }) {
