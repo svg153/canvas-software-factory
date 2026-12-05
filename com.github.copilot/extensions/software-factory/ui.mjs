@@ -135,6 +135,12 @@ export function renderState(state, doc = document, closedNumbers = null) {
   // Live dot y contadores del header (patrón agent-radar: color + animación de estado).
   // Defensivo: el doc puede no exponer esos ids (entornos de test mínimos).
   const tasks = Array.isArray(state?.tasks) ? state.tasks : [];
+  // #129: contadores y progreso acotados al round actual. state.tasks acumula
+  // tareas de rounds anteriores; al avanzar de round no deben contaminar el
+  // header, los conteos del pipeline ni la barra de progreso.
+  const roundTasks = state?.round
+    ? tasks.filter((task) => task.round === state.round)
+    : tasks;
   const live = doc.getElementById("live");
   if (live) live.className = `live ${state?.status || "off"}`;
   for (const [id, match] of [
@@ -143,11 +149,11 @@ export function renderState(state, doc = document, closedNumbers = null) {
     ["sFailed", (task) => task.status === "failed"],
   ]) {
     const element = doc.getElementById(id);
-    if (element) element.textContent = String(tasks.filter(match).length);
+    if (element) element.textContent = String(roundTasks.filter(match).length);
   }
 
   const tasksByPhase = new Map();
-  for (const task of tasks) {
+  for (const task of roundTasks) {
     const phaseTasks = tasksByPhase.get(task.phase) || [];
     phaseTasks.push(task);
     tasksByPhase.set(task.phase, phaseTasks);
@@ -175,10 +181,10 @@ export function renderState(state, doc = document, closedNumbers = null) {
     pipeline.appendChild(element);
   }
 
-  // Barra de progreso de la fase actual: done/total de tareas del phase state.phase.
+  // Barra de progreso de la fase actual: done/total de tareas del round actual.
   const progress = doc.getElementById("roundProgress");
   if (progress) {
-    const phaseTasks = tasks.filter((task) => task.phase === state?.phase);
+    const phaseTasks = roundTasks.filter((task) => task.phase === state?.phase);
     if (state && phaseTasks.length) {
       const done = phaseTasks.filter((task) => task.status === "done").length;
       const pct = Math.round((done / phaseTasks.length) * 100);

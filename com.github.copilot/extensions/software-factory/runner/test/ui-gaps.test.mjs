@@ -544,6 +544,42 @@ test("#98: la barra de progreso cuenta las tareas de la fase actual", () => {
   assert.match(doc.els.roundProgressText.textContent, /1\/2 tareas de la fase implement/);
 });
 
+test("#129: contadores, pipeline y barra de progreso solo cuentan el round actual", () => {
+  const doc = fakeDoc();
+  renderState({
+    status: "running", phase: "implement", round: 2, max_rounds: 3,
+    tasks: [
+      { id: "r1-implement-0", round: 1, phase: "implement", status: "done" },
+      { id: "r1-implement-1", round: 1, phase: "implement", status: "failed" },
+      { id: "r1-plan-2", round: 1, phase: "plan", status: "done" },
+      { id: "r2-implement-3", round: 2, phase: "implement", status: "awaiting_agent" },
+      { id: "r2-implement-4", round: 2, phase: "implement", status: "done" },
+    ],
+  }, doc);
+  assert.equal(doc.els.sWorking.textContent, "1");
+  assert.equal(doc.els.sDone.textContent, "1");
+  assert.equal(doc.els.sFailed.textContent, "0");
+  // implement es índice 4 en PHASES; solo las 2 tareas del round 2 cuentan.
+  assert.equal(doc.els.pipeline.children[4].children[1].textContent, "1/2 tareas");
+  // el round 1 no deja conteo residual en ninguna fase.
+  assert.equal(doc.els.pipeline.children[1].children[1].textContent, "—");
+  assert.match(doc.els.roundProgressText.textContent, /1\/2 tareas de la fase implement/);
+});
+
+test("#129: sin round en el estado, los contadores no filtran (compat)", () => {
+  const doc = fakeDoc();
+  renderState({
+    status: "running", phase: "implement",
+    tasks: [
+      { id: "a", phase: "implement", status: "done" },
+      { id: "b", phase: "implement", status: "failed" },
+    ],
+  }, doc);
+  assert.equal(doc.els.sDone.textContent, "1");
+  assert.equal(doc.els.sFailed.textContent, "1");
+  assert.match(doc.els.roundProgressText.textContent, /1\/2 tareas de la fase implement/);
+});
+
 // --- #32: PHASES con fuente de verdad única ----------------------------------
 
 test("#32: la copia local de PHASES en ui.mjs coincide con la canónica de state.mjs", () => {
