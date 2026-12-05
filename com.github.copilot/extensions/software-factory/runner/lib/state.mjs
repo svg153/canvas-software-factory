@@ -134,10 +134,32 @@ export function updateState(repoPath, mutate) {
     return writeStateUnlocked(repoPath, result ?? current);
   });
 }
+// Redacción de secretos (defensa en profundidad, #119): events.log no debe contener
+// tokens ni credenciales. El runner no loggea secretos por diseño (gh CLI gestiona su
+// propia auth; gh.mjs y service.mjs no escriben en events.log), pero dos puntos de
+// entrada reciben texto libre: semillas de ideas (sf.mjs idea) y notas de fallo del
+// adaptador (sf-run.mjs). logEvent es el único embudo de escritura de events.log, así
+// que redacta ahí los patrones conocidos antes de appendear.
+const SECRET_PATTERNS = [
+  /\bgh[posru]_[A-Za-z0-9]{36}\b/g, // GitHub PAT clásico / OAuth / user-to-server / server-to-server / refresh
+  /\bgithub_pat_[A-Za-z0-9]{22,}_[A-Za-z0-9]{22,}\b/g, // GitHub fine-grained PAT
+  /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g, // Slack tokens
+  /\bAKIA[0-9A-Z]{16}\b/g, // AWS access key ID
+  /\bAIza[0-9A-Za-z_-]{35}\b/g, // Google API key
+  /\bBearer\s+[A-Za-z0-9._~+/-]{16,}={0,2}\b/gi, // Authorization Bearer header
+  /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY(?: BLOCK)?-----/g, // claves privadas PEM
+];
+
+export function redactSecrets(msg) {
+  let out = String(msg ?? "");
+  for (const re of SECRET_PATTERNS) out = out.replace(re, "[REDACTED]");
+  return out;
+}
+
 export async function logEvent(repoPath, msg) {
   const p = paths(repoPath);
   await mkdir(p.root, { recursive: true });
-  await appendFile(p.log, `[${nowIso()}] ${msg}\n`);
+  await appendFile(p.log, `[${nowIso()}] ${redactSecrets(msg)}\n`);
 }
 
 export function taskById(state, id) {
