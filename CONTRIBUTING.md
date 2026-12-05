@@ -6,6 +6,9 @@
 2. Run the gates locally (no `npm install` is needed for the runtime gates; there are no
    runtime dependencies beyond Node 20+):
    - `npm test` in `com.github.copilot/extensions/software-factory`
+   - `npm audit --audit-level=high` in `com.github.copilot/extensions/software-factory`
+     (CI runs this too; a `package-lock.json` is generated on the fly when absent —
+     do not commit it)
    - `node --check` on every `.mjs` under `com.github.copilot` and `tools`
    - `node tools/check-external-layout.mjs`
    - `pwsh -NoProfile -File tests/install-tests.ps1`

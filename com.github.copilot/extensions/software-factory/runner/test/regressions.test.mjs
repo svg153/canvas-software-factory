@@ -2846,6 +2846,45 @@ test("#27 e2e: draft 100% fallido (determinista) no llega a implement con work o
   assert.equal(creates.length, 1, "el determinista nunca se re-ejecuta");
 });
 
+// ── #126: gate issues-phase excluye solo lo skipped (los transitorios no-skipped bloquean) ──
+
+test("#126: un transitorio no-skipped bloquea la fase y, al agotarse (skipped), la fase avanza", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-126-gate-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  const repo = join(tempDir, "repo");
+  await mkdir(repo);
+  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir, "transient") });
+  await run("init", repo, "--repo", "org/repo", "--rounds", "1");
+  await run("start", repo);
+  await writeFile(join(repo, ".software-factory", "issues-draft.json"), JSON.stringify({
+    issues: [{ title: "Alpha" }],
+  }));
+  // Estado fijo en la fase issues, sin tareas abiertas: cada `next` invoca el gate.
+  const st = await loadState(repo);
+  st.phase = "issues";
+  st.tasks = [];
+  await saveState(repo, st);
+
+  // Pasada 1: fallo transitorio NO descartado -> el gate lo cuenta como retryable y
+  // la fase NO avanza (regresión #126: filtrar por f.transient aqui permitiria avanzar).
+  const first = JSON.parse((await run("next", repo)).stdout);
+  assert.equal(first.phase, "issues", "un transitorio no-skipped debe bloquear el avance");
+  assert.equal(first.advance?.blocked?.reason, "issue_creation_retry");
+  assert.equal(first.advance.failures[0].transient, true);
+  assert.equal(first.advance.failures[0].skipped, undefined, "no está descartado: sigue pendiente");
+
+  // El transitorio se reintenta en pasadas sucesivas y sigue bloqueando hasta agotarse.
+  let out = first;
+  let guard = 0;
+  while (out.phase === "issues" && guard++ < 10) {
+    out = JSON.parse((await run("next", repo)).stdout);
+  }
+  // Al agotarse los intentos el fallo queda skipped: excluido SOLO por serlo, el gate
+  // libera la fase y la fabrica avanza (fail-fast sostenido, no avance silencioso).
+  assert.notEqual(out.phase, "issues", "tras agotar el transitorio (skipped) la fase avanza");
+  assert.equal(out.advance?.blocked, undefined, "sin retryable no hay bloqueo");
+});
+
 // ── #33: bucle de feedback de PRs ────────────────────────────────────────────
 
 async function driveToImplementTask(run, repo) {
@@ -2929,6 +2968,41 @@ test("sf pr valida entradas, deriva URLs y es idempotente por numero de PR (#33)
   assert.equal(tImpl.meta.pr.number, 42, "task.meta.pr queda registrado");
   const events = await readFile(join(repo, ".software-factory", "events.log"), "utf8");
   assert.match(events, /PR #42 registrado/);
+});
+
+test("sf pr avisa cuando se ejecuta fuera de la fase implement (#127)", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-pr-phase-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  const repo = join(tempDir, "repo");
+  await mkdir(repo);
+  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
+
+  await run("init", repo, "--repo", "org/repo", "--rounds", "1");
+  await run("start", repo);
+  // Estado tras start: fase discover (no implement), con una task de auditoria viva.
+  const st0 = await loadState(repo);
+  assert.notEqual(st0.phase, "implement", "precondicion: la fase inicial no es implement");
+  const task = st0.tasks.find((x) => x.phase === st0.phase);
+  assert.ok(task, "debe existir una task en la fase actual");
+
+  const out = JSON.parse((await run("pr", repo, task.id, "https://github.com/org/repo/pull/7")).stdout);
+  assert.equal(out.ok, true, "el registro no se bloquea, solo se avisa");
+  assert.equal(out.pr.number, 7);
+  assert.ok(out.notice, "fuera de implement debe emitirse un notice visible");
+  assert.match(out.notice, /fase 'discover'/, "el notice indica la fase real");
+  assert.match(out.notice, /no en 'implement'/, "el notice aclara que no esta en implement");
+  assert.match(out.notice, /no cerrara la issue|no producira feedback ni cierre/i, "el notice avisa del efecto en el cierre");
+
+  const events = await readFile(join(repo, ".software-factory", "events.log"), "utf8");
+  assert.match(events, /AVISO: PR #7 registrado fuera de implement/, "el aviso queda en el log de eventos");
+
+  // En fase implement NO debe aparecer el notice (regresion: el aviso solo es fuera de implement).
+  const st1 = await loadState(repo);
+  st1.phase = "implement";
+  await saveState(repo, st1);
+  const ok = JSON.parse((await run("pr", repo, task.id, "https://github.com/org/repo/pull/8")).stdout);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.notice, undefined, "dentro de implement no se emite notice");
 });
 
 test("PR registrado emite un work order de feedback, con un solo pase por PR y round (#33)", async (t) => {

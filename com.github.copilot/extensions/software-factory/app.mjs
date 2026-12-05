@@ -376,6 +376,10 @@ async function applyRepoPath() {
   }
   const seq = ++repoSeq;
   const prev = repo;
+  // #130: al cambiar de repo se descarta la última lectura de GitHub. closedNumbers
+  // cruza las issues del state con las abiertas de lastGithub; si conservamos la del
+  // repo anterior, las issues cerradas viejas se pintan en Done dentro del repo nuevo.
+  if (value !== prev) lastGithub = null;
   repo = value;
   try {
     await loadRepo();
