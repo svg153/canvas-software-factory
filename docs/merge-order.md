@@ -2,7 +2,7 @@
 
 Este documento registra el orden de merge realmente ejecutado del round 1 de la
 Software Factory (linaje 4-dic, issue #194). Sustituye al registro anterior,
-que describía un linaje de PRs obsoleto (#45–#72) ya mergeado y cerrado.
+que describía un linaje de PRs obsoleto (#45–#56 y #65–#72) ya mergeado y cerrado.
 
 Cada PR corresponde a la rama `task/issue-<N>` de la issue `N`.
 
@@ -21,7 +21,7 @@ Orden del informe `r1-review-47` §3, por dependencias entre ramas:
 | 5 | #148 | #113 | ci: add npm audit to Validate workflow |
 | 6 | #150 | #115 | ci: dependabot.yml for automatic dependency updates |
 | 7 | #160 | #120 | test(desktop): ampliar cobertura de sidecar e integración Tauri |
-| 8 | #142 | #127 | fix(canvas): Aviso visible cuando sf pr se usa fuera de fase implement |
+| 8 | #142 | #127 | Aviso visible cuando sf pr se usa fuera de fase implement |
 | 9 | #144 | #131 | fix(runner): sanear datos de inventario/seeds en prompts y validar pr.url |
 | 10 | #145 | #132 | fix(security): allowlist como boundary efectivo + updateState en mutaciones HTTP |
 | 11 | #143 | #129 | fix(canvas): contadores y barra de progreso filtrados por round |
@@ -39,10 +39,10 @@ Todos se mergearon con `gh pr merge --squash` tras CI verde
 
 - **#154 (task/issue-118)**: `index.html` (versión de main — idéntica salvo
   whitespace), `package.json` y `.github/workflows/validate.yml` (lado de main,
-  superconjunto), entrada de CHANGELOG de #118 reinsertada bajo `### Added`.
+  superconjunto), entrada de CHANGELOG de #118 reinsertada bajo `### Fixed`.
 - **#183 (task/issue-122)**: `validate.yml` y `package.json` (lado de main,
   superconjunto), CHANGELOG: entradas únicas de la rama (Suite E2E de
-  auto-detección y fix de `showRepoPath`) reinsertadas bajo `### Added`/`### Fixed`.
+  auto-detección y fix de `showRepoPath`) reinsertadas bajo `### Fixed`.
 - **#157 (task/issue-119)**: solo `CHANGELOG.md`; sección nueva `### Security`
   con la entrada «events.log sin secretos (#119)» insertada al inicio de
   `## Unreleased`.
