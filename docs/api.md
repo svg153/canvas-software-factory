@@ -32,6 +32,10 @@ node sf.mjs <command> <repoPath> [args...]
 | `advance` | `[--dry]` | Moves the factory to the next phase (and round). `--dry` returns the transition that would happen. |
 | `serve` | — | Starts the standalone HTTP server (see below; delegates to `server.mjs`). |
 
+> **GitHub Project link**: When `state.project_id` is set (numeric or `PVT_` node ID),
+> `sf intake` also ingests Project items into `state.inventory.project`.
+> See [`docs/project-link.md`](project-link.md) for how to link and verify.
+
 ### Simulation rules
 
 - `--dry` and `--dry-run` are accepted **only** by `next`, `advance` and `issues`.
