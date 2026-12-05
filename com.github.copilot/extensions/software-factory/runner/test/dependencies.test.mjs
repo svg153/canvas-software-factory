@@ -20,6 +20,7 @@ import {
   listBlockedBy,
   persistBlockedBy,
   dependenciesSupported,
+  probeDependenciesCapability,
   syncNativeDependencies,
 } from "../lib/dependencies.mjs";
 
@@ -338,7 +339,8 @@ test("depsSatisfied bloquea ante dependencias no confirmables (ausente != satisf
   const pend = { number: 10, depends_on: [20], dep_state: { 20: "pending" } };
   const done = { number: 10, depends_on: [20], dep_state: { 20: "satisfied" } };
   const ext = { number: 11, depends_on: [999], dep_state: { 999: "external" } };
-  assert.equal(depsSatisfied(state, ext), false, "external bloquea aunque 999 no esté en el run");
+  // #242(c): external fuera del run NO bloquea (se degrada a nota+drop).
+  assert.equal(depsSatisfied(state, ext), true, "external fuera del run no bloquea");
   assert.equal(
     depsSatisfied(state, pend),
     false,
@@ -369,7 +371,8 @@ test("reconcileDependencies toma la DAG nativa como fuente de verdad y honra man
   assert.equal(i2.dep_state[1], "satisfied");
   const i3 = state.issues.find((i) => i.number === 3);
   assert.equal(i3.dep_state[99], "external", "external se registra");
-  assert.equal(depsSatisfied(state, i3), false, "external bloquea conservadoramente");
+  // #242(c): external fuera del run no bloquea (se degrada a nota+drop).
+  assert.equal(depsSatisfied(state, i3), true, "external fuera del run no bloquea");
 });
 
 test("reconcileDependencies marca ciclos sin romperlos", () => {
@@ -432,8 +435,11 @@ test("sync persiste aristas confirmadas, marca external y reconcilia el state", 
   const i2 = state.issues.find((i) => i.number === 2);
   assert.equal(i2.wave, 1, "wave derivada del orden topológico nativo");
   const i3 = state.issues.find((i) => i.number === 3);
-  assert.equal(i3.dep_state[99], "external");
-  assert.equal(depsSatisfied(state, i3), false, "#3 bloqueada por la dep external #99");
+  // #242(c): external fuera del run se descarta con nota (no deadlock).
+  assert.equal(i3.dep_state[99], undefined, "#99 external se descarta");
+  // Issue #3 sigue bloqueada, pero por la dep legítima #2 (no por #99 external).
+  assert.equal(depsSatisfied(state, i3), false, "#3 bloqueada por dep legítima #2");
+  assert.equal(i3.dep_state[2], "pending", "#2 pendiente bloquea");
 });
 
 test("sync NO rompe ciclos en silencio: los marca y los mantiene bloqueados", async () => {
@@ -523,4 +529,91 @@ test("sync honra ediciones manuales: nunca borra una arista fijada a mano", asyn
   const i2 = state.issues.find((i) => i.number === 2);
   assert.ok(i2.depends_on.includes(1), "la arista manual se conserva tras reconciliar");
   assert.equal(res.legacy, false);
+});
+
+// ---- Regresión #242: gate vivo, blocked-by manual, external deadlock -------------
+
+test("#242(a): probeDependenciesCapability escribe la capability con señal real", async () => {
+  const issues = issuesMap({ 1: { id: 100 } });
+  const edges = new Map();
+  const gh = makeGh({ issues, edges });
+  const state = {
+    repo: "org/repo",
+    project_id: null,
+    issues: [{ number: 1, depends_on: [] }],
+    tasks: [],
+  };
+  // Sin capabilities previa: la sonda debe escribir true (éxito).
+  assert.equal(state.capabilities, undefined);
+  const res = await syncNativeDependencies(state, { runGh: gh });
+  assert.equal(res.legacy, false);
+  assert.equal(state.capabilities?.byName?.dependencies, true, "capability written true");
+});
+
+test("#242(a): probeDependenciesCapability degrada a false si la superficie es unsupported", async () => {
+  const issues = issuesMap({ 1: { id: 100 } });
+  const errors = new Map([["/dependencies/blocked_by", "HTTP 422: Validation Failed"]]);
+  const gh = makeGh({ issues, errors });
+  const state = {
+    repo: "org/repo",
+    project_id: null,
+    issues: [{ number: 1, depends_on: [] }],
+    tasks: [],
+  };
+  const res = await syncNativeDependencies(state, { runGh: gh });
+  assert.equal(res.legacy, true, "unsupported => legacy");
+  assert.equal(state.capabilities?.byName?.dependencies, false, "capability written false");
+  // Segunda pasada: el gate debe leer false y no tocar la REST.
+  const gh2 = makeGh({ issues: issuesMap({ 1: { id: 100 } }) });
+  const res2 = await syncNativeDependencies(state, { runGh: gh2 });
+  assert.equal(res2.legacy, true);
+  assert.equal(gh2.calls.length, 0, "gate vivo: segunda pasada no toca REST");
+});
+
+test("#242(b): sync ingesta aristas blocked-by manuales aunque el draft no declare depends_on", async () => {
+  // Issue 2 tiene una arista blocked_by #1 creada a mano en GitHub, pero el draft
+  // no declara depends_on. El sync debe leerla y reconciliarla.
+  const issues = issuesMap({ 1: { id: 100 }, 2: { id: 200 } });
+  const edges = new Map([[2, [{ id: 300, number: 1, repo: "org/repo", state: "open" }]]]);
+  const gh = makeGh({ issues, edges });
+  const state = {
+    repo: "org/repo",
+    project_id: null,
+    issues: [
+      { number: 1, depends_on: [] }, // sin depends_on declaradas
+      { number: 2, depends_on: [] }, // sin depends_on declaradas
+    ],
+    tasks: [],
+  };
+  const res = await syncNativeDependencies(state, { runGh: gh, isDone: () => false });
+  assert.equal(res.legacy, false);
+  const i2 = state.issues.find((i) => i.number === 2);
+  assert.deepEqual(i2.depends_on, [1], "arista manual #1 ingestada");
+  assert.equal(i2.dep_state[1], "pending", "arista manual pendiente bloquea");
+  assert.equal(depsSatisfied(state, i2), false, "issue 2 bloqueada por arista manual");
+});
+
+test("#242(c): external deps fuera del run se descartan (no deadlock)", async () => {
+  // Issue 3 depende de #99 (cross-repo). Debe descartarse, no bloquear.
+  const issues = issuesMap({ 1: { id: 100 }, 2: { id: 200 }, 3: { id: 300 } });
+  // parseBlockedBy extrae repo de repository_url o repository.full_name, no de "repo".
+  const edges = new Map([
+    [3, [{ id: 400, number: 99, repository_url: "https://api.github.com/repos/other/repo", state: "open" }]],
+  ]);
+  const gh = makeGh({ issues, edges });
+  const state = {
+    repo: "org/repo",
+    project_id: null,
+    issues: [
+      { number: 1, depends_on: [] },
+      { number: 2, depends_on: [] },
+      { number: 3, depends_on: [] }, // sin depends_on declaradas
+    ],
+    tasks: [],
+  };
+  const res = await syncNativeDependencies(state, { runGh: gh, isDone: () => false });
+  assert.equal(res.legacy, false);
+  const i3 = state.issues.find((i) => i.number === 3);
+  assert.equal(i3.dep_state[99], undefined, "external #99 descartado");
+  assert.equal(depsSatisfied(state, i3), true, "issue 3 no bloqueada por external #99");
 });
