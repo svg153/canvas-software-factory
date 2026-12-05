@@ -18,6 +18,7 @@ import {
   worktreeBranches,
   defaultWorktreeBranch,
   planSafeWorkspace,
+  normPath,
 } from "../lib/git.mjs";
 import { preflightTaskRun, releaseActiveClaimSync } from "../sf-run.mjs";
 import { currentClaim, releaseClaim } from "../lib/claim.mjs";
@@ -260,3 +261,78 @@ test("releaseActiveClaimSync: solo borra el propio token", async (t) => {
   assert.equal(releaseActiveClaimSync(), true);
   assert.ok(await currentClaim(dir, pf.key), "el intento ajeno permanece");
 });
+
+  // --- normalización de rutas Windows (#241) -------------------------------------
+
+  test("normPath: backslash → slash, drive-letter case-insensitive", async () => {
+    assert.equal(normPath("C:\\Users\\Sergio\\x"), "C:/Users/Sergio/x");
+    assert.equal(normPath("c:/Users/x"), "C:/Users/x");
+    assert.equal(normPath("/home/user/x"), "/home/user/x");
+    assert.equal(normPath("C:\\A\\b\\\\C"), "C:/A/b//C");
+    assert.equal(normPath("Mi Repo\\sub"), "Mi Repo/sub");
+  });
+
+  test("worktreeBranches: normaliza rutas con espacios y backslashes", async () => {
+    // Git emite forward-slashes; el repositorio tiene backslashes en su path.
+    const fakeExec = async (cmd, args) => {
+      if (String(args).includes("worktree")) {
+        // git worktree list --porcelain output
+        const stdout = [
+          "worktree C:/Users/Sergio Mi Repo/src",
+          "HEAD abc123",
+          "branch refs/heads/sf/issue-7",
+          "",
+          "worktree C:/Users/Sergio Mi Repo/other",
+          "HEAD def456",
+          "branch refs/heads/main",
+          "",
+        ].join("\n");
+        return { stdout };
+      }
+      throw new Error("no esperado");
+    };
+    const wt = await worktreeBranches("C:\\Users\\Sergio Mi Repo\\src", { exec: fakeExec });
+    assert.equal(wt.ok, true);
+    // El path normalizado debe tener forward-slash (como lo emite git)
+    assert.equal(wt.byBranch.get("sf/issue-7"), "C:/Users/Sergio Mi Repo/src");
+    // espacio en la ruta no interfiere
+    assert.ok(wt.byBranch.has("main"));
+  });
+
+  test("planSafeWorkspace: branch_conflict ignora separadores y case de unidad (#241)", async () => {
+    const repoDir = "C:\\Users\\Sergio\\repo";
+    const fakeExec = async (cmd, args) => {
+      const a = args.join(" ");
+      if (a.includes("status")) return { stdout: " M a.txt\n" };
+      if (a.includes("symbolic-ref")) return { stdout: "main\n" };
+      if (a.includes("worktree")) {
+        // Git emite forward-slash; join produce backslash en Windows → normalizados iguales
+        const proposedFs = `${repoDir.replace(/\\/g, "/")}/.software-factory/worktrees/issue-8`;
+        return { stdout: `worktree ${proposedFs}\nHEAD x\nbranch refs/heads/sf/issue-8\n\n` };
+      }
+      throw new Error(`no esperado: ${a}`);
+    };
+    const plan = await planSafeWorkspace(repoDir, 8, { exec: fakeExec });
+    assert.equal(plan.mode, "worktree");
+    assert.equal(plan.branch_conflict, false, "mismo worktree en distinto formato no es conflicto");
+    assert.ok(plan.occupied_worktree, "se reporta el worktree ocupado");
+  });
+
+  test("planSafeWorkspace: conflicto real detectado con rutas mixtas", async () => {
+    const repoDir = "C:\\Users\\Sergio\\repo";
+    // otro worktree diferente (otro path) → conflicto
+    const fakeExec = async (cmd, args) => {
+      const a = args.join(" ");
+      if (a.includes("status")) return { stdout: " M a.txt\n" };
+      if (a.includes("symbolic-ref")) return { stdout: "main\n" };
+      if (a.includes("worktree")) {
+        // otro worktree (diferente del propuesto), con forward-slash
+        return { stdout: "worktree D:/other-worktree\nHEAD x\nbranch refs/heads/sf/issue-8\n\n" };
+      }
+      throw new Error(`no esperado: ${a}`);
+    };
+    const plan = await planSafeWorkspace(repoDir, 8, { exec: fakeExec });
+    assert.equal(plan.mode, "worktree");
+    assert.equal(plan.branch_conflict, true, "worktree distinto es conflicto real");
+    assert.ok(plan.occupied_worktree);
+  });

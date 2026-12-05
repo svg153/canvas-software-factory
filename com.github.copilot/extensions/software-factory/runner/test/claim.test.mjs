@@ -18,6 +18,7 @@ const sfPath = join(here, "..", "sf.mjs");
 import {
   acquireClaim,
   renewClaim,
+  renewClaimWithRetry,
   releaseClaim,
   currentClaim,
   listClaims,
@@ -54,6 +55,33 @@ test("claves: issue-<n>, task-<id> y forma canónica por fase", async () => {
   assert.equal(claimKeyForTask({ id: "x", phase: "implement" }), "task-x");
   // claves con forma de ruta rechazadas en la API
   await assert.rejects(acquireClaim("C:\\nonexistent", "../evil", {}), /clave de claim inválida/);
+});
+
+// --- robustez de claves (#241) -------------------------------------------------
+
+test("claimKeyForTask sin id ni issue: clave determinista, nunca lanza", () => {
+  const t1 = { phase: "review", title: "Tarea con espaços e unicode ñ 🚀", round: 2 };
+  const t2 = { phase: "review", title: "Tarea con espaços e unicode ñ 🚀", round: 2 };
+  const k1 = claimKeyForTask(t1);
+  const k2 = claimKeyForTask(t2);
+  assert.equal(k1, k2, "determinista: la misma tarea produce la misma clave");
+  assert.match(k1, /^task-noid-[0-9a-f]{16}$/);
+  // tareas vacías o mal formadas tampoco tumban el runner
+  assert.match(claimKeyForTask({}), /^task-noid-[0-9a-f]{16}$/);
+  assert.match(claimKeyForTask(null), /^task-noid-[0-9a-f]{16}$/);
+  assert.match(claimKeyForTask(undefined), /^task-noid-[0-9a-f]{16}$/);
+  // tareas distintas -> claves distintas
+  assert.notEqual(claimKeyForTask({ phase: "review", title: "A" }), claimKeyForTask({ phase: "review", title: "B" }));
+});
+
+test("claimKeyForTask: id con espacios, unicode y separadores se sanea sin lanzar", () => {
+  const key = claimKeyForTask({ id: "C:\\Users\\sergio mi repo\\issue 241", phase: "plan" });
+  assert.match(key, /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/);
+  assert.equal(key.includes(" "), false, "sin espacios");
+  assert.equal(key.includes("\\"), false, "sin backslashes");
+  assert.equal(key.includes("/"), false, "sin separadores de ruta");
+  // determinista y usable como clave de claim
+  assert.equal(claimKeyForTask({ id: "C:\\Users\\sergio mi repo\\issue 241", phase: "plan" }), key);
 });
 
 // --- ciclo de vida -------------------------------------------------------------
@@ -317,4 +345,73 @@ test("complete sin --attempt sigue igual (compatibilidad)", async (t) => {
     sf("complete", dir, "r1-implement-02", "--fail", "--attempt", "bogus"),
     (e) => e.code === 1,
   );
+});
+
+// --- heartbeat con reintento (#241) -------------------------------------------
+
+test("renewClaimWithRetry: renueva OK sin reintentos", async (t) => {
+  const dir = await repo(t);
+  const a = await acquireClaim(dir, "issue-20", { owner: "A" });
+  const r = await renewClaimWithRetry(dir, "issue-20", a.token, { attempts: 3, baseDelayMs: 1 });
+  assert.equal(r.renewed, true);
+  assert.equal(r.attempts, 1, "sin reintentos necesarios");
+  await releaseClaim(dir, "issue-20", a.token);
+});
+
+test("renewClaimWithRetry: token-mismatch no reintenta (intento perdido)", async (t) => {
+  const dir = await repo(t);
+  await acquireClaim(dir, "issue-21", { owner: "A" });
+  // token incorrecto → no es transitorio, no reintenta
+  const r = await renewClaimWithRetry(dir, "issue-21", "wrong-token", {
+    attempts: 3,
+    baseDelayMs: 1,
+  });
+  assert.equal(r.renewed, false);
+  assert.equal(r.reason, "token-mismatch");
+  assert.equal(r.attempts, 1, "token-mismatch se reporta de inmediato");
+});
+
+test("renewClaimWithRetry: no-claim no reintenta (claim ya liberado)", async (t) => {
+  const dir = await repo(t);
+  const r = await renewClaimWithRetry(dir, "issue-22", "tok", { attempts: 3, baseDelayMs: 1 });
+  assert.equal(r.renewed, false);
+  assert.equal(r.reason, "no-claim");
+  assert.equal(r.attempts, 1);
+});
+
+test("renewClaimWithRetry: agota intentos y lanza con causa", async () => {
+  // path inválido → mkdir falla → renewClaim lanza en cada intento
+  const base = await mkdtemp(join(tmpdir(), "sf-hb-"));
+  const blocking = join(base, ".software-factory");
+  await writeFile(blocking, "no-es-dir");
+  let threw = false;
+  try {
+    await renewClaimWithRetry(blocking, "issue-23", "tok", { attempts: 2, baseDelayMs: 1 });
+  } catch (e) {
+    threw = true;
+    assert.match(e.message, /falló tras 2 intentos/);
+    assert.ok(e.cause, "expone la causa original");
+  }
+  assert.ok(threw, "debe lanzar tras agotar los intentos");
+  await rm(base, { recursive: true, force: true });
+});
+
+test("renewClaimWithRetry: onWarn captura avisos de intentos fallidos", async () => {
+  const base = await mkdtemp(join(tmpdir(), "sf-hb2-"));
+  const blocking = join(base, ".software-factory");
+  await writeFile(blocking, "no-es-dir");
+  const warns = [];
+  let threw = false;
+  try {
+    await renewClaimWithRetry(blocking, "issue-24", "tok", {
+      attempts: 2,
+      baseDelayMs: 1,
+      onWarn: (msg) => warns.push(msg),
+    });
+  } catch {
+    threw = true;
+  }
+  assert.ok(threw);
+  assert.ok(warns.length >= 2, "onWarn registra cada intento fallido");
+  await rm(base, { recursive: true, force: true });
 });
