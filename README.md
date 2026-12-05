@@ -20,6 +20,14 @@ Phases: `discover → plan → grill → issues → implement → review` · rou
 issues are released in dependency waves (`next` returns claimable tasks plus a `blocked`
 list; blocked issues never launch early).
 
+## Documentation
+
+- [`docs/api.md`](docs/api.md) — CLI (`sf.mjs`) and standalone HTTP server reference.
+- [`docs/architecture.md`](docs/architecture.md) — component diagram, data flow and state layout.
+- [`docs/troubleshooting.md`](docs/troubleshooting.md) — common errors and fixes.
+- [`docs/harnesses.md`](docs/harnesses.md) — headless harness configuration.
+- [`docs/merge-order.md`](docs/merge-order.md) — merge-order semantics.
+
 ## Requirements
 
 - Node 20+, `gh` CLI authenticated (issues/Project phase). A GitHub Project is optional:
