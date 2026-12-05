@@ -441,6 +441,12 @@ async function cmdPr() {
     process.exit(2);
   }
   const state = need(await loadState(repoPath));
+  // #127: sf pr es parte del flujo de la fase implement; fuera de ella avisamos
+  // de forma visible (stderr + campo "warning" en la salida JSON) sin bloquear.
+  const phaseWarning = state.phase !== "implement"
+    ? `sf pr se usó fuera de la fase implement (fase actual: ${state.phase}). El registro de PRs forma parte del flujo de la fase implement; el registro se completa igualmente.`
+    : null;
+  if (phaseWarning) console.error(`AVISO: ${phaseWarning}`);
   const t = state.tasks.find((x) => x.id === taskId);
   if (!t) { console.error(`task ${taskId} no existe`); process.exit(1); }
   const m = /\/pull\/(\d+)/.exec(String(urlArg)) || /^(\d+)$/.exec(String(urlArg).trim());
@@ -457,7 +463,10 @@ async function cmdPr() {
   t.meta = { ...(t.meta || {}), pr: { number, url, round: state.round } };
   await logEvent(repoPath, `PR #${number} registrado en ${taskId} (round ${state.round})`);
   await saveState(repoPath, state);
-  console.log(JSON.stringify({ ok: true, task: taskId, pr: existing || entry, prs: state.prs.length }, null, 2));
+  console.log(JSON.stringify({
+    ok: true, task: taskId, pr: existing || entry, prs: state.prs.length,
+    ...(phaseWarning ? { warning: phaseWarning } : {}),
+  }, null, 2));
 }
 
 async function cmdSetStatus(next) {

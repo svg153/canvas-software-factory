@@ -2210,6 +2210,47 @@ test("sf pr valida entradas, deriva URLs y es idempotente por numero de PR (#33)
   assert.match(events, /PR #42 registrado/);
 });
 
+test("#127: sf pr emite aviso visible cuando se usa fuera de la fase implement", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-pr-warn-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  const repo = join(tempDir, "repo");
+  await mkdir(repo);
+  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
+
+  await run("init", repo, "--repo", "org/repo", "--rounds", "1");
+  await run("start", repo);
+  const out = JSON.parse((await run("next", repo)).stdout);
+  assert.notEqual(out.phase, "implement", "la pasada inicial no debe estar en implement");
+  assert.ok((out.tasks || []).length > 0, "debe haber al menos una tarea para registrar el PR");
+
+  const warnRun = await run("pr", repo, out.tasks[0].id, "https://github.com/org/repo/pull/7");
+  assert.match(warnRun.stderr, /AVISO: sf pr se usó fuera de la fase implement/, "el aviso va por stderr");
+  const warnOut = JSON.parse(warnRun.stdout);
+  assert.equal(warnOut.ok, true, "el aviso no bloquea el registro");
+  assert.equal(warnOut.pr.number, 7);
+  assert.match(warnOut.warning, /fuera de la fase implement/, "la salida JSON incluye el warning");
+  assert.match(warnOut.warning, new RegExp(`fase actual: ${out.phase}`));
+  const stWarn = await loadState(repo);
+  assert.equal(stWarn.prs.length, 1, "el PR queda registrado igualmente");
+});
+
+test("#127: sf pr en fase implement no emite aviso", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-pr-nowarn-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  const repo = join(tempDir, "repo");
+  await mkdir(repo);
+  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
+
+  await run("init", repo, "--repo", "org/repo", "--rounds", "1");
+  await run("start", repo);
+  const impl = await driveToImplementTask(run, repo);
+  const cleanRun = await run("pr", repo, impl.id, "https://github.com/org/repo/pull/8");
+  assert.equal(cleanRun.stderr.trim(), "", "sin aviso en fase implement");
+  const cleanOut = JSON.parse(cleanRun.stdout);
+  assert.equal(cleanOut.ok, true);
+  assert.equal(cleanOut.warning, undefined, "sin campo warning en fase implement");
+});
+
 test("PR registrado emite un work order de feedback, con un solo pase por PR y round (#33)", async (t) => {
   const tempDir = await mkdtemp(join(tmpdir(), "sf-pr-loop-"));
   t.after(() => rm(tempDir, { recursive: true, force: true }));

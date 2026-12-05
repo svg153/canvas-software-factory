@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- **Aviso de `sf pr` fuera de la fase implement (#127)**: el runner emite un aviso visible (stderr + campo `warning` en la salida JSON) cuando `sf pr` se registra en una fase distinta de `implement`, indicando que el registro de PRs forma parte del flujo de esa fase. El registro se completa igualmente (no bloquea).
+
 ### Fixed
 - **Gate issues-phase: clasificación de fallos (#126)**: el mensaje de bloqueo del runner ya no etiqueta como "transitorio(s)" los fallos deterministas de creación de issues. `preview.blocked` expone `transient` y `deterministic` por separado y el mensaje distingue "pendiente(s) de reintento" de "descartado(s) en la próxima pasada". El filtro `!f.skipped` se mantiene (bloquea una pasada tanto transients como deterministas nuevos, hasta que gh.mjs los marque `skipped`), con test de regresión que fija la clasificación.
 
