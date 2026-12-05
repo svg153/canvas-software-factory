@@ -4,176 +4,226 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Software Factory</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=block" rel="stylesheet" />
 <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-<header>
-  <span class="live" id="live" aria-hidden="true"></span>
-  <h1>🏭 Software Factory</h1>
-  <span class="round" id="round"></span>
-  <span class="stat"><b id="sWorking">0</b> activas</span>
-  <span class="stat"><b id="sDone">0</b> hechas</span>
-  <span class="stat"><b id="sFailed">0</b> fallidas</span>
-  <span class="status" id="status" role="status" aria-live="polite">sin estado</span>
-  <button class="btn" id="configToggle" aria-controls="startCard" aria-expanded="true" aria-keyshortcuts="Escape">Ajustes</button>
-  <button class="btn play" id="play" aria-label="Iniciar o reanudar la fábrica" aria-keyshortcuts="Control+Enter">▶ Arrancar</button>
-  <button class="btn pause" id="pause" aria-label="Pausar la fábrica" hidden>⏸ Pausa</button>
-</header>
-<p id="repopath" title="Directorio que gestiona este panel"></p>
-<p class="preflight" id="preFlight">Asigna la carpeta del workspace para habilitar el arranque de la fábrica.</p>
 
-<!-- Drawer de ajustes (R1): mismo contrato de ids/hidden que la antigua startcard,
-     ahora como panel lateral fijo. Se abre con «Ajustes» en la cabecera o se cierra con Esc. -->
+<!-- ── Barra de mando superior (shell compartido) ── -->
+<header class="cmdbar">
+  <div class="cmdbar-inner">
+    <div class="cmdbar-group">
+      <div class="brand">
+        <span class="brand-logo" aria-hidden="true"><span class="material-symbols-outlined">precision_manufacturing</span></span>
+        <h1 class="brand-name">Software Factory</h1>
+      </div>
+      <div class="repo-pill" title="Carpeta local gestionada por este panel">
+        <span class="material-symbols-outlined repo-pill-icon" aria-hidden="true">folder_code</span>
+        <span id="repopath">Sin carpeta asignada</span>
+      </div>
+      <span class="livebadge">
+        <span class="live off" id="live" aria-hidden="true"></span>
+        <span class="status off" id="status" role="status" aria-live="polite">sin estado</span>
+      </span>
+      <span class="stats" aria-label="Contadores de tareas">
+        <span class="stat"><b id="sWorking">0</b> activas</span>
+        <span class="stat"><b id="sDone">0</b> hechas</span>
+        <span class="stat"><b id="sFailed">0</b> fallidas</span>
+      </span>
+    </div>
+    <div class="cmdbar-group">
+      <span class="round-pill"><b id="round"></b></span>
+      <button class="btn btn-secondary" id="configToggle" aria-controls="startCard" aria-expanded="true" aria-keyshortcuts="Escape">Ajustes</button>
+      <button class="btn btn-play" id="play" aria-label="Arrancar o reanudar la fábrica" aria-keyshortcuts="Control+Enter">
+        <span class="material-symbols-outlined btn-icon" aria-hidden="true">play_arrow</span>Arrancar
+      </button>
+      <button class="btn btn-secondary" id="pause" aria-label="Pausar la fábrica" hidden>
+        <span class="material-symbols-outlined btn-icon" aria-hidden="true">pause</span>Pausa
+      </button>
+    </div>
+  </div>
+</header>
+<p class="preflight" id="preFlight">Asigna la carpeta de trabajo para habilitar el arranque de la fábrica.</p>
+
+<!-- ── Drawer: arranque y configuración ── -->
 <section class="panel startcard" id="startCard" aria-label="Arranque de la fábrica">
-  <h2>Arrancar la fábrica
-    <button class="btn mini drawer-close" id="drawerClose" type="button" aria-label="Cerrar ajustes" title="Cerrar ajustes (Esc)">✕</button>
+  <h2 class="panel-title">
+    <span class="material-symbols-outlined panel-title-icon" aria-hidden="true">tune</span>Arrancar la fábrica
+    <button class="btn-icon-only drawer-close" id="drawerClose" type="button" aria-label="Cerrar ajustes" title="Cerrar ajustes (Esc)">
+      <span class="material-symbols-outlined" aria-hidden="true">close</span>
+    </button>
   </h2>
   <div class="step">
-    <label for="repoInput">Carpeta local del workspace</label>
+    <label for="repoInput">Carpeta local de trabajo</label>
     <div class="row">
-      <input id="repoInput" type="text" placeholder="ruta del workspace (C:\...\mi-repo)" aria-label="Ruta absoluta del workspace git" title="Ruta absoluta del repositorio git que quiere gestionar este panel. El host de extensiones no conoce tu sesión: escribe la ruta aquí." />
-      <button class="btn" id="setRepo" title="Aplicar la ruta escrita">Usar carpeta</button>
+      <input id="repoInput" type="text" placeholder="ruta del workspace (C:\...\mi-repo)" aria-label="Ruta absoluta del workspace git" title="Ruta absoluta del workspace git" />
+      <button class="btn btn-secondary" id="setRepo" title="Aplica la ruta escrita">Usar carpeta</button>
     </div>
     <p class="hint">Sin carpeta asignada no hay fábrica: es la ruta git donde se crean los commits.</p>
   </div>
   <div class="step">
     <label for="ghrepo">Repositorio GitHub — destino de issues y PRs</label>
     <div class="row">
-      <input id="ghrepo" type="text" placeholder="owner/repo" aria-label="Repositorio en GitHub" title="Repositorio en GitHub, formato owner/name (ej. svg153/canvas-software-factory)" />
-      <button class="btn" id="detectBtn" title="Detectar owner/repo desde git remote origin y el Project vinculado al repo (gh api)">Detectar</button>
-      <input id="project" type="text" placeholder="Project board ID (opc.)" aria-label="Número de GitHub Project" title="NÚMERO del GitHub Project (no su nombre). Vacío = sin Project. Usa «Detectar» para rellenarlo desde el repo." />
-      <input id="projectOwner" type="text" placeholder="Project owner (opc.)" aria-label="Owner del GitHub Project" title="Usuario u organización dueña del Project. Por defecto: el owner del repo." />
-      <span class="field"><label for="rounds">Rounds</label><input id="rounds" type="number" min="1" max="10" step="1" value="3" aria-label="Número de rounds (1 a 10)" title="Rounds del bucle: entero de 1 a 10" /></span>
-      <span class="field"><label for="forceInit" title="Sobrescribe el estado existente de .software-factory al hacer Init: perderás el progreso (tareas, issues, fase actual).">Forzar reinicio</label><input type="checkbox" id="forceInit" /></span>
-      <button class="btn" id="initBtn" aria-label="Guardar configuración de la fábrica">Guardar configuración</button>
+      <input id="ghrepo" type="text" placeholder="owner/repo" aria-label="Repositorio GitHub (owner/repo)" title="Repositorio GitHub (owner/repo)" />
+      <button class="btn btn-secondary" id="detectBtn" title="Detecta el repo git de la carpeta asignada">Detect</button>
+      <input id="project" type="text" placeholder="Project board ID (opc.)" aria-label="Project board ID (opc.)" title="Project board ID (opc.)" />
+      <input id="projectOwner" type="text" placeholder="owner del Project (opc.)" aria-label="owner del Project (opc.)" title="owner del Project (opc.)" />
+      <span class="field"><label for="rounds">Rondas</label><input id="rounds" type="number" min="1" max="10" step="1" value="3" aria-label="Rondas" title="Rondas" /></span>
+      <span class="field"><label for="forceInit" title="Reinicia state.json al arrancar (pierde el progreso)">Force reset</label><input type="checkbox" id="forceInit" /></span>
+      <button class="btn btn-play" id="initBtn" title="Guarda la configuración">Guardar ajustes</button>
     </div>
-    <p class="hint">Cuando esté todo listo, pulsa «Arrancar» en la cabecera. Puedes pausar en cualquier momento.</p>
+    <p class="hint">Cuando todo esté listo, pulsa «Arrancar» en la barra superior. Puedes pausar en cualquier momento.</p>
   </div>
 </section>
 
+<!-- ── Pestañas principales + filtro ── -->
 <div class="tabrow">
-  <div class="tabs" id="tabs" role="tablist" aria-label="Vistas de la fábrica">
-    <button class="tab active" data-tab="pipeline" type="button" aria-keyshortcuts="1">Pipeline</button>
-    <button class="tab" data-tab="ideas" type="button" aria-keyshortcuts="5">💡 Ideas</button>
+  <div class="tabs" id="tabs" role="tablist" aria-label="Vistas principales">
+    <button class="tab active" data-tab="pipeline" type="button" aria-keyshortcuts="1">
+      <span class="material-symbols-outlined tab-icon" aria-hidden="true">conversion_path</span>Pipeline<kbd>1</kbd>
+    </button>
+    <button class="tab" data-tab="ideas" type="button" aria-keyshortcuts="5">
+      <span class="material-symbols-outlined tab-icon" aria-hidden="true">lightbulb</span>Ideas<kbd>5</kbd>
+    </button>
   </div>
-  <input id="tabFilter" type="search" placeholder="Filtrar… (#n o texto)" aria-label="Filtrar tablero, grafo y orden por número o texto" aria-controls="tab-board tab-graph tab-order" title="Filtra las vistas del dock: Tablero, Grafo y Orden de merge" />
+  <label class="searchbox">
+    <span class="material-symbols-outlined" aria-hidden="true">search</span>
+    <input id="tabFilter" type="search" placeholder="Filtrar… (#n o texto)" aria-label="Filtrar tablero, grafo y orden de merge por número o texto" aria-controls="tab-board tab-graph tab-order" title="Filtra las vistas del dock: tablero, grafo y orden de merge" />
+  </label>
 </div>
 
+<!-- ── Vistas ── -->
 <main id="views">
   <section id="tab-pipeline">
-    <div class="pipeline" id="pipeline" aria-label="Fases de la fábrica"></div>
-
-    <div class="rprog" id="roundProgress" role="progressbar" aria-label="Progreso de tareas de la fase actual" aria-valuemin="0" aria-valuemax="100" hidden>
-      <div class="rprog-fill" id="roundProgressFill"></div>
-      <span class="rprog-txt" id="roundProgressText"></span>
-    </div>
-
+    <section class="panel phases-card" aria-label="Progreso del pipeline">
+      <div class="card-head">
+        <h2 class="card-title">Pipeline de ejecución</h2>
+      </div>
+      <div class="pipeline" id="pipeline" aria-label="Fases de la fábrica"></div>
+      <div class="rprog" id="roundProgress" role="progressbar" aria-label="Progreso de las tareas de la fase actual" aria-valuemin="0" aria-valuemax="100" hidden>
+        <div class="rprog-fill" id="roundProgressFill"></div>
+        <span class="rprog-txt" id="roundProgressText"></span>
+      </div>
+    </section>
     <div class="grid">
-      <div class="panel" role="region" aria-label="Tareas de la fase actual">
-        <h2>Tareas de la fase actual</h2>
-        <div id="tasks"><div class="empty">Sin fábrica todavía: asigna la carpeta y pulsa «Arrancar».</div></div>
-      </div>
-      <div class="panel" role="region" aria-label="Issues creadas">
-        <h2>Issues creadas</h2>
+      <section class="panel" role="region" aria-label="Tareas de la fase actual">
+        <h2 class="panel-h">Tareas de la fase actual</h2>
+        <div id="tasks"><div class="empty">Sin fábrica todavía: asigna carpeta y pulsa «Arrancar».</div></div>
+      </section>
+      <section class="panel" role="region" aria-label="Issues creadas">
+        <h2 class="panel-h">Issues creadas</h2>
         <div id="issues"><div class="empty">Ninguna todavía.</div></div>
-      </div>
+      </section>
     </div>
   </section>
 
   <section id="tab-ideas" hidden>
-    <div class="panel" role="region" aria-label="Ideas del usuario">
-      <h2>💡 Idea del usuario</h2>
+    <section class="panel" role="region" aria-label="Idea del usuario">
+      <h2 class="panel-h">
+        <span class="material-symbols-outlined panel-title-icon secondary" aria-hidden="true">lightbulb</span>Idea del usuario
+      </h2>
+      <p class="hint">Se descompone en el próximo Plan GSD: grill → issues → Project → implementa → revisa.</p>
       <div class="row">
-        <input id="ideaText" type="text" placeholder="Describe tu idea: la próxima fase plan la convertirá en issues que siguen el mismo flujo (grill → issues → Project → implement → review)" aria-label="Texto de la idea" />
-        <button class="btn" id="ideaBtn">Añadir idea</button>
+        <input id="ideaText" type="text" placeholder="Describe una mejora para convertir en issues (origin:user)…" aria-label="Texto de la idea" />
+        <button class="btn btn-primary" id="ideaBtn">
+          <span class="material-symbols-outlined btn-icon" aria-hidden="true">add</span>Añadir idea
+        </button>
       </div>
-      <div id="seeds" style="margin-top:10px"><div class="empty">Ninguna idea todavía.</div></div>
-    </div>
+      <div id="seeds" class="seeds"><div class="empty">Ninguna idea todavía.</div></div>
+    </section>
   </section>
 </main>
 
-<!-- Dock (R2): paneles secundarios en una barra plegable al pie del panel.
-     Las secciones mantienen los ids tab-* que conmuta app.mjs (selectTab). -->
+<!-- ── Dock flotante inferior ── -->
 <div class="dock closed" id="dock">
   <div class="dockheader">
-    <button class="docktab" id="dockToggle" type="button" aria-controls="dock-body" aria-expanded="false" aria-keyshortcuts="g" title="Abrir o cerrar el dock">▴ Dock</button>
-    <div class="tabs" id="docktabs" role="tablist" aria-label="Paneles del dock">
-      <button class="docktab" data-tab="board" type="button" aria-keyshortcuts="2">Tablero</button>
-      <button class="docktab" data-tab="graph" type="button" aria-keyshortcuts="3">Grafo</button>
-      <button class="docktab" data-tab="order" type="button" aria-keyshortcuts="4">Orden de merge</button>
-      <button class="docktab" data-tab="github" type="button">GitHub</button>
-      <button class="docktab" data-tab="intake" type="button">Ingesta</button>
-      <button class="docktab" data-tab="log" type="button">Registro</button>
+    <button class="dock-toggle" id="dockToggle" type="button" aria-controls="dock-body" aria-expanded="false" aria-keyshortcuts="g" title="Abrir o cerrar el dock (g)">
+      <span class="material-symbols-outlined" aria-hidden="true">expand_less</span>
+    </button>
+    <div class="docktabs" id="docktabs" role="tablist" aria-label="Paneles del dock">
+      <button class="docktab" data-tab="board" type="button" aria-keyshortcuts="2">
+        <span class="material-symbols-outlined tab-icon" aria-hidden="true">view_kanban</span>Tablero<kbd>2</kbd>
+      </button>
+      <button class="docktab" data-tab="graph" type="button" aria-keyshortcuts="3">
+        <span class="material-symbols-outlined tab-icon" aria-hidden="true">account_tree</span>Grafo<kbd>3</kbd>
+      </button>
+      <button class="docktab" data-tab="order" type="button" aria-keyshortcuts="4">
+        <span class="material-symbols-outlined tab-icon" aria-hidden="true">merge_type</span>Orden de merge<kbd>4</kbd>
+      </button>
+      <button class="docktab" data-tab="github" type="button">
+        <span class="material-symbols-outlined tab-icon" aria-hidden="true">hub</span>GitHub
+      </button>
+      <button class="docktab" data-tab="intake" type="button">
+        <span class="material-symbols-outlined tab-icon" aria-hidden="true">download</span>Intake
+      </button>
+      <button class="docktab" data-tab="log" type="button">
+        <span class="material-symbols-outlined tab-icon" aria-hidden="true">terminal</span>Log
+      </button>
     </div>
   </div>
   <div id="dock-body">
     <section id="tab-board" hidden>
-      <div class="panel" role="region" aria-label="Tablero kanban">
-        <h2>Tablero kanban (derivado del estado)
-          <button class="btn mini" id="syncBoardBtn" title="Empuja el estado de cada issue (Backlog/Todo/In Progress/In Review/Done) al campo Status del Project.">Sincronizar board</button>
-          <button class="btn mini" id="createBoardBtn" title="Crea un GitHub Project (tablero kanban) para este repo si no hay ninguno vinculado, y lo enlaza.">Crear board GitHub</button>
+      <section class="panel" role="region" aria-label="Tablero kanban">
+        <h2 class="panel-h">Tablero kanban
+          <button class="btn btn-secondary mini" id="syncBoardBtn">Sincronizar</button>
+          <button class="btn btn-secondary mini" id="createBoardBtn">Crear Project</button>
         </h2>
-        <div class="board" id="board"><div class="empty">Sin issues todavía.</div></div>
-      </div>
+        <p class="hint">Columnas derivadas del estado local: backlog → ready → in_progress → in_review → done.</p>
+        <div id="board" class="board"></div>
+      </section>
     </section>
-
     <section id="tab-graph" hidden>
-      <div class="panel" role="region" aria-label="Grafo de dependencias">
-        <h2>Grafo de dependencias — de arriba (ola 0) a abajo (última ola)</h2>
-        <div class="graphwrap" id="graph"><div class="empty">Sin issues todavía.</div></div>
-      </div>
+      <section class="panel" role="region" aria-label="Grafo de dependencias">
+        <h2 class="panel-h">Grafo de dependencias por olas</h2>
+        <p class="hint">Cada ola se implementa en paralelo; una sola rama de trabajo por ola. Las aristas son depends_on.</p>
+        <div id="graph" class="graph"></div>
+      </section>
     </section>
-
     <section id="tab-order" hidden>
-      <div class="panel" role="region" aria-label="Orden de merge">
-        <h2>Orden de implementación / merge</h2>
-        <div id="order"><div class="empty">Sin issues todavía.</div></div>
-      </div>
+      <section class="panel" role="region" aria-label="Orden de merge">
+        <h2 class="panel-h">Orden de merge del tren</h2>
+        <p class="hint">Orden canónico de merge de las PRs apiladas: olas ascendentes, número ascendente dentro de cada ola.</p>
+        <div id="order" class="order"></div>
+      </section>
     </section>
-
     <section id="tab-github" hidden>
-      <div class="panel" role="region" aria-label="Trabajo existente en GitHub">
-        <h2>GitHub — trabajo existente
-          <button class="btn mini" id="importBtn" title="Vincula las issues abiertas al run para que la fase «issues» no las duplique. Escribe en state.json.">Importar abiertas</button>
-          <button class="btn mini" id="ghBtn" title="Lee issues y PRs abiertos del repo en GitHub (gh issue/pr list). Solo lectura.">Actualizar GitHub</button>
+      <section class="panel" role="region" aria-label="Estado de GitHub">
+        <h2 class="panel-h">Estado de GitHub
+          <button class="btn btn-secondary mini" id="importBtn">Importar issues</button>
+          <button class="btn btn-secondary mini" id="ghBtn">Actualizar GitHub</button>
         </h2>
+        <p class="hint">Issues y PRs abiertos leídos desde GitHub (gh). «Importar issues» trae las abiertas del repo a state.localIssues.</p>
         <div class="ghcols">
-          <div>
-            <h3>Issues abiertas</h3>
-            <div id="ghIssues" class="ghlist"><div class="empty">Pulsa «Actualizar GitHub» para verlas.</div></div>
-          </div>
-          <div>
-            <h3>PRs abiertos</h3>
-            <div id="ghPulls" class="ghlist"><div class="empty">Pulsa «Actualizar GitHub» para verlos.</div></div>
-          </div>
+          <div><h3>Issues</h3><div id="ghIssues"></div></div>
+          <div><h3>PRs</h3><div id="ghPulls"></div></div>
         </div>
-      </div>
+      </section>
     </section>
-
     <section id="tab-intake" hidden>
-      <div class="panel" role="region" aria-label="Ingesta del repo">
-        <h2>📥 Ingesta del repo (continuar un repo a medias)</h2>
-        <div class="row">
-          <button class="btn" id="intakeBtn">Ingestar repo</button>
-          <span class="empty">Lee con gh issues/PRs abiertas y items del Project; discover/plan los usan para avanzar lo abierto y no recrear issues.</span>
-        </div>
-        <div id="inventory" style="margin-top:10px"><div class="empty">Sin ingesta todavía.</div></div>
-      </div>
+      <section class="panel" role="region" aria-label="Ingesta del repo">
+        <h2 class="panel-h">Ingesta del repo
+          <button class="btn btn-secondary mini" id="intakeBtn">Ingestar repo</button>
+        </h2>
+        <p class="hint">Snapshot de trabajo abierto: issues, PRs y items del Project board (si está configurado).</p>
+        <div id="inventory"></div>
+      </section>
     </section>
-
     <section id="tab-log" hidden>
       <div class="loghead">
-        <h2 class="panel-title">Registro de actividad</h2>
-        <button class="btn mini" id="clearLogBtn" title="Vaciar el registro de actividad">Limpiar</button>
+        <h2 class="panel-h">Log de actividad
+          <button class="btn btn-secondary mini" id="clearLogBtn">Limpiar</button>
+        </h2>
       </div>
-      <div id="log" role="log" aria-label="Registro de actividad" aria-live="polite"></div>
+      <pre id="log" aria-label="Log de la fábrica"></pre>
     </section>
   </div>
 </div>
 
 <div id="actionError" role="alert" hidden></div>
-<div class="toast-container" id="toasts" aria-live="polite"></div>
-
+<div id="toasts" aria-live="polite"></div>
 <script type="module" src="/app.mjs"></script>
 </body>
 </html>
