@@ -14,6 +14,7 @@ import {
 } from "./lib/prompts.mjs";
 import { createIssuesFromDraft, readRepoInventory, validateInitInputs, getPrBody } from "./lib/gh.mjs";
 import { validateTaskPrMapping } from "./lib/mapping.mjs";
+import { syncMainCheckout } from "./lib/git.mjs";
 import { claimableIssues, blockedIssues } from "./lib/graph.mjs";
 import { startGuardError } from "./lib/actions.mjs";
 
@@ -374,8 +375,18 @@ async function advance(state, { dryRun = isDryRun() } = {}) {
     work.round += 1;
     work.phase = "discover";
     preview.to = "discover"; preview.round = work.round; preview.advanced = true;
-    if (!dryRun) {
-      await logEvent(work.repo_path, `round ${work.round} iniciado`);
+    // #325: al arrancar el round, el checkout principal queda al dia con su remote.
+    // En dry-run NO se ejecuta git: solo se anuncia en la preview (pureza de la simulacion).
+    if (dryRun) {
+      preview.sync = { planned: true, dry_run: true };
+    } else {
+      // stderr: el stdout del CLI es JSON y no puede contaminarse.
+      const sync = await syncMainCheckout(work.repo_path, { log: (m) => process.stderr.write(`${m}\n`) });
+      preview.sync = sync;
+      const syncNote = sync.ok
+        ? `${sync.before.slice(0, 7) || "unborn"}->${sync.after.slice(0, 7)}${sync.stashed ? " (stashed)" : ""}`
+        : `aviso: ${sync.warnings.join("; ") || "sin sync"}`;
+      await logEvent(work.repo_path, `round ${work.round} iniciado; sync checkout: ${syncNote}`);
       await saveState(work.repo_path, work);
     }
     return preview;
