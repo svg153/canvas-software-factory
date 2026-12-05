@@ -38,6 +38,12 @@
   falla `fetch`/`reset`. `--dry-run` no ejecuta git: anuncia `sync.planned` en la preview.
   Tests en `runner/test/round-sync.test.mjs` (9 casos con repos git temporales offline).
 
+### Changed
+- **`docs/merge-order.md` reescrito (#194)**: registro real de la ejecución del
+  orden de merge del round 1 (17 PRs, #136→…→#153), conflictos resueltos por PR
+  y advertencias operativas; sustituye al registro obsoleto del linaje de PRs
+  #45–#56 y #65–#72.
+
 ### Fixed
 
 - **Validación del mapeo task↔issue↔PR (#324)**: la fase implement puede quedar
