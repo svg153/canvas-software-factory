@@ -34,6 +34,21 @@
   `projectsV2` no está soportado, en lugar de dispersar llamadas `gh` directas. Compatible
   hacia atrás sin detección previa. Tests `node --test` en `runner/test/capabilities.test.mjs`.
 
+- **Persistencia de la jerarquía como sub-issues nativas (#169)**: nuevo módulo
+  `runner/lib/sub-issues.mjs` que normaliza el borrador (`normalizeDraftItems`: id lógico
+  estable, `type` epic/phase/task, `parent_id`, `order`), calcula el orden de materialización
+  con padres antes que hijos y detección de ciclos (`orderForMaterialization`), y enlaza vía
+  la API REST de sub-issues de `gh` (`linkSubIssue`, `listSubIssueIds` con paginación; el POST
+  usa el `issue_id` interno, no el número). `createIssuesFromDraft` (`gh.mjs`) crea los padres
+  antes que los hijos, persiste `type`/`parent_id` en `state.issues` y enlaza las sub-issues de
+  forma blanda (conflicto de padre → se bloquea el enlace y se anota, nunca se re-asigna en
+  silencio); en dry-run planifica el enlace sin llamar a `gh`. La jerarquía NO introduce aristas de
+  bloqueo: `rebuildGraph` solo lee `depends_on`. `unclaimedIssues` (`graph.mjs`) excluye los
+  contenedores (epic/phase) del trabajo ejecutable. El prompt de plan documenta `type`/
+  `parent_id`/`order` y aclara que `parent_id` no es una dependencia. Se sirve
+  `sub-issues.mjs` por HTTP (`http.mjs`, misma ruta fija que `graph.mjs`) porque `graph.mjs`
+  lo importa. Tests `node --test` en `runner/test/sub-issues.test.mjs`.
+
 - Documentación de usuario y operador (#117): `docs/api.md` (comandos del runner CLI,
   servidor HTTP, autenticación, endpoints y acciones), `docs/architecture.md` (diagrama de
   componentes, flujo de datos y layout del estado `.software-factory/`) y
