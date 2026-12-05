@@ -1,0 +1,13 @@
+name: software-factory
+version: "0.1.8"
+description: >
+  Ejecuta el bucle autónomo "Software Factory" sobre un repo: descubrimiento →
+  plan GSD → grill-me → creación de issues + GitHub Project → implementación →
+  revisión/auditoría, en rounds. Úsala cuando el usuario pida "lanza la fábrica",
+  "software factory", o al recibir un prompt de arranque del canvas Software Factory.
+license: MIT
+includes: auto
+dependencies:
+  apm: []
+  mcp: []
+scripts: {}

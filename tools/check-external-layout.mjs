@@ -27,6 +27,21 @@
 // LIMITACIÓN: el gate oficial completo de awesome-copilot (y los requisitos
 // semánticos/operacionales adicionales de la especificación Agent Plugins)
 // NO se ejecutan aquí; esta herramienta solo anuncia lo que comprueba.
+// ("parcial" se refiere a la COBERTURA del gate oficial, no a que sea opcional:
+//  como gate de CI es OBLIGATORIO y bloqueante, ver abajo.)
+//
+// GATE DE CI (fail-fast, obligatorio):
+//   Se ejecuta como paso OBLIGATORIO del job "test" de
+//   .github/workflows/validate.yml, SIN continue-on-error: cualquier exit != 0
+//   hace fallar el workflow y bloquea el merge. Para que el gate sea
+//   independiente del directorio de trabajo, CI lo invoca pasando la raíz del
+//   repo como primer argumento:
+//       node tools/check-external-layout.mjs "$GITHUB_WORKSPACE"
+//   Sin argumento usa process.cwd(); un cwd incorrecto produce un fallo ruidoso
+//   (ENOENT -> exit 1), nunca un falso positivo: el gate es siempre fail-closed.
+//   Su comportamiento fail-fast está cubierto por tools/test/check-external-layout.test.mjs
+//   (node --test tools/test/), que comprueba exit 0 con layout limpio y exit != 0
+//   cuando el layout/manifest es inválido.
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
