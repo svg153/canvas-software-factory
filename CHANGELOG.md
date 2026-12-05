@@ -17,13 +17,15 @@
   `runner/lib/state.mjs` dejaba redactar valores que no son secretos. El patrón kv con
   prefijo usaba `[A-Za-z0-9_-]*` antes de la lista de palabras clave, por lo que `pass`
   matcheaba como subcadena dentro de palabras como `bypass` (`bypass=whatever1` →
-  `bypass=[REDACTED]`); el prefijo libre se elimina y la palabra clave debe iniciar el
-  match (anclado por `(?<![A-Za-z0-9])`), preservando claves compuestas reales como
-  `db_secret=`. El patrón kv genérico pasa de `\b` a `(?<![A-Za-z0-9])` para no
-  redactar `compass:`/`enabled=false`. El patrón base64 exigía un `[+/=]` en el lookahead
-  y redactaba URLs largas inofensivas; ahora exige `[+=]`. Tests de regresión en
-  `runner/test/secret-funnel.test.mjs` (falsos positivos kv y base64 no se redactan;
-  secretos reales siguen redactados).
+  `bypass=[REDACTED]`) y `compass:`; el prefijo libre se elimina y la palabra clave debe
+  iniciar el match (anclado por `(?<![A-Za-z0-9])`), preservando claves compuestas reales
+  como `db_secret=`. El kv genérico se alinea al mismo anclaje (`\b` →
+  `(?<![A-Za-z0-9])`); los FP de `bypass=`/`compass:` venían del kv de prefijo, no del
+  genérico. El patrón base64 exigía un `[+/=]` en el lookahead y redactaba URLs largas
+  inofensivas; ahora exige `[+=]` — a costa de no detectar blobs base64 cuyo único char
+  específico es `/` (límite ampliado, documentado en `docs/logging.md`). Tests de
+  regresión en `runner/test/secret-funnel.test.mjs` (falsos positivos kv y base64 no se
+  redactan; secretos reales siguen redactados).
 - **Embudo forzado de redacción en state.json (#209)**: `writeStateUnlocked` (vía
   `saveState`/`updateState`) aplica `redactStateSecrets()`: un deep-clone del estado
   con `redactSecrets()` sobre **toda cadena**, valores y claves, sin importar la forma
