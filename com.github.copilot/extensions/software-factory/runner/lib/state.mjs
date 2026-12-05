@@ -1,8 +1,17 @@
 // Software Factory runner — state machine shared by the CLI and the canvas.
 // Lives in <repo>/.software-factory/
-import { mkdir, readFile, writeFile, appendFile, readdir, rename, unlink, stat } from "node:fs/promises";
+import {
+  mkdir,
+  readFile,
+  writeFile,
+  appendFile,
+  readdir,
+  rename,
+  unlink,
+  stat,
+} from "node:fs/promises";
 import { join } from "node:path";
-import { normTitle, unclaimedIssues } from "./graph.mjs";
+import { normTitle } from "./graph.mjs";
 
 export const SF_DIR = ".software-factory";
 export const PHASES = ["discover", "plan", "grill", "issues", "implement", "review"];
@@ -101,8 +110,11 @@ export async function withStateLock(repoPath, fn) {
       try {
         // Lock huérfano (proceso muerto a mitad): se recupera pasado el umbral.
         if (Date.now() - (await stat(lock)).mtimeMs > LOCK_STALE_MS) await unlink(lock);
-      } catch {}
-      if (Date.now() > deadline) throw new Error(`state.json bloqueado (${lock}); borra el lock si ningún proceso lo usa`);
+      } catch {
+        /* lock huérfano: si ya se eliminó o no hay permiso, seguimos al timeout */
+      }
+      if (Date.now() > deadline)
+        throw new Error(`state.json bloqueado (${lock}); borra el lock si ningún proceso lo usa`);
       await sleep(wait);
     }
   }
@@ -183,7 +195,9 @@ export function taskById(state, id) {
 export function openTasks(state, phase = state.phase) {
   // done y failed cierran la tarea: si no, una task fallida se re-clamaría para siempre.
   // El fallo se hace visible aparte (notes/status/output), no se oculta.
-  return state.tasks.filter((t) => t.phase === phase && t.status !== "done" && t.status !== "failed");
+  return state.tasks.filter(
+    (t) => t.phase === phase && t.status !== "done" && t.status !== "failed",
+  );
 }
 
 export function failedTasks(state, phase = state.phase, round = state.round) {

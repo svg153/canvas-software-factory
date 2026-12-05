@@ -70,7 +70,7 @@ It "plugin.json apunta a svg153/canvas-software-factory" {
 It "ningun archivo del repo usa la URL obsoleta del antiguo nombre del repo" {
   $stale = 'svg153/software' + '-factory'
   $bad = Get-ChildItem -Recurse -File $RepoRoot -Include *.md, *.json, *.ps1, *.mjs, *.html |
-    Where-Object { $_.FullName -notmatch '\\node_modules\\|\\\.git\\' } |
+    Where-Object { $_.FullName -notmatch '\\node_modules\\|\\\.git\\|\\.software-factory\\' } |
     Select-String -Pattern $stale -SimpleMatch
   Assert-True (-not $bad) "URL obsoleta en: $(($bad | ForEach-Object Path | Sort-Object -Unique) -join ', ')"
 }

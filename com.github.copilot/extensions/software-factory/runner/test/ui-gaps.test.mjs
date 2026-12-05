@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { createInitPayload, renderGithub, renderState, routeWithRepo } from "../../ui.mjs";
+import { createInitPayload, renderGithub, renderState, roundLabel, routeWithRepo } from "../../ui.mjs";
 import { PHASES as CANONICAL_PHASES } from "../../runner/lib/state.mjs";
 
 const extDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -225,6 +225,32 @@ test("app.mjs: setRepo autodetecta owner/repo y Project (#82/#83)", async () => 
   assert.equal(autofills.length, 1);
 });
 
+test("#130: cambiar de repo descarta lastGithub (no se heredan las columnas Done del repo anterior)", async () => {
+  const stateWithIssues = { status: "running", phase: "plan", issues: [{ number: 1, title: "Open" }, { number: 2, title: "Closed" }] };
+  const { els, calls } = await runApp({
+    fetchImpl: async (url, opts) => {
+      if (url.startsWith("/action")) {
+        const body = JSON.parse(opts.body);
+        if (body.actionName === "github_status") {
+          // Solo #1 sigue abierta en GitHub: #130 pinta #2 en Done vía closedNumbers.
+          return { json: async () => ({ status: "github_status", slug: "o/r", issues: [{ number: 1, title: "Open", url: "https://github.com/o/r/issues/1" }], pulls: [], note: "" }) };
+        }
+        return { json: async () => ({ status: "ok" }) };
+      }
+      return { json: async () => stateWithIssues };
+    },
+  });
+  const doneText = () => (walk(els.board).find((e) => /col-done\b/.test(e.className))?.textContent || "");
+  // Lectura de GitHub: #2 (no abierta) aparece en Done.
+  await els.ghBtn.onclick();
+  assert.match(doneText(), /#2 Closed/);
+  // Al cambiar de carpeta, lastGithub se resetea: Done deja de arrastrar el repo anterior.
+  els.repoInput.value = "C:\\otro";
+  await els.setRepo.onclick();
+  assert.doesNotMatch(doneText(), /#2/);
+  assert.ok(calls.some((c) => c.url === "/state?repo=C%3A%5Cotro"));
+});
+
 test("extension.mjs: acciones, init_factory (github_repo vs repo-dir) y guardas", () => {
   const src = read("extension.mjs");
   for (const name of ["get_state", "play", "pause", "init_factory", "next_work"]) {
@@ -338,7 +364,9 @@ test("extension.mjs: ramas github_status/import_issues (#90)", () => {
   }
   assert.match(svc, /getGithubStatus\(slug\)/);
   assert.match(svc, /importOpenIssues\(state, \{/);
-  assert.match(svc, /saveState\(repoDir, state\)/);
+  // #132: persistencia validada con updateState (no saveState ciego sobre la lectura previa).
+  assert.match(svc, /updateState\(repoDir,/);
+  assert.ok(!svc.includes("saveState(repoDir, state)"), "sin saveState ciego en el servicio");
   // El fallo de importación se traduce a mensaje fijo: nada del estado del run al exterior.
   assert.match(svc, /no se pudieron vincular las issues/);
 });
@@ -542,6 +570,69 @@ test("#98: la barra de progreso cuenta las tareas de la fase actual", () => {
   }, doc);
   assert.equal(doc.els.roundProgress.hidden, false);
   assert.match(doc.els.roundProgressText.textContent, /1\/2 tareas de la fase implement/);
+});
+
+// --- #129: contadores y barra de progreso filtrados por round -----------------
+
+const multiRoundState = () => ({
+  status: "running", round: 2, max_rounds: 3, phase: "implement",
+  tasks: [
+    // round 1 (cerrado): no debe contaminate los contadores del round 2
+    { id: "r1-discover-01", round: 1, phase: "discover", status: "done", title: "auditoría r1" },
+    { id: "r1-implement-01", round: 1, phase: "implement", status: "done", title: "vieja r1" },
+    { id: "r1-implement-02", round: 1, phase: "implement", status: "failed", title: "fallida r1" },
+    // round 2 (en curso)
+    { id: "r2-discover-01", round: 2, phase: "discover", status: "done", title: "auditoría r2" },
+    { id: "r2-implement-01", round: 2, phase: "implement", status: "done", title: "nueva r2" },
+    { id: "r2-implement-02", round: 2, phase: "implement", status: "awaiting_agent", title: "activa r2" },
+  ],
+  issues: [],
+});
+
+test("#129: los contadores del header solo cuentan las tareas del round actual", () => {
+  const doc = fakeDoc();
+  renderState(multiRoundState(), doc);
+  assert.equal(doc.els.round.textContent, "round 2 / 3");
+  assert.equal(doc.els.sWorking.textContent, "1", "1 awaiting_agent en round 2");
+  assert.equal(doc.els.sDone.textContent, "2", "2 done en round 2 (no las 3 de ambos rounds)");
+  assert.equal(doc.els.sFailed.textContent, "0", "la fallida es del round 1");
+});
+
+test("#129: el pipeline cuenta tareas por fase del round actual", () => {
+  const doc = fakeDoc();
+  renderState(multiRoundState(), doc);
+  const byPhase = Object.fromEntries(doc.els.pipeline.children.map((c) => [c.children[0].textContent, c.children[1].textContent]));
+  assert.equal(byPhase["Descubrimiento"], "1/1 tareas", "r1-discover queda fuera");
+  assert.equal(byPhase["Implementación"], "1/2 tareas");
+});
+
+test("#129: la barra de progreso y la lista de tareas ignoran rounds anteriores", () => {
+  const doc = fakeDoc();
+  renderState(multiRoundState(), doc);
+  assert.equal(doc.els.roundProgress.hidden, false);
+  assert.match(doc.els.roundProgressText.textContent, /^Round 2\/3 · 1\/2 tareas de la fase implement$/);
+  const ids = walk(doc.els.tasks).map((e) => e.textContent).join(" ");
+  assert.ok(ids.includes("r2-implement-01") && ids.includes("r2-implement-02"));
+  assert.ok(!ids.includes("r1-implement-01"), "tarea del round 1 no debe listarse en el round 2");
+});
+
+test("#129: el contador del header se oculta sin estado y las tareas sin round se conservan", () => {
+  const empty = fakeDoc();
+  renderState(null, empty);
+  assert.equal(empty.els.round.textContent, "");
+  assert.equal(roundLabel(null), "");
+  assert.equal(roundLabel({ round: 1, max_rounds: 3 }), "Round 1/3");
+  assert.equal(roundLabel({ round: 2 }), "Round 2");
+
+  // state.json legado: tareas sin campo round -> siguen visibles (no se vacía el panel)
+  const legacy = fakeDoc();
+  renderState({
+    status: "running", round: 3, max_rounds: 3, phase: "review",
+    tasks: [{ id: "x1", phase: "review", status: "done", title: "legado" }],
+    issues: [],
+  }, legacy);
+  assert.equal(legacy.els.sDone.textContent, "1");
+  assert.match(legacy.els.tasks.textContent, /legado/);
 });
 
 // --- #32: PHASES con fuente de verdad única ----------------------------------

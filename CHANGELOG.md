@@ -23,7 +23,44 @@
   separadores; test en `runner/test/logging-redaction.test.mjs` y documentación en
   `docs/logging.md` (incl. exposición residual conocida en `state.json`).
 
+### Added
+- **Pre-commit hooks con husky + lint-staged (#118)**: hook `pre-commit` que ejecuta
+  `lint-staged` sobre los archivos staged (ESLint `--fix` + Prettier para `.js/.mjs/.cjs`,
+  Prettier para `.json/.md`); el commit se bloquea si ESLint reporta errores. Se instala
+  con `npm install` (script `prepare`) en la raíz del repo. Config de ESLint (flat config)
+  y Prettier en la raíz; `npm run lint` / `npm run format` disponibles. Tests del hook en
+  `tests/precommit-tests.mjs` (CI: paso "Run pre-commit hook tests"). Se corrigieron 5
+  errores ESLint preexistentes en el código del runner.
+
+- **Suite E2E del canvas Software Factory (#116)**: 3 tests Playwright que arrancan el
+  servidor standalone en un repo temporal (`git init` + remote fake) y verifican en un
+  navegador real: (1) carga del canvas sin errores de consola/página, (2) auto-detección
+  del repo desde `origin`, (3) flujo init → idea → intake vía UI y runner. Se ejecutan en
+  CI con `npx playwright test` (paso "Run canvas E2E tests" de `validate.yml`), con
+  screenshots subidos como artefacto. Root `package.json` nuevo (solo
+  `@playwright/test`, sin lockfile por política del repo).
+- **Skills instalables por skills.sh y APM**: `skills/software-factory/` y
+  `skills/software-factory-ops/` ahora incluyen `apm.yml`, por lo que ambas skills
+  pueden instalarse sin el canvas vía `npx skills add svg153/canvas-software-factory`
+  o `apm install <repo>/skills/<nombre> --target agent-skills`. El README documenta
+  la nueva Opción D (solo skills). `tools/bump-version.mjs` aún no reescribe las
+  versiones de `apm.yml`; mantenerlas sincronizadas a mano al liberar.
+
+### Tests
+- **Cobertura desktop Tauri ampliada (#120)**: nuevos `desktop/test/sidecar-paths.test.mjs`
+  (DEFAULT_SERVER existe y resuelve al runner standalone, DEFAULT_PORT, boundaries de
+  `sidecarUrl`, `buildSidecarArgs` con override de `allowRepo` y puertos inválidos,
+  precedencia flags > env en `parseCliArgs`) y `desktop/test/tauri-integration.test.mjs`
+  (puerto consistente entre `tauri.conf.json`, `main.rs` y el sidecar; contrato de args
+  del spawn Rust espeja `buildSidecarArgs`; spawn real del entrypoint standalone con
+  puerto efímero y verificación HTTP). Suite desktop: 18/18; CI ya descubre los archivos
+  con `node --test desktop/test/`.
+
 ### Fixed
+- **Acción `run_intake` en el servidor HTTP autónomo (#116)**: el UI del canvas envía
+  `run_intake` pero `service.applyAction` solo aceptaba `intake`; en el canvas el mapa de
+  `extension.mjs` lo reescribía, pero el servidor standalone pasaba el nombre crudo y
+  devolvía `sf_unknown_action`. Ahora `applyAction` acepta ambos nombres.
 - Fallos de creación de issues reintentables (#27): `createIssuesFromDraft` clasifica cada
   error como transitorio (rate limit, 5xx, red) o determinista y guarda `transient`,
   `attempts` y `last_at` en `state.issue_failures`. Los transitorios se reintentan hasta
