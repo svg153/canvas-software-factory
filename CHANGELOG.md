@@ -13,6 +13,11 @@
 ## Unreleased
 
 ### Security
+- **CSP reforzada en el servidor local (#188)**: `script-src` pasa a nonce por request
+(`'nonce-…'`; se elimina `'unsafe-inline'` de scripts y los inline reciben el nonce al
+servir `/`), y `frame-ancestors` se restringe de `*` a `'self'`.
+`style-src 'unsafe-inline'` se conserva JUSTIFICADO por escrito: `index.html` usa
+atributos inline `style=""`.
 - **events.log sin secretos (#119)**: auditoría de todos los puntos de escritura
   (único embudo `logEvent()` en `runner/lib/state.mjs`); `gh.mjs` y `service.mjs` no
   loggean y el runner no maneja tokens (auth gestionada por el `gh` CLI). Nueva

@@ -43,9 +43,26 @@ async function readJsonBody(req) {
 
 const SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",
-  "Content-Security-Policy":
-    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors *",
 };
+
+// #188: CSP con nonce por request en script-src (ya no 'unsafe-inline').
+// style-src conserva 'unsafe-inline' JUSTIFICADO por escrito: index.html usa
+// atributos inline style="" (2 ocurrencias); moverlos a styles.css es trabajo
+// de una issue aparte. frame-ancestors restringido a 'self' (antes *): el
+// canvas no debe poder incrustarse en otros orígenes.
+const buildCsp = (nonce) =>
+  `default-src 'self'; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'`;
+
+// #188: asigna el nonce del request a los scripts inline (sin src). Los
+// externos (src=...) quedan cubiertos por 'self'; los que ya traen nonce
+// explícito no se tocan. La regex tolera '>' dentro de valores entrecomillados
+// y no toca <script/> autocerrados; el salto por atributo ancla el nombre real
+// (data-src=... NO cuenta como src=).
+const nonceInlineScripts = (html, nonce) =>
+  html.replace(/<script\b((?:"[^"]*"|'[^']*'|[^>'"])*)>/gi, (m, attrs) =>
+    attrs.trimEnd().endsWith("/") || /(?:^|\s)(?:src|nonce)\s*=/i.test(attrs)
+      ? m
+      : `<script${attrs} nonce="${nonce}">`);
 
 export function createFactoryServer({
   extensionDir,
@@ -86,9 +103,12 @@ export function createFactoryServer({
     return timingSafeEqual(Buffer.from(header, "utf8"), Buffer.from(actionToken, "utf8"));
   };
   const server = createServer(async (req, res) => {
+    // #188: nonce por request, distinto en cada respuesta HTML.
+    const cspNonce = randomBytes(16).toString("base64");
     const writeHead = res.writeHead.bind(res);
     res.writeHead = (status, ...rest) => {
       for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
+      res.setHeader("Content-Security-Policy", buildCsp(cspNonce));
       return writeHead(status, ...rest);
     };
     try {
@@ -111,8 +131,9 @@ export function createFactoryServer({
 
       if (req.method === "GET" && path === "/") {
         const html = await readFile(join(extensionDir, "index.html"), "utf8");
+        // #188: scripts inline reciben el nonce del request; los externos van con 'self'.
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-        res.end(html);
+        res.end(nonceInlineScripts(html, cspNonce));
         return;
       }
       if (req.method === "GET" && path === "/token") {
