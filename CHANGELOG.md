@@ -13,6 +13,17 @@
 ## Unreleased
 
 ### Security
+- **Falsos positivos de redacción kv/base64 (#210)**: `SECRET_PATTERNS` en
+  `runner/lib/state.mjs` dejaba redactar valores que no son secretos. El patrón kv con
+  prefijo usaba `[A-Za-z0-9_-]*` antes de la lista de palabras clave, por lo que `pass`
+  matcheaba como subcadena dentro de palabras como `bypass` (`bypass=whatever1` →
+  `bypass=[REDACTED]`); el prefijo libre se elimina y la palabra clave debe iniciar el
+  match (anclado por `(?<![A-Za-z0-9])`), preservando claves compuestas reales como
+  `db_secret=`. El patrón kv genérico pasa de `\b` a `(?<![A-Za-z0-9])` para no
+  redactar `compass:`/`enabled=false`. El patrón base64 exigía un `[+/=]` en el lookahead
+  y redactaba URLs largas inofensivas; ahora exige `[+=]`. Tests de regresión en
+  `runner/test/secret-funnel.test.mjs` (falsos positivos kv y base64 no se redactan;
+  secretos reales siguen redactados).
 - **Embudo forzado de redacción en state.json (#209)**: `writeStateUnlocked` (vía
   `saveState`/`updateState`) aplica `redactStateSecrets()`: un deep-clone del estado
   con `redactSecrets()` sobre **toda cadena**, valores y claves, sin importar la forma

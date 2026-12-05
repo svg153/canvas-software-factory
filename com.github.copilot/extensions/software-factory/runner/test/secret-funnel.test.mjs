@@ -150,3 +150,54 @@ test("updateState redacta secretos igual que saveState", async () => {
     await rm(repo, { recursive: true, force: true });
   }
 });
+test("kv pattern no false-positive en valores como bypass= y compass:", async () => {
+  const repo = await mkdtemp(join(tmpdir(), "sf-funnel-fp-"));
+  try {
+    // Casos de falso positivo que NO deben redactarse.
+    const falsePositives = [
+      "bypass=whatever1",
+      "compass: xyz123",
+      "enabled=false",
+      "verbose=true",
+      "debug_mode=off"
+    ];
+    
+    for (const text of falsePositives) {
+      await logEvent(repo, text);
+    }
+    
+    const log = await readFile(join(repo, ".software-factory", "events.log"), "utf8");
+    
+    // Verificar que ninguno se redactó (deben aparecer en claro).
+    for (const text of falsePositives) {
+      assert.equal(log.includes(text), true, `falso positivo redactado: ${text}`);
+    }
+    
+    // Verificar que NO hay [REDACTED] para estos casos.
+    assert.equal(log.includes("[REDACTED]"), false, "se redactó un falso positivo");
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
+test("base64 pattern no false-positive en URLs largas sin + o =", async () => {
+  const repo = await mkdtemp(join(tmpdir(), "sf-funnel-b64-fp-"));
+  try {
+    // URL larga sin caracteres + o = que NO debe activar la heurística base64.
+    const longUrl = "https://example.com/api/v1/resources/" + "x".repeat(60);
+    const longHash = "a".repeat(64);
+    
+    await logEvent(repo, longUrl);
+    await logEvent(repo, longHash);
+    
+    const log = await readFile(join(repo, ".software-factory", "events.log"), "utf8");
+    
+    // Ambos deben aparecer en claro (no se activó la heurística base64).
+    assert.equal(log.includes(longUrl), true, "URL larga fue redactada falsamente");
+    assert.equal(log.includes(longHash), true, "hash largo fue redactado falsamente");
+    assert.equal(log.includes("[REDACTED]"), false, "heurística base64 activó un falso positivo");
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
