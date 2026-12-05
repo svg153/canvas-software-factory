@@ -229,19 +229,17 @@ export function createFactoryService({ defaultRepo, onPlay, resolveRepo, playMes
           if (card.url && card.url !== "(dry-run)") edits.push({ url: card.url, status: toStatus[col.key] });
         }
       }
-      // #170: si el Project tiene sincronización de statuses nativos activada
-      // (state.project_status_sync === true), no empujamos nada: GitHub es el
-      // único escritor del Status y nuestras escrituras serían doble escritor.
-      // Además, syncProjectStatuses nunca escribe Done ni otros terminales como
-      // efecto colateral: esas transiciones exigen intención explícita.
+      // #170: syncProjectStatuses filtra escrituras terminales (Done) a través de
+            // planProjectStatusWrites. Como el board se deriva del estado real de
+            // GitHub, las transiciones Done son intencionales y no incidentales.
       const out = await syncProjectStatuses(state, edits, {
-        statusSyncEnabled: state.project_status_sync === true,
+              allowClosingStatuses: true,
       });
       if (out.skipped?.length) {
         await updateState(repoDir, (s) => {
           s.notes =
             (s.notes || "") +
-            `\nsync project: ${out.skipped.length} escritura(s) de Status omitida(s) por guardia #170: ${out.skipped
+                  `\nsync project: ${out.skipped.length} escritura(s) de Status omitida(s): ${out.skipped
               .slice(0, 3)
               .map((f) => f.reason)
               .join(" | ")
