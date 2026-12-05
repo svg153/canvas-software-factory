@@ -291,6 +291,14 @@ for vulnerability reporting. Check an installation against the repo with
 `.\install.ps1 -Check` (exit 1 on drift). Branch protection on `main` is configured in
 repo settings, not in code.
 
+### Skills catalog sync
+
+The ops playbook `skills/software-factory-ops/SKILL.md` is mirrored (byte-identical,
+LF-normalized) into the public catalog [svg153/skills](https://github.com/svg153/skills),
+which pins it by `origin_ref`. When you change it, a trigger workflow in this repo
+asks the catalog to open the sync PR automatically on merge; a weekly drift check
+there is the safety net — see [CONTRIBUTING.md](CONTRIBUTING.md#skill-catalog-sync).
+
 ## Limitations (verified, not promised)
 
 - No `package-lock.json` is committed (the runner uses only Node built-ins; the SDK
