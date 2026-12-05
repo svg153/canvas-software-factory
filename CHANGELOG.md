@@ -27,6 +27,16 @@
   la nueva Opción D (solo skills). `tools/bump-version.mjs` aún no reescribe las
   versiones de `apm.yml`; mantenerlas sincronizadas a mano al liberar.
 
+### Tests
+- **Cobertura desktop Tauri ampliada (#120)**: nuevos `desktop/test/sidecar-paths.test.mjs`
+  (DEFAULT_SERVER existe y resuelve al runner standalone, DEFAULT_PORT, boundaries de
+  `sidecarUrl`, `buildSidecarArgs` con override de `allowRepo` y puertos inválidos,
+  precedencia flags > env en `parseCliArgs`) y `desktop/test/tauri-integration.test.mjs`
+  (puerto consistente entre `tauri.conf.json`, `main.rs` y el sidecar; contrato de args
+  del spawn Rust espeja `buildSidecarArgs`; spawn real del entrypoint standalone con
+  puerto efímero y verificación HTTP). Suite desktop: 18/18; CI ya descubre los archivos
+  con `node --test desktop/test/`.
+
 ### Fixed
 - **Acción `run_intake` en el servidor HTTP autónomo (#116)**: el UI del canvas envía
   `run_intake` pero `service.applyAction` solo aceptaba `intake`; en el canvas el mapa de

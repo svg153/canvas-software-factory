@@ -1,9 +1,10 @@
 // Software Factory canvas — cliente fino del SDK; la lógica vive en runner/lib/service.mjs.
-import { statSync, realpathSync } from "node:fs";
+import { statSync } from "node:fs";
 import { join } from "node:path";
 import { CanvasError, createCanvas, joinSession } from "@github/copilot-sdk/extension";
 import { createFactoryService, ActionError } from "./runner/lib/service.mjs";
 import { createRepoAllowlist } from "./runner/lib/allowlist.mjs";
+import { detectRepo } from "./runner/lib/repo-detect.mjs";
 import { bootstrapPrompt } from "./runner/lib/prompts.mjs";
 import { RUNNER } from "./runner/lib/service.mjs";
 
@@ -25,24 +26,16 @@ const repoIsGitWorkspace = (dir) => {
 const repoFrom = (input) => allowlist.resolve(input?.repo);
 
 // El input de open_canvas no siempre es utilizable (limitación de la app al serializar),
-// así que el panel permite escribir la ruta del repo en su propia UI. Aceptamos cualquier
-// ruta absoluta que sea un workspace git; el servidor solo escucha en 127.0.0.1 y exige
-// Host+CSRF, y applyAction sigue rechazando todo lo que no sea git.
+// así que el panel permite escribir la ruta del repo en su propia UI. #132: la allowlist es
+// el boundary efectivo — la ruta solo se autoriza si cae dentro del scope de la sesión/
+// instancia (workspace de la sesión, SF_ALLOWED_ROOTS o raíces autorizadas al abrir el
+// canvas). Sin fallbacks implícitos (ni "es workspace git", ni formas de drive C:):
+// si no se puede verificar contra la allowlist, se rechaza (sf_repo_no_permitido).
+// El servidor solo escucha en 127.0.0.1 y exige Host+CSRF; applyAction sigue rechazando
+// todo lo que no sea git.
 function resolveRepoInput(requested) {
   if (requested === undefined || requested === null || requested === "") return "";
-  try {
-    return allowlist.resolve(requested);
-  } catch {
-    /* fuera de raíces autorizadas; probamos el criterio de workspace git */
-  }
-  let real;
-  try {
-    real = realpathSync.native(requested);
-  } catch {
-    throw new Error("sf_repo_no_permitido");
-  }
-  if (!repoIsGitWorkspace(real)) throw new Error("sf_repo_no_permitido");
-  return real;
+  return allowlist.resolve(requested);
 }
 
 const service = createFactoryService({
@@ -204,27 +197,17 @@ const factoryCanvas = createCanvas({
   ],
   async open({ instanceId, input, session: sessionCtx }) {
     // El host de extensiones puede estar en una sesión de chat con un repo asociado.
-    // Usar input.repo (previo) o sessionCtx.workingDirectory (fallback del runtime).
-    let repoDir = "";
-    try {
-      repoDir = input?.repo ? allowlist.authorize(input.repo) : "";
-    } catch {
-      /* no es allowlist: seguir */
-    }
-    if (!repoDir && sessionCtx?.workingDirectory) {
-      const wd = sessionCtx.workingDirectory;
-      // Si hay workspacePath, workingDirectory debe estar dentro (worktrees son problema).
-      // Si no, validar como workspace git independiente.
-      if (session.workspacePath && !repoIsGitWorkspace(wd)) {
-        session.log(`workingDirectory fuera de workspace: ${wd}`, { level: "warning" });
-      } else {
-        try {
-          repoDir = allowlist.authorize(wd);
-        } catch {
-          // fuera de allowlist + no workspace git → seguir vacío (UI muestra aviso)
-        }
-      }
-    }
+    // Auto-detección: input.repo (previo) o sessionCtx.workingDirectory (fallback del runtime).
+    // detectRepo exige que el workingDirectory sea un workspace git ANTES de adoptarlo:
+    // sin ese gate, un host de extensiones con cwd no-git adoptaba un directorio cualquiera (#121).
+    const repoDir = detectRepo({
+      inputRepo: input?.repo,
+      workingDirectory: sessionCtx?.workingDirectory,
+      workspacePath: session?.workspacePath,
+      authorize: (dir) => allowlist.authorize(dir),
+      isGitWorkspace: repoIsGitWorkspace,
+      log: (msg, opts) => session?.log(msg, opts),
+    });
     session.log(`Canvas abierto instanceId=${instanceId}${repoDir ? " repo=" + repoDir : " (sin repo)"}`, { level: "info" });
     return {
       url: `${baseUrl}/?instanceId=${encodeURIComponent(instanceId)}&repo=${encodeURIComponent(repoDir)}`,
