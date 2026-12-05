@@ -199,6 +199,19 @@ export function repoSlug(state) {
   );
 }
 
+// #324: body del PR, usado para validar que "Closes #N" coincide con la issue de la
+// tarea. Best-effort: cualquier fallo (gh no disponible, PR inexistente, JSON raro)
+// devuelve null y el registro del PR sigue adelante sin validación.
+export async function getPrBody(slug, number, { runGh = gh } = {}) {
+  try {
+    const stdout = await runGh(["pr", "view", String(number), "--repo", slug, "--json", "body"]);
+    const parsed = JSON.parse(stdout);
+    return typeof parsed?.body === "string" ? parsed.body : null;
+  } catch {
+    return null;
+  }
+}
+
 // gh --json emite un array; cualquier otra salida (objeto, basura, "") se lee como
 // vacío para que una ingesta nunca reviente el bucle.
 function parseJsonArray(out) {

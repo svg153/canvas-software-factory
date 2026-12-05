@@ -32,6 +32,19 @@
 
 ### Fixed
 
+- **Validación del mapeo task↔issue↔PR (#324)**: la fase implement puede quedar
+  asociada a un PR que cierra una issue distinta de la que declara la tarea (round 15:
+  task r15-implement-275 → PR #314 mapeado a #306 cuando el PR cerraba #308), y el merge
+  cerraría la issue equivocada. Nuevo helper puro `runner/lib/mapping.mjs`
+  (`extractClosingIssueNumbers` / `taskIssueNumber` / `validateTaskPrMapping`) que compara
+  la issue declarada por la tarea con los keywords `Closes #N` del body del PR. `sf pr`
+  (`cmdPr`) lee el body best-effort vía `getPrBody` y, si detecta contradicción, registra
+  `mapping_warning` en el PR, lo loggea como `AVISO` en `events.log` y lo añade al `notice`
+  de salida; `feedbackPrompt` propaga el aviso al work order de feedback para que el agente
+  confirme la issue real antes de cerrar nada. Sin cambios de contrato: si no hay body o no
+  hay keyword de cierre no se inventa ningún mismatch. Tests en
+  `runner/test/task-issue-mapping.test.mjs`.
+
 - **Suite E2E de auto-detección sin repo explícito (#122)**: 5 tests Playwright
   (`tests/e2e/auto-detect.spec.ts`) que arrancan el servidor standalone SIN `--repo`
   (el repo por defecto es el cwd de la sesión) y verifican: el canvas abre sin `?repo=`

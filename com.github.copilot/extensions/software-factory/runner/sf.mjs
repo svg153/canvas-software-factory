@@ -12,7 +12,8 @@ import {
 import {
   discoverPrompt, planPrompt, grillPrompt, implementPrompt, feedbackPrompt, reviewPrompt, flattenIssueText,
 } from "./lib/prompts.mjs";
-import { createIssuesFromDraft, readRepoInventory, validateInitInputs } from "./lib/gh.mjs";
+import { createIssuesFromDraft, readRepoInventory, validateInitInputs, getPrBody } from "./lib/gh.mjs";
+import { validateTaskPrMapping } from "./lib/mapping.mjs";
 import { claimableIssues, blockedIssues } from "./lib/graph.mjs";
 import { startGuardError } from "./lib/actions.mjs";
 
@@ -461,7 +462,27 @@ async function cmdPr() {
   if (existing) Object.assign(existing, entry);
   else state.prs.push(entry);
   t.meta = { ...(t.meta || {}), pr: { number, url, round: state.round } };
+
+  // #324: valida que el "Closes #N" del PR apunte a la issue que la tarea declara.
+  // Best-effort: si no se puede leer el body o no hay keyword de cierre, el registro
+  // sigue adelante sin validación (nunca bloquea el alta del PR).
+  const target = existing || entry;
+  let mapping = { ok: true, warning: null, closes: [], expected: null };
+  try {
+    const slug = /^[\w.-]+\/[\w.-]+$/.test(state.repo || "") ? state.repo : null;
+    if (slug) mapping = validateTaskPrMapping(t, await getPrBody(slug, number));
+  } catch {
+    /* sin body utilizable: se omite la validación */
+  }
+  // Solo se persiste el diagnóstico cuando hay señal (closes detectados o mismatch).
+  if (mapping.closes.length) target.closes = mapping.closes;
+  if (mapping.ok) delete target.mapping_warning;
+  else target.mapping_warning = mapping.warning;
+
   await logEvent(repoPath, `PR #${number} registrado en ${taskId} (round ${state.round})`);
+  if (!mapping.ok) {
+    await logEvent(repoPath, `AVISO: mapeo task↔issue inconsistente en PR #${number} (${taskId}): ${mapping.warning}`);
+  }
   await saveState(repoPath, state);
   // #127: aviso visible cuando 'sf pr' se usa fuera de la fase implement. El bucle solo
   // genera work orders de feedback (y cierre automatico de la issue) para PRs registrados
@@ -474,6 +495,8 @@ async function cmdPr() {
       "Ejecuta 'sf pr' desde la fase implement del round actual.";
     await logEvent(repoPath, `AVISO: PR #${number} registrado fuera de implement (fase ${state.phase})`);
   }
+  // El mismatch de mapeo (#324) se añade al aviso final si no bloqueó ya otro aviso.
+  if (!mapping.ok) notice = notice ? `${notice} | ${mapping.warning}` : mapping.warning;
   console.log(JSON.stringify({ ok: true, task: taskId, pr: existing || entry, prs: state.prs.length, ...(notice ? { notice } : {}) }, null, 2));
 }
 
