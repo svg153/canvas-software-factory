@@ -207,12 +207,18 @@ const SECRET_PATTERNS = [
   // clave y el separador ($1$2[REDACTED]) y admite valores entre comillas (aunque
   // sean cortos) o sin comillas de >=6 chars. Va ANTES del kv genérico para que la
   // variante con prefijo gane; el genérico sigue cubriendo términos desnudos.
+  // Issue #210: usa negative lookbehind (?<![A-Za-z0-9]) en vez de \b para exigir
+  // frontera de palabra real y evitar falsos positivos como bypass= o compass:.
   // Entrada [regex, replacement]: conserva clave y separador ($1$2).
-  [/\b([A-Za-z0-9_-]*(?:pass(?:word|wd)?|pwd|secret|token|api[-_]?key|apikey|access[-_]?key|accesskey|private[-_]?key|privatekey|client[-_]?secret|credential)[A-Za-z0-9_-]*)([ \t]*[=:][ \t]*)(?:"[^"\n]*"|'[^'\n]*'|[^\s"',;]{6,})/gi, "$1$2[REDACTED]"],
+  // Fix #210: reestructurado para que la keyword aparezca al inicio del match,
+  // no como substring en cualquier parte (evita que "bypass" case "pass").
+  [/(?<![A-Za-z0-9])((?:pass(?:word|wd)?|pwd|secret|token|api[-_]?key|apikey|access[-_]?key|accesskey|private[-_]?key|privatekey|client[-_]?secret|credential)[A-Za-z0-9_-]*)([ \t]*[=:][ \t]*)(?:"[^"\n]*"|'[^'\n]*'|[^\s"',;]{6,})/gi, "$1$2[REDACTED]"],
   // Par clave-valor genérico: "api_key=...", "access_token: ...", "password=..."
   // El lookahead evita re-redactar el valor "[REDACTED]" que ya produjo el kv
   // con prefijo de #190 cuando va seguido de >=12 chars sin espacio.
-  /\b(api[_-]?key|access[_-]?token|auth[_-]?token|secret|password|passwd|pwd)\s*[=:]\s*(?!\[REDACTED\])\S{12,}/gi,
+  // Issue #210: usa negative lookbehind (?<![A-Za-z0-9]) en vez de \b para exigir
+  // frontera de palabra real y evitar falsos positivos como bypass= o compass:.
+  /(?<![A-Za-z0-9])(api[_-]?key|access[_-]?token|auth[_-]?token|secret|password|passwd|pwd)\s*[=:]\s*(?!\[REDACTED\])\S{12,}/gi,
   // Blobs base64 largos (heurística; límite documentado en docs/logging.md).
   // Issue #190: NO decodifica: detecta por longitud (>=64) + charset [A-Za-z0-9+/]
   // y exige al menos un char base64-específico (+, /) o padding (=) para no
@@ -220,7 +226,9 @@ const SECRET_PATTERNS = [
   // (<64 o sin +//=) NO se detecta. El borde izquierdo excluye [A-Za-z0-9+/]
   // (no empezar a mitad de blob) pero NO excluye "=", de modo que la forma
   // KEY=<blob> sin espacio también se detecta.
-  /(?<![A-Za-z0-9+/])(?=[A-Za-z0-9+/]*[+/=])[A-Za-z0-9+/]{64,}={0,2}(?![A-Za-z0-9+/=])/g,
+  // Issue #210: exige + o = (no solo /) para evitar que URLs largas sin puntos se
+  // redacten enteras. Los tokens base64 reales suelen tener + o = (padding).
+  /(?<![A-Za-z0-9+/])(?=[A-Za-z0-9+/]*[+=])[A-Za-z0-9+/]{64,}={0,2}(?![A-Za-z0-9+/=])/g,
 ];
 
 export function redactSecrets(msg) {
