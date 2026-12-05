@@ -12,6 +12,18 @@
 - **Validación**: 197/197 tests verdes (`node --test runner/test/`), preview verificado con Playwright (carga OK, sin errores de consola).
 ## Unreleased
 
+### Changed
+- **CI consume los lockfiles con `npm ci` + ecosistema github-actions (#222)**:
+  `validate.yml` y `release.yml` instalaban las dependencias de la extensión con
+  rangos semver (`npm test`/`npm install`), así que los lockfiles de #208 no tenían
+  efecto. Ahora ambos workflows ejecutan `npm ci` en
+  `com.github.copilot/extensions/software-factory`, lo que fuerza la coherencia
+  `package-lock.json` ↔ `package.json` en cada run (un drift hace fallar `npm ci`).
+  La raíz E2E sigue con `npm install` a propósito (sin lockfile versionado por
+  política #113/#208). `.github/dependabot.yml` añade el ecosistema `github-actions`
+  (directorio `/`, schedule mensual) para actualizar los actions pineados. Nuevo test
+  `runner/test/issue-222.test.mjs` verifica las tres invariantes.
+
 ### Security
 - **Lockfiles + grupo security-updates para Dependabot (#208)**: `package-lock.json`
   versionado en `com.github.copilot/extensions/software-factory` y `desktop` (antes
