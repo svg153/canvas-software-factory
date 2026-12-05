@@ -9,6 +9,7 @@ import {
   orderForMaterialization,
   linkSubIssue,
 } from "./sub-issues.mjs";
+import { syncNativeDependencies, dependenciesSupported } from "./dependencies.mjs";
 
 const run = promisify(execFile);
 
@@ -517,6 +518,28 @@ const known = [...state.issues];
   }
   if (graph.changed && !dryRun) await persistState();
   created.graph = { waves: graph.waves, dropped: graph.dropped.length };
+  // #172 (GF-03): la DAG nativa blocked-by es la fuente de verdad. Tras materializar las
+  // issues y normalizar el grafo del draft, se persisten/releen las dependencias reales en
+  // GitHub y se reconcilia el state. Soft: un fallo degrada al grafo local sin romper el run.
+  // Se omite en dry-run, cuando la capability gate lo indica (modo legacy) y cuando ninguna
+  // issue declara depends_on (así no se toca GitHub ni se hacen lecturas innecesarias).
+  const hasDeclaredDeps = (state.issues || []).some(
+    (i) => Array.isArray(i.depends_on) && i.depends_on.length > 0,
+  );
+  if (!dryRun && hasDeclaredDeps && dependenciesSupported(state)) {
+    try {
+      const dep = await syncNativeDependencies(state, { runGh, onNote: addNote });
+      created.dependencies = {
+        legacy: dep.legacy,
+        tally: dep.tally,
+        problems: dep.problems.length,
+        cyclic: dep.cyclic.length,
+      };
+      if (dep.changed) await persistState();
+    } catch (e) {
+      addNote(`dependencies: fallo inesperado, se conserva el grafo local (${e.message})`);
+    }
+  }
   created.hierarchy = hierarchy;
   return created;
 }
