@@ -103,11 +103,12 @@ function isPidAlive(pid) {
 // #223: limpia los .tmp huérfanos de atomicWrite en un directorio. Son restos de un crash
 // entre writeFile y rename que conservan contenido pre-rename (en prompt_file puede estar
 // sin redactar). Reglas:
-//  - Se conserva SIEMPRE el tmp cuyo pid embebido está vivo (otra escritura en curso) y el
-//    del propio proceso.
+//  - Se conserva el tmp cuyo pid embebido está vivo Y es reciente (escritura en curso: la
+//    ventana writeFile->rename es de milisegundos) y el del propio proceso.
 //  - Se borra el tmp cuyo pid ya no existe (crash confirmado).
-//  - Un tmp sin pid reconocible se borra solo si es claramente viejo (maxAgeMs), para no
-//    competir con una escritura concurrente por otro medio.
+//  - Un tmp con pid vivo pero DEMASIADO viejo es un pid reciclado por otro proceso: no
+//    puede ser una escritura nuestra, así que se barre (backstop de edad).
+//  - Un tmp sin pid reconocible se borra solo si es claramente viejo (maxAgeMs).
 // Nunca lanza: la limpieza es heurística y best-effort.
 export async function cleanupStaleTmp(dir, maxAgeMs = 60_000) {
   let entries;
@@ -124,16 +125,20 @@ export async function cleanupStaleTmp(dir, maxAgeMs = 60_000) {
         const full = join(dir, f);
         const pid = parseTmpPid(f);
         if (pid === process.pid) return;
-        if (pid !== null) {
-          if (isPidAlive(pid)) return;
-        } else {
-          try {
-            const st = await stat(full);
-            if (now - st.mtimeMs <= maxAgeMs) return;
-          } catch {
-            return;
-          }
+        // pid muerto confirmable -> huérfano, se borra sin más.
+        if (pid !== null && !isPidAlive(pid)) {
+          await unlink(full).catch(() => {});
+          return;
         }
+        // pid vivo (o sin pid): se conserva solo si es reciente. Un tmp viejo con pid vivo
+        // es un pid reciclado; sin pid reconocible, viejo = resto abandonado.
+        let st = null;
+        try {
+          st = await stat(full);
+        } catch {
+          return; // desapareció o sin permiso: nada que borrar
+        }
+        if (now - st.mtimeMs <= maxAgeMs) return;
         await unlink(full).catch(() => {});
       }),
   );
@@ -354,8 +359,11 @@ export function redactSecrets(msg) {
 export async function logEvent(repoPath, msg) {
   const p = paths(repoPath);
   await mkdir(p.root, { recursive: true });
-  // #223: events.log se crea con modo restrictivo (0600) para no exponer el log.
+  // #223: events.log se crea en 0600. appendFile solo fija el mode al crear, así que se
+  // refuerza con chmod para cubrir logs preexistentes creados con el umask (0644) antes de
+  // este fix (en Windows chmod es no-op para permisos de usuario; límite en docs/logging.md).
   await appendFile(p.log, `[${nowIso()}] ${redactSecrets(msg)}\n`, { mode: 0o600 });
+  await chmod(p.log, 0o600).catch(() => {});
 }
 
 export function taskById(state, id) {

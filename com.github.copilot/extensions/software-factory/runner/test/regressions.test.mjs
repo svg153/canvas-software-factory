@@ -2376,20 +2376,35 @@ test("#223 atomicWrite limpia .tmp huérfanos de procesos muertos sin tocar los 
   const deadPid = 2_000_000_000;
   const orphan = `${paths(repo).state}.${deadPid}.dead.tmp`;
   await writeFile(orphan, '{"status":"run');
-  // tmp de un proceso vivo (este mismo) -> NO debe borrarse.
-  const live = `${paths(repo).state}.${process.pid}.alive.tmp`;
-  await writeFile(live, "escritura en curso");
+  // tmp de un proceso vivo AJENO -> NO debe borrarse. Se usa process.ppid (distinto del
+  // propio) para que la protección pase por isPidAlive, no por el early-return de self.
+  const foreignLive = `${paths(repo).state}.${process.ppid}.foreign.tmp`;
+  await writeFile(foreignLive, "otro runner vivo");
   await saveState(repo, { status: "running", repo_path: repo, round: 1, tasks: [] });
   const names = await readdir(sfDir);
+  assert.ok(!names.includes(basename(orphan)), "el .tmp huérfano (proceso muerto) se limpia");
   assert.ok(
-    !names.includes(basename(orphan)),
-    "el .tmp huérfano (proceso muerto) se limpia",
+    names.includes(basename(foreignLive)),
+    "el .tmp de un proceso vivo ajeno se conserva (isPidAlive)",
   );
-  assert.ok(
-    names.includes(basename(live)),
-    "el .tmp de un proceso vivo se conserva (no interfiere con escrituras concurrentes)",
-  );
-  await unlink(live).catch(() => {});
+  await unlink(foreignLive).catch(() => {});
+});
+
+test("#223 cleanupStaleTmp barre pid vivos demasiado viejos (pid reciclado) y fresh se conserva", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "sf-recycle-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { utimes } = await import("node:fs/promises");
+  const old = new Date(Date.now() - 5 * 60_000);
+  // pid vivo (ppid) pero fichero viejo: no puede ser una escritura en curso -> se barre.
+  const recycled = join(dir, `state.json.${process.ppid}.x.tmp`);
+  await writeFile(recycled, "resto con pid reciclado");
+  await utimes(recycled, old, old);
+  // pid vivo (ppid) y fichero reciente: escritura concurrente legítima -> se conserva.
+  const fresh = join(dir, `state.json.${process.ppid}.y.tmp`);
+  await writeFile(fresh, "escritura en curso");
+  await cleanupStaleTmp(dir, 60_000);
+  assert.ok(!existsSync(recycled), "un tmp vivo demasiado viejo (pid reciclado) se limpia");
+  assert.ok(existsSync(fresh), "un tmp vivo reciente (escritura en curso) se conserva");
 });
 
 test("#223 cleanupStaleTmp borra tmp sin pid reconocible solo si es viejo", async (t) => {

@@ -225,9 +225,15 @@ el modo, así que el fichero definitivo queda en 0600.
 `withStateLock()` la invoca sobre el directorio `.software-factory/` al abrir el estado.
 Esto barre los `.tmp` huérfanos que un crash entre `writeFile` y `rename` podía dejar con
 contenido pre-rename (en `prompt_file`, potencialmente sin redactar). La limpieza es
-conservadora: **nunca borra** un `.tmp` cuyo `pid` embebido sigue vivo (otra escritura en
-curso) ni el del propio proceso; un `.tmp` sin `pid` reconocible solo se elimina si es más
-viejo que el umbral (`maxAgeMs`, por defecto 60 s).
+conservadora: **nunca borra** un `.tmp` cuyo `pid` embebido está vivo **y** es reciente
+(escritura en curso, la ventana `writeFile → rename` es de milisegundos) ni el del propio
+proceso; un `.tmp` cuyo `pid` ya no existe se elimina de inmediato, y uno con pid vivo pero
+demasiado viejo (pid reciclado por otro proceso) o sin `pid` reconocible y viejo, se borra
+pasado el umbral (`maxAgeMs`, por defecto 60 s).
+
+`events.log` es append-only, así que además del `mode: 0o600` de creación se le aplica un
+`chmod(0o600)` en cada `logEvent` para cubrir logs preexistentes creados con el umask antes
+de este fix.
 
 **Límite en Windows:** los bits de modo POSIX no son vinculantes en NTFS — los permisos
 los define el ACL del fichero y `chmod` solo puede marcar/desmarcar el atributo de
