@@ -3,6 +3,13 @@
 ## v0.1.8
 
 ### Changed
+- **Smoke test de imports en CI (#205)**: `runner/test/smoke-imports.test.mjs` ejecuta
+  `node --check` sobre todos los `.mjs` del runner y los entry points del canvas, importa
+  dinámicamente cada módulo de `runner/lib/`, `server.mjs`, `sf-run.mjs` y `ui.mjs`
+  (linking ESM real: atrapa named exports rotos que `node --check` no ve), verifica los
+  exports clave consumidos por los importadores reales, arranca `sf.mjs` como subprocess y
+  incluye un control negativo que demuestra que duplicados de binding e imports rotos hacen
+  fallar el import. Se recoge en `npm test` (paso "Run regression tests" de `validate.yml`).
 - **Rediseño completo del canvas Software Factory (#103–#106)**:
   - **R1 — Shell nuevo**: header con pipeline pill (indicador de fase actual), drawer de ajustes deslizable, tab Ideas para vocal ideas, dock colapsable con 6 paneles (tablero/grafo/orden/GitHub/ingesta/log) y sistema de toasts para notificaciones.
   - **R2 — Dock plegable**: panel lateral replegable con navegación por pestañas, estados vacíos mejorados (flex-column centrado con iconografía), y toasts con auto-dismiss.
