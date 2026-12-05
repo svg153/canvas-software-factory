@@ -1,6 +1,7 @@
 // Lógica compartida (estado, SSE, acciones) usada por el canvas de Copilot y por server.mjs.
 // Sin dependencia del SDK de Copilot: el ejecutor de "play" se inyecta con onPlay.
 import { readFile } from "node:fs/promises";
+import { statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
@@ -112,7 +113,13 @@ export function createFactoryService({ defaultRepo, onPlay, resolveRepo, playMes
           out.note = `gh api falló: ${String(e.message).slice(0, 160)}`;
         }
       } else {
-        out.note = "el repo no tiene remote origin en github.com";
+        // Diferenciar entre "no es git repo" y "es git repo pero sin remote github.com"
+        try {
+          statSync(join(repoDir, ".git"));
+          out.note = "el repo no tiene remote origin en github.com";
+        } catch {
+          out.note = "el directorio no es un repositorio git";
+        }
       }
       return out;
     }

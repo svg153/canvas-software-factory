@@ -208,7 +208,7 @@ const factoryCanvas = createCanvas({
       isGitWorkspace: repoIsGitWorkspace,
       log: (msg, opts) => session?.log(msg, opts),
     });
-    session.log(`Canvas abierto instanceId=${instanceId}${repoDir ? " repo=" + repoDir : " (sin repo)"}`, { level: "info" });
+    session?.log(`Canvas abierto instanceId=${instanceId}${repoDir ? " repo=" + repoDir : " (sin repo)"}`, { level: "info" });
     return {
       url: `${baseUrl}/?instanceId=${encodeURIComponent(instanceId)}&repo=${encodeURIComponent(repoDir)}`,
       title: input?.title || "Software Factory",
