@@ -29,6 +29,14 @@
   separadores; test en `runner/test/logging-redaction.test.mjs` y documentación en
   `docs/logging.md` (incl. exposición residual conocida en `state.json`).
 
+- **Ampliación de patrones de redacción (#190)**: `redactSecrets()` cubre ahora pares
+  clave=valor con prefijos (`x_password=`, `db_secret:`, `API_KEY=`) — valores entre
+  comillas siempre, sin comillas si tienen 6+ chars — y blobs base64 largos (64+ chars
+  con `+`, `/` o `=`; heurística, no decodifica). Documentación ampliada en
+  `docs/logging.md` (preexistente desde #119) con la
+  matriz de patrones, los límites de detección y mitigaciones. Tests kv multilínea y
+  falsos positivos en `regressions.test.mjs`.
+
 ### Added
 - Documentación de usuario y operador (#117): `docs/api.md` (comandos del runner CLI,
   servidor HTTP, autenticación, endpoints y acciones), `docs/architecture.md` (diagrama de
