@@ -13,6 +13,18 @@
 ## Unreleased
 
 ### Security
+- **Embudo forzado de redacción en state.json (#209)**: `writeStateUnlocked` (vía
+  `saveState`/`updateState`) aplica `redactStateSecrets()`: un deep-clone del estado
+  con `redactSecrets()` sobre **toda cadena**, valores y claves, sin importar la forma
+  (string, array u objeto anidado) — cubre `notes`, `inventory.notes`,
+  `issue_failures[*].error`, `seeds[*].text`, títulos de tasks/issues y las claves de
+  `issue_failures` — sin mutar el estado en memoria; el objeto devuelto es la copia
+  redactada, de modo que el broadcast/SSE no muestra lo que en disco está redactado.
+  Todos los writers (gh.mjs `addNote`, `inv.notes`, `logAndAdd`; service.mjs
+  `sync_project`) pasan por el embudo sin necesitar redactar por su cuenta. Nuevo test
+  de matriz `runner/test/secret-funnel.test.mjs` (8 formatos: GitHub, Google,
+  Anthropic, npm, JWT, Slack, AWS, PEM) que verifica que ninguno aparece en claro en
+  `events.log` ni en `state.json`, y que `updateState` no muta el estado en memoria.
 - **Redacción de secretos antes de persistir seeds y notes (#189)**: `redactSecrets()`
   (centralizado en `runner/lib/state.mjs`, #157) se aplica ahora también al `notes` de
   tareas fallidas (`sf-run.mjs`) y a la idea del comando `idea` (`sf.mjs cmdIdea`) antes
