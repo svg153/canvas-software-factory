@@ -10,6 +10,7 @@
   - **R4 — Design tokens**: sistema de espaciado (`--space-1..5`), radios (`--radius-sm/md/lg/xl/full`) y gaps (`--gap-sm/md/lg`) aplicados en ~15 selectores; dark mode y `prefers-reduced-motion` ya cubiertos por tokens previos.
 - **CSS extraído a archivo externo** (`styles.css`): 17 KB de estilos con 91 referencias a tokens, llaves balanceadas 163/163.
 - **Validación**: 197/197 tests verdes (`node --test runner/test/`), preview verificado con Playwright (carga OK, sin errores de consola).
+
 ## Unreleased
 
 ### Added
@@ -27,6 +28,12 @@
   CI con `npx playwright test` (paso "Run canvas E2E tests" de `validate.yml`), con
   screenshots subidos como artefacto. Root `package.json` nuevo (solo
   `@playwright/test`, sin lockfile por política del repo).
+- **Skills instalables por skills.sh y APM**: `skills/software-factory/` y
+  `skills/software-factory-ops/` ahora incluyen `apm.yml`, por lo que ambas skills
+  pueden instalarse sin el canvas vía `npx skills add svg153/canvas-software-factory`
+  o `apm install <repo>/skills/<nombre> --target agent-skills`. El README documenta
+  la nueva Opción D (solo skills). `tools/bump-version.mjs` aún no reescribe las
+  versiones de `apm.yml`; mantenerlas sincronizadas a mano al liberar.
 
 ### Fixed
 - **Acción `run_intake` en el servidor HTTP autónomo (#116)**: el UI del canvas envía
