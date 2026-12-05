@@ -85,7 +85,7 @@ test("renderState: contenido no confiable como texto y solo enlaces https", () =
   const evil = "<img src=x onerror=alert(1)>";
   renderState({
     status: "running", phase: "implement", round: 1, max_rounds: 3,
-    tasks: [{ id: "t1", phase: "implement", status: "bogus", title: evil }],
+    tasks: [{ id: "t1", round: 1, phase: "implement", status: "bogus", title: evil }],
     issues: [
       { number: 1, title: evil, url: "https://github.com/o/r/issues/1" },
       { number: 2, title: "js", url: "javascript:alert(1)" },
@@ -564,6 +564,8 @@ test("#129: contadores, pipeline y barra de progreso solo cuentan el round actua
   // el round 1 no deja conteo residual en ninguna fase.
   assert.equal(doc.els.pipeline.children[1].children[1].textContent, "—");
   assert.match(doc.els.roundProgressText.textContent, /1\/2 tareas de la fase implement/);
+  // la lista de tareas no contradice la barra: solo filas del round actual.
+  assert.equal(doc.els.tasks.children.length, 2);
 });
 
 test("#129: sin round en el estado, los contadores no filtran (compat)", () => {

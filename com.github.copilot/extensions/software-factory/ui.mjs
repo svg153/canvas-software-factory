@@ -201,7 +201,9 @@ export function renderState(state, doc = document, closedNumbers = null) {
 
   const taskList = doc.getElementById("tasks");
   taskList.replaceChildren();
-  const openTasks = tasks.filter((task) => task.phase === state?.phase);
+  // #129: la lista también se acota al round para no contradecir la barra
+  // de progreso ni los conteos del pipeline (misma fase, mismo round).
+  const openTasks = roundTasks.filter((task) => task.phase === state?.phase);
   if (openTasks.length) {
     for (const task of openTasks) {
       const row = doc.createElement("div");

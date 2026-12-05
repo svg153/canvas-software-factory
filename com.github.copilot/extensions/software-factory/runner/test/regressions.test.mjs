@@ -451,7 +451,7 @@ test("renders untrusted task and issue content as text and rejects script URLs",
     round: 1,
     max_rounds: 3,
     phase: "discover",
-    tasks: [{ phase: "discover", status: '<svg onload="alert(1)">', title: taskTitle, id: "<b>id</b>" }],
+    tasks: [{ round: 1, phase: "discover", status: '<svg onload="alert(1)">', title: taskTitle, id: "<b>id</b>" }],
     issues: [{ number: 9, title: issueTitle, url: "javascript:alert(1)" }],
   }, doc);
 
