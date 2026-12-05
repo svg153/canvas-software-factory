@@ -37,14 +37,26 @@ Todas las llamadas a `logEvent` (fuente: `runner/sf.mjs`, `runner/sf-run.mjs`):
 
 `redactSecrets()` (exportado por `state.mjs`, cubierto por
 `runner/test/logging-redaction.test.mjs`, el test #190 de
-`runner/test/regressions.test.mjs` y la matriz de 8 formatos de
-`runner/test/secret-funnel.test.mjs`) sustituye por `[REDACTED]` los patrones:
+`runner/test/regressions.test.mjs`, la matriz de 8 formatos de
+`runner/test/secret-funnel.test.mjs` y la matriz de regresión de 31 casos de
+`runner/test/credential-leak.test.mjs` —#225) sustituye por `[REDACTED]` los patrones:
+
 - GitHub: `ghp_/gho_/ghu_/ghs_/ghr_` + 36 chars; fine-grained `github_pat_..._...`
-- Slack: `xox[a-z]-...` (todas las variantes: app, bot, user, etc.)
+- Slack: `xox[a-z]-...` (todas las variantes: app, bot, user, etc.); app-level `xapp-...` (#225)
 - AWS: `AKIA` + 16 mayúsculas
 - Google: `AIza` + 35 chars
 - Anthropic: `sk-ant-...` (y `sk-...` genérico, que cubre claves de tipo `sk-proj-`)
 - npm: `npm_...`
+- Prefijos de proveedor (#225): Stripe `sk_live_/sk_test_/rk_live_/rk_test_/pk_*`,
+  GitLab PAT `glpat-...`, HuggingFace `hf_...`, PyPI `pypi-...`, Linear `lin_api_...`,
+  SendGrid `SG....`, HashiCorp Vault `hvs....` (longitudes mínimas por formato oficial)
+- Azure SAS (#225): firma en query string `sig=...` (≥16 chars de `[A-Za-z0-9%+/]`)
+- Cabecera `Authorization: Basic <b64>` (#225; conserva el nombre del header:
+  `Authorization: Basic [REDACTED]`)
+- Credenciales en DSN/URLs de conexión (#225): `scheme://user:password@host`
+  (postgres/mysql/redis/`DATABASE_URL`…). El lookbehind conserva el scheme y el host
+  sobrevive; el par `user:password@` se sustituye. Password mínimo 4 chars; user
+  vacío permitido (`redis://:token@host`). Las URLs sin credenciales no casan.
 - JWT: tres segmentos `eyJ...` separados por puntos
 - Cabecera `Bearer <token>` (se sustituye el match completo, incluida la palabra `Bearer`)
 - Pares clave=valor con prefijo/sufijo (#190): ver sección propia abajo
@@ -74,6 +86,7 @@ ningún campo de texto libre puede persistir un secreto en claro. El objeto devu
 `writeStateUnlocked` es la copia redactada: el broadcast/SSE de `service.mjs` muestra lo
 mismo que queda en disco.
 
+## Pares clave=valor (#190)
 
 Regla: una clave que contiene un **término de secreto** — `password`, `passwd`,
 `pwd`, `secret`, `token`, `api_key`/`apikey`/`api-key`, `access_key`,
@@ -89,15 +102,17 @@ misma línea. Case-insensitive.
 > alfanuméricos; las que lo contienen a mitad de palabra (`bypass=...`) quedan intactas.
 
 > **Límite conocido (#210)**: una clave **sin separador** donde el término va pegado
-> a un alfanumérico (`mysecret=`, `apisecret=`, `refreshtoken=`) ya no se detecta,
-> porque el término debe iniciar el match. Usa `_`/`-` como separador (`db_secret=`,
-> `api-key=`) o uno de los términos compuestos de la lista (`client_secret=`,
-> `private_key=`).
+> a un alfanumérico (`mysecret=`, `refreshtoken=`) ya no se detecta, porque el término
+> debe iniciar el match. Usa `_`/`-` como separador (`db_secret=`, `api-key=`) o uno de
+> los términos compuestos de la lista (`client_secret=`, `private_key=`).
+> **Fix #225**: las claves pegadas que contienen un término compuesto de la lista sí se
+> detectan —`apisecret=`/`api_secret=` (alternancia `api[-_]?secret`)— y el patrón
+> acepta una comilla de cierre opcional tras la clave, de modo que el JSON
+> `{"password": "…"` ahora casa (antes la comilla bloqueaba el match).
 
 El valor se redacta si:
 
-1. va entre comillas (`"…"` o `'…'`) — **siempre**, cualquier longitud (solo la
-   porción entrecomillada; ver límites abajo); o
+1. va entre comillas (`"…"` o `'…'`) — **siempre**, cualquier longitud; o
 2. va sin comillas y tiene **≥6 caracteres** (el umbral evita falsos positivos con
    valores cortos inocentes como `password: no`).
 
@@ -126,11 +141,19 @@ longitud + charset:
   opcional) que contiene al menos un carácter `+` o `=`. Esta exigencia es lo que
   lo distingue de un **hash hex** (p. ej. SHA-256 de 64 caracteres) y de URLs largas
   sin esos caracteres (ver #210), que quedan intactos.
+- **Complemento #225**: un blob de ≥64 caracteres cuyo único carácter distintivo es
+  `/` (sin `+` ni `=`) también se redacta. Este patrón complementario exige `/`
+  dentro del blob, ningún `+`/`=` delante (esos los cubre el patrón anterior) y
+  excluye el contexto URL en el borde izquierdo (precedido de `.`, `:` o `/`:
+  scheme, host o continuación de path) para no reintroducir el falso positivo de
+  URLs largas que motivó el narrowing de #210.
 
 **Límite conocido**: un secreto codificado en base64 que mida menos de 64
-caracteres, o que no contenga `+` ni `=`, **no se
+caracteres, o que no contenga ninguno de `+`, `=` ni `/`, **no se
 detecta**. Es un trade-off deliberado: bajar el umbral o relajar el charset
-empezaría a redactar hashes, SHAs de git, URLs largas y datos codificados legítimos.
+empezaría a redactar hashes, SHAs de git y datos codificados legítimos.
+Consecuencia aceptada del complemento #225: un path largo con ≥64 chars de
+`[A-Za-z0-9+/]` (sin `.` ni `-`) y al menos un `/` también se redacta.
 
 La detección funciona también justo después de `=` sin espacio (forma común
 `KEY=<blob>`, p. ej. dumps de `.env`): el borde izquierdo excluye
@@ -144,10 +167,18 @@ línea queda intacto.
 
 ## Otros límites conocidos
 
-- Claves JSON entre comillas (`{"password": "…"`): el patrón kv exige una clave
-  sin comillas, así que `{"password": …` no matchea como kv. Los valores con
-  formato de token conocido (`sk-…`, `ghp_…`) sí quedan redactados por los
-  patrones específicos.
+- ~~Claves JSON entre comillas (`{"password": "…"`): el patrón kv exige una clave
+  sin comillas~~ — **resuelto en #225**: la clave admite una comilla de cierre
+  opcional (`["']?` tras `[A-Za-z0-9_-]*`), así que `{"password": "…"` sí matchea
+  como kv. Los valores con formato de token conocido (`sk-…`, `ghp_…`) ya quedaban
+  redactados por los patrones específicos.
+- Block scalars de YAML (`apiSecret: |` con el valor indentado en las líneas
+  siguientes): **hueco justificado (#225)** — el patrón kv exige un valor inline;
+  el `|` seguido de `\n` no matchea y el bloque indentado no lleva clave. Se
+  documenta como limitación aceptada; un escáner de bloque completo sería un
+  patrón nuevo con riesgo de falsos positivos.
+- DSN con password de menos de 4 caracteres: no se redacta (#225, mínimo deliberado
+  para evitar falsos positivos con `scheme://user:ab@host` tipo rutas o params).
 - Valores kv cortos sin comillas (<6 chars) no se redactan (falsos positivos).
 - Valores kv sin comillas con espacios, comas, punto y coma o comillas: solo se
   redacta la porción hasta el primer delimitador (ver «Límite de delimitadores»).
@@ -165,6 +196,7 @@ línea queda intacto.
   explícita de la semilla en `sf.mjs idea` sigue siendo necesaria: redacta ANTES de
   truncar a 80 chars. Test: `runner/test/secret-funnel.test.mjs` (matriz de 8
   formatos en events.log y state.json).
+
 ## Regla para cambios futuros
 
 Cualquier nuevo `logEvent` debe loggear solo metadatos estructurados (ids, números,
@@ -172,6 +204,7 @@ conteos, statuses). Si necesita texto libre, pasar por `redactSecrets` implícit
 (ya lo hace `logEvent`) y documentarlo en la tabla de arriba. Cualquier nuevo campo que
 se escriba en `state.json` no requiere redacción manual: el embudo de `writeStateUnlocked`
 ya cubre todas las cadenas (#209).
+
 Si aparece un formato de secreto nuevo y de alta confianza, añádelo a `SECRET_PATTERNS`
 en `runner/lib/state.mjs` con su test de regresión en
 `runner/test/regressions.test.mjs`; tras tocar los patrones, ejecuta la suite
