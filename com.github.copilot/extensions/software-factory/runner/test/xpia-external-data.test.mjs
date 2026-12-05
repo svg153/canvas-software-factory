@@ -13,7 +13,6 @@ import { discoverPrompt, planPrompt, sanitizeIssueData } from "../lib/prompts.mj
 import { loadState, newTask, saveState } from "../lib/state.mjs";
 
 const execFileAsync = promisify(execFile);
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../../");
 const runnerPath = resolve(dirname(fileURLToPath(import.meta.url)), "..", "sf.mjs");
 const fakeGhPreload = resolve(dirname(fileURLToPath(import.meta.url)), "..", "test-support", "fake-gh-preload.mjs");
 
