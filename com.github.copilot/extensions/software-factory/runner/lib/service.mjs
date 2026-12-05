@@ -11,7 +11,7 @@ import { initRunnerArgs, ideaRunnerArgs, intakeRunnerArgs, startGuardError } fro
 import { deriveGithubRepo } from "./git.mjs";
 import { listLinkedProjects, getGithubStatus, importOpenIssues, createProjectBoard, syncProjectStatuses } from "./gh.mjs";
 import { deriveBoard } from "./graph.mjs";
-import { saveState, updateState } from "./state.mjs";
+import { updateState, sameIssue } from "./state.mjs";
 
 const RUNNER_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const RUNNER = join(RUNNER_DIR, "sf.mjs");
@@ -25,7 +25,7 @@ export class ActionError extends Error {
   }
 }
 
-export function createFactoryService({ defaultRepo, onPlay, resolveRepo, playMessage, allowHosts }) {
+export function createFactoryService({ defaultRepo, onPlay, resolveRepo, playMessage, allowHosts, runGh } = {}) {
   const subscribers = new Map();
   const watchers = new Map();
   const statePath = (repoDir) => join(repoDir, ".software-factory", "state.json");
@@ -146,12 +146,26 @@ export function createFactoryService({ defaultRepo, onPlay, resolveRepo, playMes
       let out;
       try {
         out = await importOpenIssues(state, {
+          ...(runGh ? { runGh } : {}),
+          // #132: en vez de saveState ciego (sobrescribe con la lectura previa y pisa
+          // cambios concurrentes del runner), la mutación se re-aplica sobre el estado
+          // actual bajo lock (updateState). Si el estado desapareció, se rechaza.
           persistState: async () => {
-            await saveState(repoDir, state);
-            broadcast(repoDir, state);
+            const merged = await updateState(repoDir, (current) => {
+              if (!current) return false;
+              if (!Array.isArray(current.issues)) current.issues = [];
+              for (const issue of state.issues || []) {
+                if (!current.issues.some((known) => sameIssue(known, issue))) current.issues.push(issue);
+              }
+              return current;
+            });
+            if (!merged) throw new ActionError("sf_no_state", "state.json desapareció o no es legible: mutación rechazada");
+            broadcast(repoDir, merged);
           },
         });
-      } catch {
+      } catch (e) {
+        // #132: el rechazo explícito de mutación inválida se propaga tal cual.
+        if (e instanceof ActionError) throw e;
         // Mensaje fijo: los errores de repoSlug/gh pueden citar valores del estado.
         throw new ActionError("sf_import_fallo", "no se pudieron vincular las issues: revisa owner/repo con «Detectar»");
       }
@@ -170,12 +184,25 @@ export function createFactoryService({ defaultRepo, onPlay, resolveRepo, playMes
       let out;
       try {
         out = await createProjectBoard(state, {
+          ...(runGh ? { runGh } : {}),
+          // #132: mutación validada bajo lock (updateState): solo se escriben los campos
+          // del Project sobre el estado actual, sin pisar el resto ni revivir un estado
+          // eliminado (mutación inválida → se rechaza).
           persistState: async () => {
-            await saveState(repoDir, state);
-            broadcast(repoDir, state);
+            const merged = await updateState(repoDir, (current) => {
+              if (!current) return false;
+              current.project_id = state.project_id;
+              current.project_pvt_id = state.project_pvt_id ?? null;
+              current.project_url = state.project_url ?? null;
+              current.project_owner = state.project_owner;
+              return current;
+            });
+            if (!merged) throw new ActionError("sf_no_state", "state.json desapareció o no es legible: mutación rechazada");
+            broadcast(repoDir, merged);
           },
         });
       } catch (e) {
+        if (e instanceof ActionError) throw e;
         throw new ActionError("sf_project_fallo", `no se pudo crear el board: ${String(e.message).slice(0, 200)}`);
       }
       return { status: "create_project", ...out };
