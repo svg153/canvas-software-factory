@@ -11,7 +11,17 @@ import { fileURLToPath } from "node:url";
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => fs.readFileSync(path.join(repoRoot, p), "utf8");
 
-const sampleDir = path.join(repoRoot, ".tmp-precommit-test");
+// Sample files live in a unique scratch dir inside the repo (ESLint flat
+// config only lints files under the project root) and are removed before and
+// after each run, so leftovers from an interrupted test can never break
+// `npm run lint` or future commits.
+const SCRATCH_PREFIX = ".tmp-precommit-";
+for (const entry of fs.readdirSync(repoRoot)) {
+  if (entry.startsWith(SCRATCH_PREFIX)) {
+    fs.rmSync(path.join(repoRoot, entry), { recursive: true, force: true });
+  }
+}
+const sampleDir = fs.mkdtempSync(path.join(repoRoot, SCRATCH_PREFIX));
 after(() => {
   fs.rmSync(sampleDir, { recursive: true, force: true });
 });
@@ -24,9 +34,12 @@ function runEslint(file) {
   );
 }
 
-test("husky pre-commit hook exists and runs lint-staged", () => {
+test("husky pre-commit hook runs lint-staged and skips gracefully without deps", () => {
   const hook = read(".husky/pre-commit");
   assert.match(hook, /lint-staged/);
+  // Guard: no confusing network/npx failure when devDependencies are absent.
+  assert.match(hook, /node_modules\/lint-staged/);
+  assert.match(hook, /exit 0/);
 });
 
 test("package.json wires husky, lint-staged and lint scripts", () => {
@@ -49,7 +62,6 @@ test("eslint flat config parses and prettier config is valid JSON", () => {
 });
 
 test("eslint fails on a file with lint errors", () => {
-  fs.mkdirSync(sampleDir, { recursive: true });
   const bad = path.join(sampleDir, "bad.mjs");
   fs.writeFileSync(bad, "const unusedValue = 1;\n");
   assert.throws(
@@ -62,7 +74,6 @@ test("eslint fails on a file with lint errors", () => {
 });
 
 test("eslint passes on a clean file", () => {
-  fs.mkdirSync(sampleDir, { recursive: true });
   const good = path.join(sampleDir, "good.mjs");
   fs.writeFileSync(good, "export function add(a, b) {\n  return a + b;\n}\n");
   const out = runEslint(good);

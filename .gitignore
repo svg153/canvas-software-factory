@@ -6,3 +6,4 @@ package-lock.json
 .DS_Store
 .impeccable/
 artifacts/
+.tmp-precommit-*

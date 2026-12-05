@@ -25,13 +25,23 @@ To enable the hooks once per clone, install the dev dependencies at the reposito
 npm install
 ```
 
-(`npm install` triggers `prepare`, which installs the husky hook. In git worktrees the hook
-configuration is shared, so run it once per clone, not per worktree.)
+(`npm install` triggers `prepare`, which installs the husky hook. Note for git
+worktrees: the hook _configuration_ (`core.hooksPath`) is shared with the main
+clone, but the husky runner (`.husky/_`) is only created in the worktree where
+`npm install` ran — other worktrees silently skip the hook until you run
+`npm install` there too. The hook also skips gracefully, with a warning, when
+dependencies are missing.)
 
 Useful scripts:
 
 - `npm run lint` — run ESLint over the whole repository.
 - `npm run format` / `npm run format:check` — run Prettier over the whole repository.
+
+Many pre-existing files are not Prettier-clean yet: the hook reformats a file
+when your commit touches it, so expect small formatting diffs in older files.
+A one-time `npm run format` cleanup is a recommended follow-up. `skills/` (hashed
+by the release workflow) and the GitHub issue/PR templates are excluded via
+`.prettierignore`.
 
 The hook tests live in `tests/precommit-tests.mjs` (`node --test tests/precommit-tests.mjs`
 after `npm install`) and run in CI.
