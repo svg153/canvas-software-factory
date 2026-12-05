@@ -23,6 +23,9 @@ export function paths(repoPath) {
     state: join(root, "state.json"),
     pending: join(root, "pending"),
     results: join(root, "results"),
+    // Claims locales exclusivas (#171): un fichero JSON por clave (issue-N /
+    // task-<id>) con dueño + token de intento. Canvas, runner y headless.
+    claims: join(root, "claims"),
     log: join(root, "events.log"),
     plan: join(root, "plan.md"),
     draft: join(root, "issues-draft.json"),
