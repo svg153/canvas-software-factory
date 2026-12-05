@@ -105,6 +105,15 @@
   versiones de `apm.yml`; mantenerlas sincronizadas a mano al liberar.
 
 ### Tests
+- **Suite de integración del workflow graph-first (#246)**: `runner/test/integration-suite.test.mjs`
+  simula el workflow completo del runner (`discover` → `plan` → `grill` → `issues` →
+  `implement` → `review`) sobre el DAG real del round 4 (#168–#172: 5 issues, 3 waves)
+  con fake gh autocontenido (sin GitHub real), verificando gating por olas, desbloqueo
+  cascada al completarse las dependencias, rotura determinista de ciclos, deps externas
+  no bloqueantes (invariante #242c) y propagación de `dep_state` vía
+  `reconcileDependencies`. Además corrige 4 tests preexistentes rotos por la eliminación
+  del gate `hasDeclaredDeps` (#242b): fijan `capabilities.byName.dependencies = false`
+  (legacy) para aislar la capacidad que cada test valida. Suite completa: 299/299 verdes.
 - **Cobertura desktop Tauri ampliada (#120)**: nuevos `desktop/test/sidecar-paths.test.mjs`
   (DEFAULT_SERVER existe y resuelve al runner standalone, DEFAULT_PORT, boundaries de
   `sidecarUrl`, `buildSidecarArgs` con override de `allowRepo` y puertos inválidos,

@@ -350,7 +350,16 @@ test("persists created issues before a later failure so retry skips them", async
     }),
   );
 
-  const state = { repo_path: tempDir, repo: "org/repo", project_id: "", issues: [] };
+  // #246: #242(b) makes native dependency sync run for any draft (even plain ones);
+  // this test isolates issue-creation retry, so pin dependencies=false (legacy mode)
+  // to exclude those api calls. The sync itself is covered in dependencies.test.mjs.
+  const state = {
+    repo_path: tempDir,
+    repo: "org/repo",
+    project_id: "",
+    issues: [],
+    capabilities: { byName: { dependencies: false } },
+  };
   let persistedIssues = [];
   let failSecond = true;
   const simulatedGh = async (args) => {
@@ -476,12 +485,15 @@ test("created issue is added to the Project with the right owner and URL", async
     JSON.stringify({ issues: [{ title: "Alpha" }] }),
   );
 
+  // #246: #242(b) makes native dependency sync run for any draft; this test isolates
+  // project item-add, so pin dependencies=false (legacy mode) to exclude those api calls.
   const state = {
     repo_path: tempDir,
     repo: "org/repo",
     project_id: "17",
     project_owner: "project-org",
     issues: [],
+    capabilities: { byName: { dependencies: false } },
   };
   const calls = [];
   const runGh = async (args) => {
@@ -2670,7 +2682,15 @@ test("#27: un fallo transitorio se reintenta en la siguiente pasada sin reset ma
       issues: [{ title: "Alpha" }],
     }),
   );
-  const state = { repo_path: tempDir, repo: "org/repo", project_id: "", issues: [] };
+  // #246: #242(b) makes native dependency sync run for any draft; this test isolates
+  // transient-failure retry, so pin dependencies=false (legacy mode) to exclude those api calls.
+  const state = {
+    repo_path: tempDir,
+    repo: "org/repo",
+    project_id: "",
+    issues: [],
+    capabilities: { byName: { dependencies: false } },
+  };
   let ghDown = true;
   const titlesTried = [];
   const runGh = async (args) => {

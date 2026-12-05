@@ -217,6 +217,10 @@ test("draft plano: cero llamadas a la API de sub-issues (compat hacia atrás)", 
     { id: "b", title: "B" },
   ]);
   t.after(() => rm(tempDir, { recursive: true, force: true }));
+  // #246: #242(b) runs native dependency sync for any draft; this test asserts a plain
+  // draft makes zero api calls, so pin dependencies=false (legacy mode) to exclude the
+  // sync calls (the sync itself is covered in dependencies.test.mjs).
+  state.capabilities = { byName: { dependencies: false } };
   const calls = [];
   const runGh = async (args) => {
     calls.push(args);
