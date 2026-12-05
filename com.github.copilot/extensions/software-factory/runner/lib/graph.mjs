@@ -95,12 +95,24 @@ export function rebuildGraph(state) {
       if (ready) { wave.set(n, w); progress = true; }
     }
     if (!progress && edges.size > wave.size) {
-      // Remaining nodes form (or feed) cycles: drop the edge into the highest
-      // numbered unresolved dep of the lowest unresolved node, then keep going.
-      const stuck = [...edges.keys()].filter((n) => !wave.has(n)).sort((a, b) => a - b);
+      // Remaining nodes form (or feed) cycles. Prefer breaking an edge that
+      // points at a NOT-yet-resolved dep: dropping an edge into an already
+      // completed dependency (task.status === "done") would reshuffle that
+      // issue's wave for no reason. Among equal-resolution candidates the edge
+      // into the highest-numbered dep of the lowest-numbered stuck node is
+      // dropped, keeping the break deterministic. stuck is a Set so the
+      // per-dep membership test stays O(1).
+      const stuck = [];
+      const stuckSet = new Set();
+      for (const n of edges.keys()) {
+        if (!wave.has(n)) { stuck.push(n); stuckSet.add(n); }
+      }
+      stuck.sort((a, b) => a - b);
       const node = stuck[0];
-      const badDep = [...edges.get(node)].filter((d) => !stuck.includes(d) || d > node).sort((a, b) => b - a)[0]
-        ?? [...edges.get(node)].sort((a, b) => b - a)[0];
+      const candidates = [...edges.get(node)].filter((d) => !stuckSet.has(d) || d > node);
+      const pool = candidates.length ? candidates : [...edges.get(node)];
+      const unresolved = pool.filter((d) => !depSatisfied(state, d));
+      const badDep = (unresolved.length ? unresolved : pool).sort((a, b) => b - a)[0];
       edges.get(node).delete(badDep);
       dropped.push({ issue: node, ref: `#${badDep}`, cycle: true });
       progress = true;

@@ -106,7 +106,7 @@ Copilot downloads the committed folder into `~/.copilot/extensions/software-fact
 (replacing the previous copy), generates `canvas.json` from the manifests and reloads
 extensions. To **update after merging to `main`**, ask again with the same URL (or run
 Option A from a refreshed clone). The skill (`skills/software-factory`) is not part of
-the canvas folder: install it with Option A or copy it manually.
+the canvas folder: install it with Option A, Option D, or copy it manually.
 
 **Option C — manual:** copy `com.github.copilot/extensions/software-factory/` to
 `<COPILOT_HOME>/extensions/software-factory/`, generate its `canvas.json` with
@@ -116,6 +116,24 @@ and copy `skills/software-factory/` to `<COPILOT_HOME>/skills/software-factory/`
 **Option C — awesome-copilot:** once accepted as an external plugin, install it from
 the catalog with one click. To propose it, open an external-plugin submission issue in
 `github/awesome-copilot` pointing at the release tag `v0.1.1` and the commit SHA it resolves to (`git rev-parse v0.1.1^{commit}`).
+
+**Option D — skills only (skills.sh / APM), no canvas:** if you only want the two
+instruction skills (`software-factory` = the loop contract, `software-factory-ops` =
+the operating playbook) without the canvas panel or CLI runner, install them straight
+from this repo. Each skill folder ships an `apm.yml`, so all three channels work:
+
+```bash
+# skills.sh — discovers skills/*/SKILL.md in this repo
+npx skills add svg153/canvas-software-factory
+
+# Microsoft APM — one skill per install
+apm install svg153/canvas-software-factory/skills/software-factory --target agent-skills
+apm install svg153/canvas-software-factory/skills/software-factory-ops --target agent-skills
+```
+
+These install only the Markdown skills; the canvas extension and `runner/` still need
+Option A/B/C. The same skills are mirrored in the [`svg153/skills`](https://github.com/svg153/skills)
+catalog, which is the distribution mirror (this repo is the source of truth).
 
 ## Use
 
@@ -298,6 +316,14 @@ skill) and the branch-protection checklist for maintainers, and [SECURITY.md](SE
 for vulnerability reporting. Check an installation against the repo with
 `.\install.ps1 -Check` (exit 1 on drift). Branch protection on `main` is configured in
 repo settings, not in code.
+
+### Skills catalog sync
+
+The ops playbook `skills/software-factory-ops/SKILL.md` is mirrored (byte-identical,
+LF-normalized) into the public catalog [svg153/skills](https://github.com/svg153/skills),
+which pins it by `origin_ref`. When you change it, a trigger workflow in this repo
+asks the catalog to open the sync PR automatically on merge; a weekly drift check
+there is the safety net — see [CONTRIBUTING.md](CONTRIBUTING.md#skill-catalog-sync).
 
 ## Limitations (verified, not promised)
 

@@ -332,7 +332,11 @@ document.getElementById("intakeBtn").onclick = () => action("run_intake");
 function showRepoPath(text) {
   const repoPathEl = document.getElementById("repopath");
   if (!repoPathEl) return;
-  repoPathEl.textContent = repo
+  // #122: sin ?repo= el servidor resuelve el repo por defecto (cwd de la sesión).
+  // Priorizamos state.repo_path (la carpeta de state.json); si aún no hay state,
+  // el fallback `missing` devuelve la ruta resuelta en state.repo; si todo falla,
+  // el parámetro repo de la URL (que puede venir vacío).
+  repoPathEl.textContent = text
     ? `Carpeta local: ${text}`
     : "Sin carpeta asignada: escribe la ruta de tu workspace git en «Arrancar la fábrica» y pulsa «Usar carpeta».";
 }
@@ -344,7 +348,7 @@ async function loadRepo() {
   const state = await (await fetch(routeWithRepo("/state", repo), { headers: { "x-sf-token": actionToken } })).json();
   if (seq !== loadSeq) return null;
   if (state.error) throw new Error(state.error);
-  showRepoPath(state.repo || repo);
+  showRepoPath(state.repo_path || state.repo || repo);
   const current = state.status === "missing" ? null : state;
   lastState = current;
   renderAll();
@@ -376,6 +380,10 @@ async function applyRepoPath() {
   }
   const seq = ++repoSeq;
   const prev = repo;
+  // #130: al cambiar de repo se descarta la última lectura de GitHub. closedNumbers
+  // cruza las issues del state con las abiertas de lastGithub; si conservamos la del
+  // repo anterior, las issues cerradas viejas se pintan en Done dentro del repo nuevo.
+  if (value !== prev) lastGithub = null;
   repo = value;
   try {
     await loadRepo();

@@ -1,0 +1,9 @@
+# Skip gracefully when dev dependencies are missing (fresh clone, or a git
+# worktree where `npm install` never ran): bare `npx lint-staged` would try to
+# download it from the network and fail with a confusing error.
+if [ ! -d node_modules/lint-staged ]; then
+  echo "pre-commit: lint-staged not installed — run 'npm install' at the repo root to enable hooks (skipping)."
+  exit 0
+fi
+
+npx lint-staged

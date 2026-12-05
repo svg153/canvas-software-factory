@@ -10,10 +10,21 @@ export class RepoNotAllowedError extends Error {
   }
 }
 
+// #132: una raíz de unidad (C:\, D:/, share UNC, /) jamás es un repo legítimo y, si entrase
+// en la allowlist, convertiría toda la unidad en raíz autorizada. Se rechaza en canonicalDir
+// para que authorize/resolve/SF_ALLOWED_ROOTS fallen cerrados ante la "forma drive C:".
+function isDriveRoot(p) {
+  if (process.platform === "win32") {
+    return /^[a-z]:[\\/]?$/i.test(p) || /^\\\\[?.]\\[a-z]:\\?$/i.test(p) || /^\\\\[^\\]+\\[^\\]+\\?$/.test(p);
+  }
+  return p === "/";
+}
+
 function canonicalDir(value) {
   if (typeof value !== "string" || !value || value.includes("\0") || !isAbsolute(value)) return null;
   try {
     const real = realpathSync.native(value);
+    if (isDriveRoot(real) || isDriveRoot(value)) return null;
     return statSync(real).isDirectory() ? real : null;
   } catch {
     return null;
@@ -39,6 +50,10 @@ export function createRepoAllowlist({ defaultRepo, env = process.env }) {
     return base ? [base, ...extra] : [...extra];
   };
   return {
+    // #132: authorize() solo se invoca desde el contexto de sesión/instancia del canvas
+    // (open/detectRepo con input.repo o workingDirectory de la sesión). Registra la raíz;
+    // ya no hay ningún otro camino para ampliar el allowlist, y las raíces de unidad se
+    // rechazan (fail-closed).
     authorize(dir) {
       const real = canonicalDir(dir);
       if (!real) throw new RepoNotAllowedError();
