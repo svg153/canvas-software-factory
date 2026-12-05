@@ -26,6 +26,9 @@ jobs:
       - name: Verify versions, CHANGELOG and skill sync
         id: check
         run: echo "version=$(node tools/check-release.mjs)" >> "$GITHUB_OUTPUT"
+      - name: Install regression test dependencies (from lockfile)
+        run: npm ci
+        working-directory: com.github.copilot/extensions/software-factory
       - name: Run regression tests
         run: npm test
         working-directory: com.github.copilot/extensions/software-factory

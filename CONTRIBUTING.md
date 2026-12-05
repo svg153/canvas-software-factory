@@ -107,6 +107,11 @@ Settings are not managed from code. Configure once under _Settings → Rules →
 The extension declares `engines.node >= 20`. Since #208 the extension and `desktop`
 ship a committed `package-lock.json` (lockfileVersion 3) so Dependabot can propose
 security updates for their dependencies (`.github/dependabot.yml`, groups
-`patch-updates` and `security-updates`). The root `package.json` (E2E/Playwright only)
+`patch-updates` and `security-updates`). Since #222 CI installs those trees with
+`npm ci` (never `npm install`) so the lockfile is the single source of truth for the
+dependency graph and `package-lock.json` ↔ `package.json` coherence is enforced on
+every run (a drift makes `npm ci` fail). `dependabot.yml` also tracks the
+`github-actions` ecosystem on a monthly schedule so the pinned workflow actions get
+bumped. The root `package.json` (E2E/Playwright only)
 still has no committed lockfile on purpose: CI runs `npm install` on the fly for its
 disposable E2E toolchain, and the runner itself uses only Node built-ins.

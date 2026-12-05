@@ -15,6 +15,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - name: Install regression test dependencies (from lockfile)
+        run: npm ci
+        working-directory: com.github.copilot/extensions/software-factory
       - name: Run regression tests
         run: npm test
         working-directory: com.github.copilot/extensions/software-factory
@@ -33,7 +36,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/sf-ext"
           node tools/make-canvas-manifest.mjs . "$RUNNER_TEMP/sf-ext"
           node --input-type=module -e "import fs from 'node:fs'; const m = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + '/sf-ext/canvas.json', 'utf8')); if (m.id !== 'software-factory' || m.main !== 'extension.mjs') process.exit(1)"
-      - name: Install E2E dependencies (root package.json; no lockfile by repo policy)
+      - name: Install E2E dependencies (root package.json; no committed lockfile by repo policy #113/#208, so npm install is correct here)
         run: npm install
       - name: Run pre-commit hook tests (husky/lint-staged/eslint/prettier)
         run: node --test tests/precommit-tests.mjs
