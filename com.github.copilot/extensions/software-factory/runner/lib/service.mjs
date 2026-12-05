@@ -145,16 +145,21 @@ export function createFactoryService({ defaultRepo, onPlay, resolveRepo, playMes
       const state = await readState(repoDir);
       if (!state) throw new ActionError("sf_no_state", "Ejecuta primero: node <runner>/sf.mjs init <repo> --repo owner/repo");
       let out;
+      // importOpenIssues solo añade a state.issues: esta cota marca qué entries
+      // añadió ESTA importación (review #132: un diff contra disco podía
+      // resucitar issues vaciadas por un reset concurrente).
+      const baselineIssues = (state.issues || []).length;
       try {
         out = await importOpenIssues(state, {
           runGh: ghRun,
           persistState: async () => {
-            // #132: persistencia bajo lock fusionando solo las issues que la
-            // importación añadió (dedupe por identidad canónica). El snapshot
-            // leído arriba puede estar rancio: nunca pisar cambios concurrentes.
+            // #132: persistencia bajo lock fusionando solo lo que la importación
+            // añadió de verdad (dedupe por identidad canónica). El snapshot leído
+            // arriba puede estar rancio: nunca pisar cambios concurrentes.
+            const added = (state.issues || []).slice(baselineIssues);
             const merged = await updateState(repoDir, (s) => {
               const known = s.issues || [];
-              const fresh = (state.issues || []).filter((it) => !known.some((k) => sameIssue(k, it)));
+              const fresh = added.filter((it) => !known.some((k) => sameIssue(k, it)));
               if (!fresh.length) return false;
               s.issues = [...known, ...fresh];
               return s;
@@ -179,6 +184,7 @@ export function createFactoryService({ defaultRepo, onPlay, resolveRepo, playMes
       const state = await readState(repoDir);
       if (!state) throw new ActionError("sf_no_state", "Ejecuta primero: node <runner>/sf.mjs init <repo> --repo owner/repo");
       let out;
+      let persisted = null;
       try {
         out = await createProjectBoard(state, {
           runGh: ghRun,
@@ -193,9 +199,21 @@ export function createFactoryService({ defaultRepo, onPlay, resolveRepo, playMes
               s.project_owner = state.project_owner;
               return s;
             });
+            persisted = merged;
             broadcast(repoDir, merged);
           },
         });
+        // #132 review: si el lock encontró un board concurrente, reportar el que
+        // quedó persistido (no el del snapshot) y no anunciar created=true.
+        if (persisted && persisted.project_id && persisted.project_id !== out.project_id) {
+          out = {
+            ...out,
+            created: false,
+            conflict: true,
+            project_id: persisted.project_id,
+            url: persisted.project_url ?? out.url,
+          };
+        }
       } catch (e) {
         throw new ActionError("sf_project_fallo", `no se pudo crear el board: ${String(e.message).slice(0, 200)}`);
       }

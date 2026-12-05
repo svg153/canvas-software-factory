@@ -31,7 +31,7 @@
   <div class="step">
     <label for="repoInput">Carpeta local del workspace</label>
     <div class="row">
-      <input id="repoInput" type="text" placeholder="ruta del workspace (C:\...\mi-repo)" aria-label="Ruta absoluta del workspace git" title="Ruta absoluta del repositorio git que quiere gestionar este panel. El host de extensiones no conoce tu sesión: escribe la ruta aquí." />
+      <input id="repoInput" type="text" placeholder="ruta del workspace (C:\...\mi-repo)" aria-label="Ruta absoluta del workspace git" title="Ruta absoluta del repositorio git que quiere gestionar este panel. Debe ser el workspace de tu sesión o una raíz permitida (SF_ALLOWED_ROOTS); el panel rechaza rutas fuera del allowlist." />
       <button class="btn" id="setRepo" title="Aplicar la ruta escrita">Usar carpeta</button>
     </div>
     <p class="hint">Sin carpeta asignada no hay fábrica: es la ruta git donde se crean los commits.</p>

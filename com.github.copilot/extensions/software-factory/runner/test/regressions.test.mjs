@@ -1528,6 +1528,7 @@ test("import_issues/create_project persisten bajo lock sin pisar escrituras conc
   });
   const outP = await svcProject.applyAction(tempDir, "create_project");
   assert.equal(outP.created, true);
+  assert.equal(outP.conflict, undefined, "sin carrera no hay conflicto");
   const afterProject = await loadState(tempDir);
   assert.equal(afterProject.harness, "claude", "la escritura concurrente sobrevive a create_project");
   assert.equal(afterProject.project_id, "7");
@@ -1547,9 +1548,12 @@ test("import_issues/create_project persisten bajo lock sin pisar escrituras conc
       return "";
     },
   });
-  await svcRace.applyAction(tempDir, "create_project");
+  const outR = await svcRace.applyAction(tempDir, "create_project");
   const afterRace = await loadState(tempDir);
   assert.equal(afterRace.project_id, "99", "el project_id concurrente no se pisa");
+  assert.equal(outR.conflict, true, "la respuesta anuncia el conflicto");
+  assert.equal(outR.created, false, "no se anuncia created=true si no se persistió");
+  assert.equal(outR.project_id, "99", "la respuesta reporta el board persistido");
 });
 
 test("issue identity: number/url canonical, normalized title fallback, failed implement re-claimable", async (t) => {
