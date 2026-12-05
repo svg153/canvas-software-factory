@@ -2,7 +2,7 @@
 // drive) y las mutaciones HTTP (import_issues/create_project) usan updateState validado
 // bajo lock en lugar de saveState ciego sobre la lectura previa.
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";

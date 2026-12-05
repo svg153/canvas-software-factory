@@ -29,6 +29,14 @@
   componentes, flujo de datos y layout del estado `.software-factory/`) y
   `docs/troubleshooting.md` (fallos comunes del runner, HTTP y tests). El README enlaza
   ahora los cinco documentos de `docs/` en una nueva sección "Documentation".
+- Sync del checkout principal al inicio de cada round (svg153/copilot-model-router#325):
+  `advance()` (review→discover) ejecuta `fetch` + `reset --hard origin/<default>` sobre el
+  checkout principal del repo objetivo vía nuevo helper `syncMainCheckout()` en
+  `runner/lib/git.mjs`. Loguea SHA antes/después (events.log y stderr), hace stash del
+  estado sucio rastreado (nunca untracked: `.software-factory/` sobrevive al sync),
+  rechaza linked worktrees, y degrada a warning sin abortar el bucle si falta `origin` o
+  falla `fetch`/`reset`. `--dry-run` no ejecuta git: anuncia `sync.planned` en la preview.
+  Tests en `runner/test/round-sync.test.mjs` (9 casos con repos git temporales offline).
 
 ### Fixed
 
