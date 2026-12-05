@@ -72,7 +72,8 @@ Regla: una clave que contiene un **término de secreto** — `password`, `passwd
 
 El valor se redacta si:
 
-1. va entre comillas (`"…"` o `'…'`) — **siempre**, cualquier longitud; o
+1. va entre comillas (`"…"` o `'…'`) — **siempre**, cualquier longitud (solo la
+   porción entrecomillada; ver límites abajo); o
 2. va sin comillas y tiene **≥6 caracteres** (el umbral evita falsos positivos con
    valores cortos inocentes como `password: no`).
 
@@ -126,6 +127,8 @@ línea queda intacto.
 - Valores kv cortos sin comillas (<6 chars) no se redactan (falsos positivos).
 - Valores kv sin comillas con espacios, comas, punto y coma o comillas: solo se
   redacta la porción hasta el primer delimitador (ver «Límite de delimitadores»).
+- Valor entrecomillado con continuación sin comillas (`password='x' resto-largo`):
+  solo se redacta la parte entre comillas; el resto de la línea queda en claro.
 - Secretos en binarios, URLs con querystring exótico o formatos no listados
   arriba no están cubiertos.
 - **Exposición residual en `state.json` (fuera del alcance de #119)**: `state.json`

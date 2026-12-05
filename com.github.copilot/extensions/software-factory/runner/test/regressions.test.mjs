@@ -3122,6 +3122,8 @@ test("#190: redactSecrets cubre kv con prefijos, multilínea y base64 largo", ()
     "data: [REDACTED]"
   );
   assert.equal(redactSecrets("padding64: " + "A".repeat(64)), "padding64: " + "A".repeat(64));
+  // padding como único trigger: ≥64 alfanuméricos + == sí se detecta (review #190)
+  assert.equal(redactSecrets("blob64: " + "A".repeat(64) + "=="), "blob64: [REDACTED]");
   // review de #201: la forma KEY=<blob> sin espacio también se detecta (= fuera del
   // lookbehind izquierdo), y un hash hex tras = sigue intacto
   assert.equal(
@@ -3137,6 +3139,12 @@ test("#190: redactSecrets cubre kv con prefijos, multilínea y base64 largo", ()
   // apóstrofo no llega al umbral de 6 chars y no se redacta
   assert.equal(redactSecrets("password=abc123,def456xyz"), "password=[REDACTED],def456xyz");
   assert.equal(redactSecrets("password: don't use1"), "password: don't use1");
+  // límite (docs/logging.md): si el valor va entre comillas pero continúa sin
+  // comillas tras ellas, solo se redacta la porción entrecomillada
+  assert.equal(
+    redactSecrets("password='my secret' extra-long-secret-9999"),
+    "password=[REDACTED] extra-long-secret-9999"
+  );
 });
 
 test("#189: una idea con un token no se persiste en claro en state.json ni events.log", async (t) => {
