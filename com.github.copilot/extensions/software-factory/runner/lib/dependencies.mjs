@@ -262,7 +262,10 @@ export async function listBlockedBy(slug, number, { runGh, cache, maxPages = MAX
     } catch (e) {
       const status = classifyError(e);
       if (status === "unsupported") return { status: "unsupported", deps };
-      return page === 1 ? { status, deps: [] } : { status: "ok", deps };
+      // #242(d): un fallo en página > 1 NO se traga como "ok" (truncado silencioso):
+      // se propaga el estado real junto a lo acumulado para que el llamador degraded
+      // de forma conservadora (sync marca las aristas deseadas como "unknown").
+      return { status, deps };
     }
     const parsed = parseBlockedBy(out);
     for (const d of parsed) {
@@ -345,11 +348,47 @@ export async function persistBlockedBy(
 // ---- Modo legacy / capability gate ----------------------------------------------
 
 // Devuelve true si se debe usar la REST nativa; false => modo legacy conservador
-// (degradar al grafo local del draft, sin tocar GitHub). Solo se apaga de forma
-// EXPLÍCITA cuando la detección de capacidades (#168) marcó dependencies=false. Un
-// capabilities ausente o true deja la ruta nativa activa (degrada blanda ante error).
+// (degradar al grafo local del draft, sin tocar GitHub). Se apaga de forma
+// EXPLÍCITA cuando la capability dependencies es false o "unsupported" (tri-state
+// #242a: la sonda lazy de syncNativeDependencies escribe esta key con una señal
+// real, así el gate deja de ser muerto). Sin detección (undefined) o true deja la
+// ruta nativa activa (degrada blanda ante error).
 export function dependenciesSupported(state) {
-  return state?.capabilities?.byName?.dependencies !== false;
+  const cap = state?.capabilities?.byName?.dependencies;
+  return cap !== false && cap !== "unsupported";
+}
+
+// #242(a): gate vivo con señal real. La capability dependencies no se puede sondear
+// en intake (la REST de issue dependencies es por-issue y aún no hay issues), así que
+// se sondea LAZAMENTE aquí: GET blocked_by (per_page/página 1) de la primera issue
+// del run. Solo se escribe la key ante señales concluyentes:
+//   * éxito => true (la superficie existe);
+//   * error clasificado "unsupported" (415/422/...) => false (legacy explícito);
+//   * cualquier otro fallo (auth/red/5xx) => NO se escribe (gate abierto, degradación
+//     blanda como siempre).
+// Devuelve la capability resultante (true/false/undefined).
+export async function probeDependenciesCapability(state, slug, { runGh = gh } = {}) {
+  if (!state || state.capabilities?.byName?.dependencies !== undefined) {
+    return state?.capabilities?.byName?.dependencies;
+  }
+  const issues = (state.issues || []).filter(
+    (i) => Number.isInteger(Number(i.number)) && Number(i.number) > 0,
+  );
+  if (issues.length === 0) return undefined; // sin issues reales no hay nada que sondear
+  try {
+    await runGh(listBlockedByArgs(slug, Number(issues[0].number), 1));
+    return setDependencyCapability(state, true);
+  } catch (e) {
+    if (isUnsupportedError(e)) return setDependencyCapability(state, false);
+    return undefined; // señal no concluyente: no marcar
+  }
+}
+
+function setDependencyCapability(state, value) {
+  if (!state.capabilities) state.capabilities = { byName: {} };
+  if (!state.capabilities.byName) state.capabilities.byName = {};
+  state.capabilities.byName.dependencies = value;
+  return value;
 }
 
 // ---- Orquestación: sincronizar la DAG nativa con el state -----------------------
@@ -378,6 +417,12 @@ export async function syncNativeDependencies(
     slug = repoSlug(state);
   } catch (e) {
     onNote(`dependencies: repo no válido, modo legacy (${shortReason(e)})`);
+    return { legacy: true, tally: {}, problems: [], cyclic: [] };
+  }
+  // #242(a): gate vivo — sonda lazy de la capability con una señal real (ver abajo).
+  const cap = await probeDependenciesCapability(state, slug, { runGh });
+  if (cap === false) {
+    onNote("dependencies: superficie no soportada (sonda de capability), modo legacy");
     return { legacy: true, tally: {}, problems: [], cyclic: [] };
   }
   const issues = (state.issues || []).filter(
@@ -459,11 +504,14 @@ export async function syncNativeDependencies(
       continue;
     }
     for (const d of read.deps) {
-      let st;
-      if (d.repo && d.repo !== slug) st = "external";
-      else if (d.closed) st = "satisfied";
-      else st = "pending";
-      nativeMap[src].deps.push({ number: d.number, state: st });
+      // #242(c): una arista external (otro repo) fuera del run se degrada a nota+drop:
+      // bloquear la ola para siempre por un issue que no es de este run viola el
+      // invariante de graph.mjs. Si está en el run no puede ser cross-repo.
+      if (d.repo && d.repo !== slug) {
+        onNote(`dep #${src} blocked_by #${d.number}: external fuera del run (${d.repo}), se descarta`);
+        continue;
+      }
+      nativeMap[src].deps.push({ number: d.number, state: d.closed ? "satisfied" : "pending" });
     }
     // Aristas deseadas que NO llegaron a confirmarse (external/removed/...): se propagan
     // con su estado para que bloqueen, en lugar de desaparecer (no "ausente=>satisfecha").
@@ -473,8 +521,10 @@ export async function syncNativeDependencies(
       if (nativeMap[src].deps.some((x) => x.number === blk)) continue;
       if (cyclic.has(src) && cyclic.has(blk))
         nativeMap[src].deps.push({ number: blk, state: "cyclic" });
-      else if (!inRun.has(blk)) nativeMap[src].deps.push({ number: blk, state: "external" });
-      else nativeMap[src].deps.push({ number: blk, state: "unknown" });
+      else if (!inRun.has(blk)) {
+        // #242(c): arista deseada hacia algo fuera del run => nota + drop (no deadlock).
+        onNote(`dep #${src} blocked_by #${blk}: external fuera del run, se descarta`);
+      } else nativeMap[src].deps.push({ number: blk, state: "unknown" });
     }
   }
 

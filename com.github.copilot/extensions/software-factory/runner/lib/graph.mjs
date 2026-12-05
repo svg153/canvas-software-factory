@@ -207,6 +207,10 @@ export function depsSatisfied(state, issue) {
       // REST nativa no pudiera leerse (degradación conservadora, nunca silenciosa).
       // "cyclic" jamás se rescata: exige una edición manual que rompa el bucle.
       if (ds !== "cyclic" && depSatisfied(state, d) && isInRun(state, d)) continue;
+      // #242(c): "external" fuera del run NO puede bloquear la ola para siempre
+      // (invariante del header: se degrada a nota+drop; syncNativeDependencies ya las
+      // descarta al leer — esto protege dep_state heredado de runs anteriores).
+      if (ds === "external" && !isInRun(state, d)) continue;
       return false;
     }
     if (!depSatisfied(state, d)) return false;
