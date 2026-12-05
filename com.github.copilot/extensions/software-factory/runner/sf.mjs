@@ -343,6 +343,9 @@ async function advance(state, { dryRun = isDryRun() } = {}) {
     // #27: con fallos transitorios pendientes de reintento la fase NO avanza; se
     // reintenta en la proxima pasada. Los fallos ya descartados (deterministas o
     // agotados) no bloquean: quedan registrados en notes/preview como resultado explícito.
+    // #126: el gate excluye SOLO lo descartado (skipped). Un transitorio no-skipped
+    // debe seguir bloqueando (fail-fast) hasta resolverse; filtrar por f.transient
+    // aqui dejaria avanzar la fase con un transitorio pendiente.
     const retryable = (created.failures || []).filter((f) => !f.skipped);
     if (!dryRun && retryable.length > 0) {
       preview.to = "issues";
@@ -458,7 +461,18 @@ async function cmdPr() {
   t.meta = { ...(t.meta || {}), pr: { number, url, round: state.round } };
   await logEvent(repoPath, `PR #${number} registrado en ${taskId} (round ${state.round})`);
   await saveState(repoPath, state);
-  console.log(JSON.stringify({ ok: true, task: taskId, pr: existing || entry, prs: state.prs.length }, null, 2));
+  // #127: aviso visible cuando 'sf pr' se usa fuera de la fase implement. El bucle solo
+  // genera work orders de feedback (y cierre automatico de la issue) para PRs registrados
+  // durante implement; registrar uno en otra fase no tiene sentido y no cerrara la issue.
+  let notice;
+  if (state.phase !== "implement") {
+    notice = `Aviso: 'sf pr' se ejecuto en fase '${state.phase}', no en 'implement'. ` +
+      "El bucle solo cierra la issue asociada cuando el PR se registra durante implement; " +
+      "este PR queda registrado pero no producira feedback ni cierre automatico. " +
+      "Ejecuta 'sf pr' desde la fase implement del round actual.";
+    await logEvent(repoPath, `AVISO: PR #${number} registrado fuera de implement (fase ${state.phase})`);
+  }
+  console.log(JSON.stringify({ ok: true, task: taskId, pr: existing || entry, prs: state.prs.length, ...(notice ? { notice } : {}) }, null, 2));
 }
 
 async function cmdSetStatus(next) {
