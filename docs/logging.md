@@ -101,6 +101,23 @@ libre inyectado del round: cuerpos de issues/PR, hallazgos del review— y lo pe
 viajara en el cuerpo de una issue no queda en claro en el work order. Test:
 `runner/test/credential-leak.test.mjs` (caso work order).
 
+> **Límites del embudo de work orders (trade-off aceptado):** los patrones de
+> `redactSecrets` se diseñaron para **líneas de log cortas**; aplicados a un documento de
+> instrucciones completo pueden alterar texto legítimo. Dos casos concretos:
+>
+> - **PEM truncado sin `END`**: el patrón PEM tiene la alternativa `$` (redacta hasta el
+>   final del mensaje) y consumiría todo el contenido posterior del work order. Requiere un
+>   cuerpo de issue inyectado que empiece un bloque `-----BEGIN … PRIVATE KEY-----` sin
+>   cerrarlo —poco frecuente, y el trabajo con private keys es sensible por diseño.
+> - **Rutas de fichero largas** (`≥64` chars de `[A-Za-z0-9+/]` con `/`, sin `.` ni `-`): el
+>   patrón base64 de #225 puede redactar parte de una ruta profunda (ver «Base64: heurística
+>   y límite de detección»). Las rutas Windows (con `\` y `.`) y la mayoría de las Unix (con
+>   `.`/`-`) no casan.
+>
+> Se prefiere este falso positivo (instrucción alterada, visible) a dejar un secreto en claro
+> en un fichero versionado. No se relajan los patrones para esta superficie: hacerlo
+> reintroduciría los huecos que cerraron #190/#210/#225.
+
 **Superficie controlada por el agente (límite deliberado):** `results/*.md` (informes de
 `complete`), `plan.md` e `issues-draft.json` los escribe el propio agente (subproceso del
 harness) con `writeFile`, no el runner; el runner no los reescribe ni los reenvía. Por eso
