@@ -340,15 +340,27 @@ async function advance(state, { dryRun = isDryRun() } = {}) {
     preview.issues = created;
     preview.failures = created.failures;
     if (!dryRun) await logEvent(work.repo_path, `issues phase: ${created.length} issues`);
-    // #27: con fallos transitorios pendientes de reintento la fase NO avanza; se
-    // reintenta en la proxima pasada. Los fallos ya descartados (deterministas o
-    // agotados) no bloquean: quedan registrados en notes/preview como resultado explícito.
+    // #27/#126: solo los fallos con skipped=true se excluyen del gate. El
+    // restante se divide en "transitorios pendientes" (se reintentan) y
+    // "nuevos deterministas" (se descartan en la proxima pasada, cuando gh.mjs
+    // los marca skipped). El mensaje distingue ambos para no etiquetar nunca un
+    // fallo determinista como "transitorio" (#126).
     const retryable = (created.failures || []).filter((f) => !f.skipped);
     if (!dryRun && retryable.length > 0) {
+      const transientPend = retryable.filter((f) => f.transient).length;
+      const deterministaNew = retryable.length - transientPend;
       preview.to = "issues";
-      preview.blocked = { reason: "issue_creation_retry", retryable: retryable.length };
+      preview.blocked = {
+        reason: "issue_creation_retry",
+        retryable: retryable.length,
+        transient: transientPend,
+        deterministic: deterministaNew,
+      };
+      const parts = [];
+      if (transientPend > 0) parts.push(`${transientPend} transitorio(s) pendiente(s) de reintento`);
+      if (deterministaNew > 0) parts.push(`${deterministaNew} determinista(s) (se descartan en la proxima pasada)`);
       work.notes = (work.notes || "") +
-        `\nissues phase: ${retryable.length} fallo(s) transitorio(s) pendiente(s) de reintento (fase sin avanzar)`;
+        `\nissues phase: ${parts.join(" + ")} (fase sin avanzar)`;
       await saveState(work.repo_path, work);
       return preview;
     }

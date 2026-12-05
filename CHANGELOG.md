@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **Gate issues-phase: clasificación de fallos (#126)**: el mensaje de bloqueo del runner ya no etiqueta como "transitorio(s)" los fallos deterministas de creación de issues. `preview.blocked` expone `transient` y `deterministic` por separado y el mensaje distingue "pendiente(s) de reintento" de "descartado(s) en la próxima pasada". El filtro `!f.skipped` se mantiene (bloquea una pasada tanto transients como deterministas nuevos, hasta que gh.mjs los marque `skipped`), con test de regresión que fija la clasificación.
+
 ## v0.1.8
 
 ### Changed

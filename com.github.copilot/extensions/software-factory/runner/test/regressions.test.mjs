@@ -2119,6 +2119,37 @@ test("#27 e2e: draft 100% fallido (determinista) no llega a implement con work o
   assert.equal(creates.length, 1, "el determinista nunca se re-ejecuta");
 });
 
+test("#126: el gate issues-phase clasifica los fallos sin etiquetar deterministas como transitorios", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-126-classify-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  const repo = join(tempDir, "repo");
+  await mkdir(repo);
+  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir, "fail") });
+  await run("init", repo, "--repo", "org/repo", "--rounds", "1");
+  await run("start", repo);
+  await writeFile(join(repo, ".software-factory", "issues-draft.json"), JSON.stringify({
+    issues: [{ title: "Alpha" }],
+  }));
+  // Avanzar hasta la fase issues: el gate debe bloquear clasificando el fallo
+  // determinista como determinista (no transitorio) en la nota y el preview.
+  let out = JSON.parse((await run("next", repo)).stdout);
+  let blockedOut = null;
+  let guard = 0;
+  while (out.status === "running" && guard++ < 40) {
+    if (out.advance?.blocked?.reason === "issue_creation_retry") { blockedOut = out; break; }
+    if (out.phase === "implement") break;
+    for (const task of out.tasks || []) await run("complete", repo, task.id, "--force");
+    out = JSON.parse((await run("next", repo)).stdout);
+  }
+  assert.ok(blockedOut, "la pasada con fallo determinista debe bloquear el avance");
+  assert.equal(blockedOut.advance.blocked.transient, 0, "un fallo determinista no cuenta como transitorio (#126)");
+  assert.equal(blockedOut.advance.blocked.deterministic, 1);
+  assert.equal(blockedOut.advance.blocked.retryable, 1);
+  const st = await loadState(repo);
+  assert.doesNotMatch(st.notes, /fallo\(s\) transitorio/, "la nota del gate ya no etiqueta deterministas como transitorios");
+  assert.match(st.notes, /1 determinista\(s\)/);
+});
+
 // ── #33: bucle de feedback de PRs ────────────────────────────────────────────
 
 async function driveToImplementTask(run, repo) {
