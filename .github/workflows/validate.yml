@@ -33,6 +33,19 @@ jobs:
           mkdir -p "$RUNNER_TEMP/sf-ext"
           node tools/make-canvas-manifest.mjs . "$RUNNER_TEMP/sf-ext"
           node --input-type=module -e "import fs from 'node:fs'; const m = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + '/sf-ext/canvas.json', 'utf8')); if (m.id !== 'software-factory' || m.main !== 'extension.mjs') process.exit(1)"
+      - name: Install E2E dependencies (root package.json; no lockfile by repo policy)
+        run: npm install
+      - name: Install Playwright chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run canvas E2E tests (standalone server + real browser)
+        run: npx playwright test
+      - name: Upload E2E evidence screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-screenshots
+          path: artifacts/e2e/
+          if-no-files-found: ignore
 
   install:
     runs-on: windows-latest
