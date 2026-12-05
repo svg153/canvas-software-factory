@@ -216,18 +216,21 @@ const SECRET_PATTERNS = [
   // Par clave-valor genérico: "api_key=...", "access_token: ...", "password=..."
   // El lookahead evita re-redactar el valor "[REDACTED]" que ya produjo el kv
   // con prefijo de #190 cuando va seguido de >=12 chars sin espacio.
-  // Issue #210: usa negative lookbehind (?<![A-Za-z0-9]) en vez de \b para exigir
-  // frontera de palabra real y evitar falsos positivos como bypass= o compass:.
+  // Issue #210: alinea el anclaje con el kv de prefijo usando (?<![A-Za-z0-9]) en
+  // vez de \b, para que un término tras "_" o "-" (p. ej. db_secret=) ancle igual
+  // que en el patrón de prefijo. OJO: este cambio NO arregla bypass=/compass: —esos
+  // falsos positivos venía del kv de prefijo (ningún término genérico aparece en
+  // esas palabras); aquí el cambio es una ampliación menor, no una corrección de FP.
   /(?<![A-Za-z0-9])(api[_-]?key|access[_-]?token|auth[_-]?token|secret|password|passwd|pwd)\s*[=:]\s*(?!\[REDACTED\])\S{12,}/gi,
   // Blobs base64 largos (heurística; límite documentado en docs/logging.md).
   // Issue #190: NO decodifica: detecta por longitud (>=64) + charset [A-Za-z0-9+/]
-  // y exige al menos un char base64-específico (+, /) o padding (=) para no
-  // confundir con hashes hex puros. Un base64 corto o puramente alfanumérico
-  // (<64 o sin +//=) NO se detecta. El borde izquierdo excluye [A-Za-z0-9+/]
-  // (no empezar a mitad de blob) pero NO excluye "=", de modo que la forma
-  // KEY=<blob> sin espacio también se detecta.
-  // Issue #210: exige + o = (no solo /) para evitar que URLs largas sin puntos se
-  // redacten enteras. Los tokens base64 reales suelen tener + o = (padding).
+  // para no confundir con hashes hex puros. El borde izquierdo excluye
+  // [A-Za-z0-9+/] (no empezar a mitad de blob) pero NO excluye "=", de modo que la
+  // forma KEY=<blob> sin espacio también se detecta.
+  // Issue #210: el lookahead exige + o = (antes aceptaba también /) para evitar que
+  // URLs largas sin esos chars se redacten enteras. Consecuencia deliberada: un blob
+  // base64 cuyo único char específico es "/" ya no se detecta (límite ampliado; ver
+  // docs/logging.md). Los tokens base64 reales suelen llevar + o = (padding).
   /(?<![A-Za-z0-9+/])(?=[A-Za-z0-9+/]*[+=])[A-Za-z0-9+/]{64,}={0,2}(?![A-Za-z0-9+/=])/g,
 ];
 
