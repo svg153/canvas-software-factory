@@ -2210,6 +2210,33 @@ test("sf pr valida entradas, deriva URLs y es idempotente por numero de PR (#33)
   assert.match(events, /PR #42 registrado/);
 });
 
+test("#131: sf pr rechaza URLs de PR que no son canónicas de github.com", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-pr-url-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  const repo = join(tempDir, "repo");
+  await mkdir(repo);
+  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
+
+  await run("init", repo, "--repo", "org/repo", "--rounds", "1");
+  await run("start", repo);
+  const impl = await driveToImplementTask(run, repo);
+
+  for (const bad of ["https://evil.com/org/repo/pull/9", "https://github.com.evil.com/org/repo/pull/9", "https://github.com/org/repo/pull/9/x"]) {
+    await assert.rejects(run("pr", repo, impl.id, bad), (error) => {
+      assert.equal(error.code, 1);
+      assert.match(error.stderr, /URL de PR no válida/);
+      return true;
+    }, `debe rechazar: ${bad}`);
+  }
+
+  const st = await loadState(repo);
+  assert.equal((st.prs || []).length, 0, "ninguna URL inválida llega a registrarse");
+
+  const ok = JSON.parse((await run("pr", repo, impl.id, "https://github.com/org/repo/pull/9")).stdout);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.pr.url, "https://github.com/org/repo/pull/9", "la URL canónica sigue registrándose");
+});
+
 test("#127: sf pr emite aviso visible cuando se usa fuera de la fase implement", async (t) => {
   const tempDir = await mkdtemp(join(tmpdir(), "sf-pr-warn-"));
   t.after(() => rm(tempDir, { recursive: true, force: true }));

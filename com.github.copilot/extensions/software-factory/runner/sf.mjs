@@ -11,6 +11,7 @@ import {
 } from "./lib/state.mjs";
 import {
   discoverPrompt, planPrompt, grillPrompt, implementPrompt, feedbackPrompt, reviewPrompt, flattenIssueText,
+  PR_URL_RE,
 } from "./lib/prompts.mjs";
 import { createIssuesFromDraft, readRepoInventory, validateInitInputs } from "./lib/gh.mjs";
 import { claimableIssues, blockedIssues } from "./lib/graph.mjs";
@@ -445,6 +446,16 @@ async function cmdPr() {
   if (!t) { console.error(`task ${taskId} no existe`); process.exit(1); }
   const m = /\/pull\/(\d+)/.exec(String(urlArg)) || /^(\d+)$/.exec(String(urlArg).trim());
   if (!m) { console.error(`No puedo extraer el número de PR de: ${urlArg}`); process.exit(1); }
+  const number = Number(m[1]);
+  const url = /^https?:\/\//i.test(urlArg)
+    ? String(urlArg).replace(/[?#].*$/, "")
+    : (state.repo ? `https://github.com/${state.repo}/pull/${number}` : "");
+  // #131: pr.url se interpola en prompts de agente (feedbackPrompt): solo se aceptan
+  // URLs canónicas de github.com, para que un registro malicioso no inyecte datos al agente.
+  if (url && !PR_URL_RE.test(url)) {
+    console.error(`URL de PR no válida (se espera https://github.com/owner/repo/pull/N): ${urlArg}`);
+    process.exit(1);
+  }
   // #127: sf pr es parte del flujo de la fase implement; fuera de ella avisamos
   // de forma visible (stderr + campo "warning" en la salida JSON) sin bloquear.
   // Se emite tras validar task/URL para no prometer un registro que fallará.
@@ -452,10 +463,6 @@ async function cmdPr() {
     ? `sf pr se usó fuera de la fase implement (fase actual: ${state.phase}). El registro de PRs forma parte del flujo de la fase implement; el registro se completa igualmente.`
     : null;
   if (phaseWarning) console.error(`AVISO: ${phaseWarning}`);
-  const number = Number(m[1]);
-  const url = /^https?:\/\//i.test(urlArg)
-    ? String(urlArg).replace(/[?#].*$/, "")
-    : (state.repo ? `https://github.com/${state.repo}/pull/${number}` : "");
   state.prs = state.prs || [];
   const entry = { number, url, round: state.round, task_id: taskId, recorded_at: nowIso() };
   const existing = state.prs.find((p) => Number(p.number) === number);
