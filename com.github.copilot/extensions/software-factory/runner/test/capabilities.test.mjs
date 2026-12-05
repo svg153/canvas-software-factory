@@ -10,6 +10,7 @@ import {
   projectsV2ProbeArgs,
   issueTypesProbeArgs,
   customFieldsProbeArgs,
+  issueStatusesProbeArgs,
   detectCapabilities,
 } from "../lib/capabilities.mjs";
 
@@ -24,6 +25,10 @@ test("probe args construyen comandos gh válidos y rechazan entradas inseguras",
   ]);
   assert.deepEqual(issueTypesProbeArgs("acme/app"), ["api", "/repos/acme/app/issue-types"]);
   assert.deepEqual(customFieldsProbeArgs("acme"), ["api", "/orgs/acme/issue-fields"]);
+  assert.deepEqual(issueStatusesProbeArgs("acme/app"), [
+    "api",
+    "/repos/acme/app/planning-statuses",
+  ]);
   // Validación: mismo criterio que gh.mjs (sin guion inicial, sin inyección de flags).
   for (const fn of [projectsV2ProbeArgs, customFieldsProbeArgs]) {
     assert.throws(() => fn("-x"), /owner inválido/);
@@ -33,23 +38,31 @@ test("probe args construyen comandos gh válidos y rechazan entradas inseguras",
   assert.throws(() => issueTypesProbeArgs("no-slug"), /slug de repo inválido/);
   assert.throws(() => issueTypesProbeArgs("acme/-app"), /slug de repo inválido/);
   assert.throws(() => issueTypesProbeArgs(null), /slug de repo inválido/);
+  assert.throws(() => issueStatusesProbeArgs("no-slug"), /slug de repo inválido/);
 });
 
-test("detectCapabilities: gh autenticado y todo soportado -> las 3 capacidades", async () => {
+test("detectCapabilities: gh autenticado y todo soportado -> las 4 capacidades", async () => {
   const calls = [];
   const runGh = async (args) => {
     calls.push(args);
     if (args[0] === "project") return '{"projects":[{"number":1}]}';
     if (args[0] === "api" && args[1].includes("/issue-types")) return '[{"name":"Bug"}]';
     if (args[0] === "api" && args[1].includes("/issue-fields")) return '[{"name":"Priority"}]';
+    if (args[0] === "api" && args[1].includes("/planning-statuses"))
+      return '[{"id":1,"name":"Done","category":"completed"}]';
     return "{}";
   };
   const caps = await detectCapabilities({ repo: "acme/app" }, { runGh });
   assert.deepEqual(caps.capabilities, KNOWN_CAPABILITIES);
-  assert.deepEqual(caps.byName, { projectsV2: true, issueTypes: true, customFields: true });
+  assert.deepEqual(caps.byName, {
+    projectsV2: true,
+    issueTypes: true,
+    customFields: true,
+    issueStatuses: true,
+  });
   assert.equal(caps.notes, "");
   assert.ok(caps.detected_at, "marca cuándo se detectó");
-  assert.equal(calls.length, 3, "una sonda por capacidad");
+  assert.equal(calls.length, 4, "una sonda por capacidad");
 });
 
 test("gh falla por transitorios (auth) -> capabilities [] pero byName=unknown, NO unsupported", async () => {
@@ -64,11 +77,13 @@ test("gh falla por transitorios (auth) -> capabilities [] pero byName=unknown, N
     projectsV2: UNKNOWN,
     issueTypes: UNKNOWN,
     customFields: UNKNOWN,
+    issueStatuses: UNKNOWN,
   });
   for (const c of KNOWN_CAPABILITIES) assert.notEqual(caps.byName[c], UNSUPPORTED);
   assert.match(caps.notes, /projectsV2: .*not authenticated/);
   assert.match(caps.notes, /issueTypes: .*not authenticated/);
   assert.match(caps.notes, /customFields: .*not authenticated/);
+  assert.match(caps.notes, /issueStatuses: .*not authenticated/);
 });
 
 test("señal específica de no-soportado (404) -> byName=unsupported", async () => {
@@ -80,23 +95,24 @@ test("señal específica de no-soportado (404) -> byName=unsupported", async () 
   };
   const caps = await detectCapabilities({ repo: "acme/app" }, { runGh });
   assert.equal(caps.byName.customFields, UNSUPPORTED);
-  assert.deepEqual(caps.capabilities, ["projectsV2", "issueTypes"]);
+  assert.deepEqual(caps.capabilities, ["projectsV2", "issueTypes", "issueStatuses"]);
   assert.match(caps.notes, /customFields: .*404/);
 });
 
 test("detectCapabilities es blanda: un fallo parcial no arrastra a las demás", async () => {
   const runGh = async (args) => {
     if (args[0] === "project") throw new Error("gh: Projects have been disabled");
-    return "[]"; // issue-types y issue-fields OK (exit 0)
+    return "[]"; // issue-types, issue-fields y planning-statuses OK (exit 0)
   };
   const caps = await detectCapabilities({ repo: "acme/app" }, { runGh });
-  assert.deepEqual(caps.capabilities, ["issueTypes", "customFields"]);
+  assert.deepEqual(caps.capabilities, ["issueTypes", "customFields", "issueStatuses"]);
   assert.equal(caps.byName.projectsV2, UNSUPPORTED);
   assert.equal(caps.byName.issueTypes, true);
+  assert.equal(caps.byName.issueStatuses, true);
   assert.match(caps.notes, /projectsV2: .*disabled/);
 });
 
-test("slug inválido NO lanza: la sonda afectada degrada a unknown sin perder las demás", async () => {
+test("slug inválido NO lanza: las sondas afectadas degradan a unknown sin perder las demás", async () => {
   // repoSlug acepta "owner/-weird" pero assertSlug lo rechaza: antes eso lanzaba fuera
   // del try y descartaba el resultado ya obtenido de projectsV2.
   const runGh = async (args) => {
@@ -107,10 +123,11 @@ test("slug inválido NO lanza: la sonda afectada degrada a unknown sin perder la
   assert.equal(caps.byName.projectsV2, true);
   assert.equal(caps.byName.issueTypes, UNKNOWN); // args inválidos -> unknown, no throw
   assert.equal(caps.byName.customFields, true);
+  assert.equal(caps.byName.issueStatuses, UNKNOWN); // slug inválido también degrada esta sonda
   assert.deepEqual(caps.capabilities, ["projectsV2", "customFields"]);
 });
 
-test("owner no válido degrada las 3 a unknown sin lanzar ni llamar a gh", async () => {
+test("owner no válido degrada las 4 a unknown sin lanzar ni llamar a gh", async () => {
   let called = 0;
   const runGh = async () => {
     called++;
@@ -124,6 +141,7 @@ test("owner no válido degrada las 3 a unknown sin lanzar ni llamar a gh", async
     projectsV2: UNKNOWN,
     issueTypes: UNKNOWN,
     customFields: UNKNOWN,
+    issueStatuses: UNKNOWN,
   });
   assert.match(caps.notes, /owner inválido/);
 });
@@ -142,6 +160,7 @@ test("slug ausente degrada a [] con nota (detectCapabilities no lanza: intake es
     projectsV2: UNKNOWN,
     issueTypes: UNKNOWN,
     customFields: UNKNOWN,
+    issueStatuses: UNKNOWN,
   });
   assert.ok(caps.notes.length > 0);
 });

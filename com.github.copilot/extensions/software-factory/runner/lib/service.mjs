@@ -229,14 +229,39 @@ export function createFactoryService({ defaultRepo, onPlay, resolveRepo, playMes
           if (card.url && card.url !== "(dry-run)") edits.push({ url: card.url, status: toStatus[col.key] });
         }
       }
-      const out = await syncProjectStatuses(state, edits);
+      // #170: si el Project tiene sincronización de statuses nativos activada
+      // (state.project_status_sync === true), no empujamos nada: GitHub es el
+      // único escritor del Status y nuestras escrituras serían doble escritor.
+      // Además, syncProjectStatuses nunca escribe Done ni otros terminales como
+      // efecto colateral: esas transiciones exigen intención explícita.
+      const out = await syncProjectStatuses(state, edits, {
+        statusSyncEnabled: state.project_status_sync === true,
+      });
+      if (out.skipped?.length) {
+        await updateState(repoDir, (s) => {
+          s.notes =
+            (s.notes || "") +
+            `\nsync project: ${out.skipped.length} escritura(s) de Status omitida(s) por guardia #170: ${out.skipped
+              .slice(0, 3)
+              .map((f) => f.reason)
+              .join(" | ")
+              .slice(0, 200)}`;
+          return s;
+        }).then((s) => broadcast(repoDir, s)).catch(() => {});
+      }
       if (out.failures.length) {
         await updateState(repoDir, (s) => {
           s.notes = (s.notes || "") + `\nsync project: ${out.failures.length} fallo(s): ${out.failures.slice(0, 3).map((f) => f.error).join(" | ").slice(0, 200)}`;
           return s;
         }).then((s) => broadcast(repoDir, s)).catch(() => {});
       }
-      return { status: "sync_project", updated: out.updated, failures: out.failures.length, columns: board.columns.map((c) => ({ key: c.key, count: c.cards.length })) };
+      return {
+        status: "sync_project",
+        updated: out.updated,
+        failures: out.failures.length,
+        skipped: out.skipped?.length || 0,
+        columns: board.columns.map((c) => ({ key: c.key, count: c.cards.length })),
+      };
     }
     throw new ActionError("sf_unknown_action", `Acción desconocida: ${actionName}`);
   }
