@@ -36,7 +36,8 @@ Todas las llamadas a `logEvent` (fuente: `runner/sf.mjs`, `runner/sf-run.mjs`):
 ## Redacción de secretos
 
 `redactSecrets()` (exportado por `state.mjs`, cubierto por
-`runner/test/logging-redaction.test.mjs`) sustituye por `[REDACTED]` los patrones:
+`runner/test/logging-redaction.test.mjs` y el test #190 de
+`runner/test/regressions.test.mjs`) sustituye por `[REDACTED]` los patrones:
 
 - GitHub: `ghp_/gho_/ghu_/ghs_/ghr_` + 36 chars; fine-grained `github_pat_..._...`
 - Slack: `xox[a-z]-...` (todas las variantes: app, bot, user, etc.)
@@ -45,10 +46,12 @@ Todas las llamadas a `logEvent` (fuente: `runner/sf.mjs`, `runner/sf-run.mjs`):
 - Anthropic: `sk-ant-...` (y `sk-...` genérico, que cubre claves de tipo `sk-proj-`)
 - npm: `npm_...`
 - JWT: tres segmentos `eyJ...` separados por puntos
-- Cabecera `Bearer <token>`
+- Cabecera `Bearer <token>` (se sustituye el match completo, incluida la palabra `Bearer`)
+- Pares clave=valor con prefijo/sufijo (#190): ver sección propia abajo
 - Par clave-valor genérico: `api_key=`/`access_token=`/`secret=`/`password=`/`pwd=` + valor de 12+ chars
 - Bloques de clave privada PEM completos (`BEGIN ... PRIVATE KEY` hasta su `END`; un PEM
   truncado sin `END` se redacta hasta el final del mensaje)
+- Blobs base64 largos (#190, heurística): ver sección propia abajo
 
 Los patrones de token usan delimitadores con lookbehind (`(?<![A-Za-z0-9_])`) en lugar de
 `\b`, de modo que un token pegado a separadores (`<ghp_...`, `token=ghp_...`) sigue
@@ -60,14 +63,73 @@ reciben texto libre son la idea del usuario (redactada ANTES de truncar a 80 cha
 `sf.mjs`) y las notas de fallo del adaptador de `sf-run`; si una credencial se filtrara
 por cualquiera de esos caminos, no llegaría a events.log en claro.
 
-**Exposición residual conocida (fuera del alcance de #119)**: `state.json` persiste las
-notas del adaptador (`sf-run.mjs:101`) y el texto de las semillas de ideas (`sf.mjs`,
-comando `idea`) SIN redactar. Un secret que llegue por esos caminos quedaría en disco
-dentro de `state.json` (aunque no en events.log). Seguirá en un issue de seguimiento
-(`deferred-feedback` en `issues-draft.json`).
+## Pares clave=valor (#190)
+
+Regla: una clave que contiene un **término de secreto** — `password`, `passwd`,
+`pwd`, `secret`, `token`, `api_key`/`apikey`/`api-key`, `access_key`,
+`private_key`, `client_secret`, `credential` — con prefijo/sufijo opcional
+(`[A-Za-z0-9_-]*`), seguida de `=` o `:` en la misma línea. Case-insensitive.
+
+El valor se redacta si:
+
+1. va entre comillas (`"…"` o `'…'`) — **siempre**, cualquier longitud; o
+2. va sin comillas y tiene **≥6 caracteres** (el umbral evita falsos positivos con
+   valores cortos inocentes como `password: no`).
+
+El separador y su espaciado se conservan (`x_password=[REDACTED]`,
+`db_secret: [REDACTED]`). El texto multilínea se procesa línea a línea: cada par
+kv se redacta de forma independiente.
+
+```text
+config:
+  x_password=Sup3rSecret!      →   x_password=[REDACTED]
+  db_secret: hunter2token      →   db_secret: [REDACTED]
+  api_key=abc123def456         →   api_key=[REDACTED]
+  password: no                 →   password: no   (valor corto, no se toca)
+```
+
+Se excluyeron deliberadamente términos ambiguos como `auth` a secas: evitarían
+falsos positivos con `author`, `authority`, etc.
+
+## Base64: heurística y límite de detección (#190)
+
+`redactSecrets` **no decodifica** base64 (decodificar contenido arbitrario de logs
+tiene coste y riesgo de falsos positivos). La detección es heurística por
+longitud + charset:
+
+- Se redacta un blob de **≥64 caracteres** de `[A-Za-z0-9+/]` (con padding `=`
+  opcional) que contiene al menos un carácter base64-específico (`+`, `/`) o
+  `=`. Esta exigencia es lo que lo distingue de un **hash hex** (p. ej. SHA-256
+  de 64 caracteres), que queda intacto.
+
+**Límite conocido**: un secreto codificado en base64 que mida menos de 64
+caracteres, o que sea puramente alfanumérico sin `+`, `/` ni `=`, **no se
+detecta**. Es un trade-off deliberado: bajar el umbral o relajar el charset
+empezaría a redactar hashes, SHAs de git y datos codificados legítimos.
+
+## Otros límites conocidos
+
+- Claves JSON entre comillas (`{"password": "…"`): el patrón kv exige una clave
+  sin comillas, así que `{"password": …` no matchea como kv. Los valores con
+  formato de token conocido (`sk-…`, `ghp_…`) sí quedan redactados por los
+  patrones específicos.
+- Valores kv cortos sin comillas (<6 chars) no se redactan (falsos positivos).
+- Secretos en binarios, URLs con querystring exótico o formatos no listados
+  arriba no están cubiertos.
+- **Exposición residual en `state.json` (fuera del alcance de #119)**: `state.json`
+  persiste las notas del adaptador (`sf-run.mjs`) y el texto de las semillas de ideas
+  (`sf.mjs`, comando `idea`) SIN pasar por `redactSecrets()` en disco. Un secret que
+  llegue por esos caminos quedaría en `state.json` (aunque no en events.log). Seguirá
+  en un issue de seguimiento (`deferred-feedback` en `issues-draft.json`).
 
 ## Regla para cambios futuros
 
 Cualquier nuevo `logEvent` debe loggear solo metadatos estructurados (ids, números,
 conteos, statuses). Si necesita texto libre, pasar por `redactSecrets` implícitamente
 (ya lo hace `logEvent`) y documentarlo en la tabla de arriba.
+
+Si aparece un formato de secreto nuevo y de alta confianza, añádelo a `SECRET_PATTERNS`
+en `runner/lib/state.mjs` con su test de regresión en
+`runner/test/regressions.test.mjs`; tras tocar los patrones, ejecuta la suite
+(`node --test runner/test/` desde `com.github.copilot/extensions/software-factory`) y
+comprueba que los tests de falsos positivos de #189/#190 siguen verdes.

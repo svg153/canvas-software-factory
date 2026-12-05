@@ -3091,6 +3091,39 @@ test("#189: redactSecrets cubre tokens GitHub, AWS, OpenAI, Slack, Bearer y PEM"
   assert.equal(redactSecrets(null), "");
 });
 
+// #190: pares kv con prefijos (x_password=, db_secret:, API_KEY=…), valores entre
+// comillas o >=6 chars sin comillas; texto multilínea; blob base64 largo (heurística)
+test("#190: redactSecrets cubre kv con prefijos, multilínea y base64 largo", () => {
+  // kv con prefijos y separadores = / : (case-insensitive)
+  assert.equal(redactSecrets("x_password=Sup3rSecret!"), "x_password=[REDACTED]");
+  assert.equal(redactSecrets("db_secret: hunter2token"), "db_secret: [REDACTED]");
+  assert.equal(redactSecrets("API_KEY=abc123def456"), "API_KEY=[REDACTED]");
+  assert.equal(redactSecrets("client_secret: ghs-abcd1234efgh5678"), "client_secret: [REDACTED]");
+  // valores entre comillas se redactan aunque sean cortos
+  assert.equal(redactSecrets('password="short"'), "password=[REDACTED]");
+  // multilínea: cada par kv de cada línea se redacta de forma independiente
+  const multi = "config:\n  x_password=Sup3rSecret!\n  db_secret: hunter2token\n  api_key=abc123def456";
+  assert.equal(
+    redactSecrets(multi),
+    "config:\n  x_password=[REDACTED]\n  db_secret: [REDACTED]\n  api_key=[REDACTED]"
+  );
+  // falsos positivos evitados: valor corto sin comillas, "author" no es término,
+  // hash hex de 64 chars intacto (sin +//= la heurística base64 no lo confunde)
+  assert.equal(redactSecrets("password: no"), "password: no");
+  assert.equal(redactSecrets("the author: Jane Doe"), "the author: Jane Doe");
+  assert.equal(
+    redactSecrets("sha256: 2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"),
+    "sha256: 2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+  );
+  // base64 largo con chars +//=: detectado. LÍMITE (docs/logging.md): base64 corto
+  // o puramente alfanumérico sin +//= no se detecta
+  assert.equal(
+    redactSecrets("data: " + Buffer.concat(Array(24).fill(Buffer.from([251, 255, 254]))).toString("base64")),
+    "data: [REDACTED]"
+  );
+  assert.equal(redactSecrets("padding64: " + "A".repeat(64)), "padding64: " + "A".repeat(64));
+});
+
 test("#189: una idea con un token no se persiste en claro en state.json ni events.log", async (t) => {
   const tempDir = await mkdtemp(join(tmpdir(), "sf-seed-secret-"));
   t.after(() => rm(tempDir, { recursive: true, force: true }));

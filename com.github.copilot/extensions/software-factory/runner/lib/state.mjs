@@ -172,13 +172,31 @@ const SECRET_PATTERNS = [
   // nada: el secreto está en el cuerpo). Si el END se truncó, se redacta hasta
   // el final del mensaje para no dejar el cuerpo en claro.
   /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|$)/g,
+  // Pares clave=valor con prefijo/sufijo (x_password=, db_secret:, client_secret:…).
+  // Issue #190: complementa al kv genérico de abajo — este conserva el nombre de la
+  // clave y el separador ($1$2[REDACTED]) y admite valores entre comillas (aunque
+  // sean cortos) o sin comillas de >=6 chars. Va ANTES del kv genérico para que la
+  // variante con prefijo gane; el genérico sigue cubriendo términos desnudos.
+  // Entrada [regex, replacement]: conserva clave y separador ($1$2).
+  [/\b([A-Za-z0-9_-]*(?:pass(?:word|wd)?|pwd|secret|token|api[-_]?key|apikey|access[-_]?key|accesskey|private[-_]?key|privatekey|client[-_]?secret|credential)[A-Za-z0-9_-]*)([ \t]*[=:][ \t]*)(?:"[^"\n]*"|'[^'\n]*'|[^\s"',;]{6,})/gi, "$1$2[REDACTED]"],
   // Par clave-valor genérico: "api_key=...", "access_token: ...", "password=..."
   /\b(api[_-]?key|access[_-]?token|auth[_-]?token|secret|password|passwd|pwd)\s*[=:]\s*\S{12,}/gi,
+  // Blobs base64 largos (heurística; límite documentado en docs/logging.md).
+  // Issue #190: NO decodifica: detecta por longitud (>=64) + charset [A-Za-z0-9+/]
+  // y exige al menos un char base64-específico (+, /) o padding (=) para no
+  // confundir con hashes hex puros. Un base64 corto o puramente alfanumérico
+  // (<64 o sin +//=) NO se detecta.
+  /(?<![A-Za-z0-9+/=])(?=[A-Za-z0-9+/]*[+/=])[A-Za-z0-9+/]{64,}={0,2}(?![A-Za-z0-9+/=])/g,
 ];
 
 export function redactSecrets(msg) {
   let out = String(msg ?? "");
-  for (const re of SECRET_PATTERNS) out = out.replace(re, "[REDACTED]");
+  for (const entry of SECRET_PATTERNS) {
+    // Cada patrón puede ser un regex (reemplazo fijo "[REDACTED]") o un par
+    // [regex, replacement] para conservar grupos de la clave (#190 kv).
+    const [re, replacement] = Array.isArray(entry) ? entry : [entry, "[REDACTED]"];
+    out = out.replace(re, replacement);
+  }
   return out;
 }
 
