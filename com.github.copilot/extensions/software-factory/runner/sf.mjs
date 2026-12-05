@@ -14,6 +14,7 @@ import {
 } from "./lib/prompts.mjs";
 import { createIssuesFromDraft, readRepoInventory, validateInitInputs } from "./lib/gh.mjs";
 import { detectCapabilities } from "./lib/capabilities.mjs";
+import { syncNativeIssueMetadata } from "./lib/issue-metadata.mjs";
 import { claimableIssues, blockedIssues } from "./lib/graph.mjs";
 import { startGuardError } from "./lib/actions.mjs";
 
@@ -203,6 +204,11 @@ async function cmdIntake() {
     };
   }
   state.inventory = inventory;
+  // #173 (GF-04): mapeo opt-in de issue types/fields nativos al estado local. NOOP por
+  // defecto (flag graphFirstIssueTypes desactivado); solo actúa si el flag está activo y el
+  // adaptador de capacidades (#168) confirmó la capability como soportada (tri-estado). Es
+  // blando: no lanza y no altera el flujo por defecto.
+  const graphFirst = await syncNativeIssueMetadata(state, { capabilities: caps });
   state.updated_at = nowIso();
   const capList = caps.capabilities.join(", ") || "ninguna";
   await logEvent(
@@ -221,6 +227,7 @@ async function cmdIntake() {
         project: inventory.project.length,
         notes: (inventory.notes || "").trim(),
       },
+      graphFirst: { applied: graphFirst.applied, reason: graphFirst.reason },
       note: "discover/plan (round 1) usarán el inventario; adopta issues abiertas poniendo su number en el draft",
     },
     null, 2,
