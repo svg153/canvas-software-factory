@@ -9,18 +9,18 @@ de la máquina de fases. **Toda escritura pasa por un único embudo**: `logEvent
 
 Todas las llamadas a `logEvent` (fuente: `runner/sf.mjs`, `runner/sf-run.mjs`):
 
-| Origen | Contenido | Texto libre? |
-|---|---|---|
-| `sf.mjs init` | repo, project, rounds | no (flags validados) |
-| `sf.mjs idea` | id de semilla, round, texto de la idea truncado a 80 chars | **sí** |
-| `sf.mjs intake` | conteos de issues/PRs/items del Project | no |
-| `sf.mjs next` | transiciones de fase, avance de round, tasks generadas, issues bloqueadas por dependencia (números) | no |
-| `sf.mjs complete` | id de task y status (`done`/`failed`) | no |
-| `sf.mjs pr` | número de PR, id de task, round | no |
-| `sf.mjs status` | nuevo status (`running`/`paused`/`done`) | no |
-| `sf.mjs advance` | transiciones de fase, round iniciado, factory done, cantidad de issues creadas | no |
-| `sf.mjs issues` (manual) | cantidad de issues creadas | no |
-| `sf-run.mjs` | notas de fallo del adaptador (`adapter error: ...`) | **sí** |
+| Origen                   | Contenido                                                                                           | Texto libre?         |
+| ------------------------ | --------------------------------------------------------------------------------------------------- | -------------------- |
+| `sf.mjs init`            | repo, project, rounds                                                                               | no (flags validados) |
+| `sf.mjs idea`            | id de semilla, round, texto de la idea truncado a 80 chars                                          | **sí**               |
+| `sf.mjs intake`          | conteos de issues/PRs/items del Project                                                             | no                   |
+| `sf.mjs next`            | transiciones de fase, avance de round, tasks generadas, issues bloqueadas por dependencia (números) | no                   |
+| `sf.mjs complete`        | id de task y status (`done`/`failed`)                                                               | no                   |
+| `sf.mjs pr`              | número de PR, id de task, round                                                                     | no                   |
+| `sf.mjs status`          | nuevo status (`running`/`paused`/`done`)                                                            | no                   |
+| `sf.mjs advance`         | transiciones de fase, round iniciado, factory done, cantidad de issues creadas                      | no                   |
+| `sf.mjs issues` (manual) | cantidad de issues creadas                                                                          | no                   |
+| `sf-run.mjs`             | notas de fallo del adaptador (`adapter error: ...`)                                                 | **sí**               |
 
 ## Qué NO se loggea
 
@@ -82,9 +82,49 @@ llama a `redactStateSecrets()`, que hace un deep-clone del estado (vía JSON, pa
 mutar el objeto en memoria del caller) y aplica `redactSecrets()` a **toda cadena**,
 incluidas las claves de objeto. Todos los writers de `state.json` (`saveState`,
 `updateState`, `addNote`, `sync_project`, notas del adaptador) pasan por ahí, de modo que
-ningún campo de texto libre puede persistir un secreto en claro. El objeto devuelto por
-`writeStateUnlocked` es la copia redactada: el broadcast/SSE de `service.mjs` muestra lo
-mismo que queda en disco.
+ningún campo de **texto libre de `state.json`** puede persistir un secreto en claro. El
+objeto devuelto por `writeStateUnlocked` es la copia redactada: el broadcast/SSE de
+`service.mjs` muestra lo mismo que queda en disco.
+
+> **Alcance**: la frase anterior aplica SOLO a `state.json`. Las salidas a disco que el
+> runner escribe con texto libre del round son `state.json`, `events.log` y los work
+> orders `pending/*.md` (ver sección siguiente). Los informes `results/*.md`, `plan.md` e
+> `issues-draft.json` los escribe directamente el proceso del agente, no el runner, y **no**
+> pasan por `redactSecrets` (ver «Superficie controlada por el agente»).
+
+## Embudo de work orders y superficie del agente (#220)
+
+`writeWorkOrder()` (`state.mjs`) genera el prompt de cada tarea —que incorpora texto
+libre inyectado del round: cuerpos de issues/PR, hallazgos del review— y lo persiste en
+`pending/<task-id>.md`. Desde #220 ese contenido pasa por `redactSecrets()` antes del
+`atomicWrite`, igual que `state.json` y `events.log`, de modo que una credencial que
+viajara en el cuerpo de una issue no queda en claro en el work order. Test:
+`runner/test/credential-leak.test.mjs` (caso work order).
+
+> **Límites del embudo de work orders (trade-off aceptado):** los patrones de
+> `redactSecrets` se diseñaron para **líneas de log cortas**; aplicados a un documento de
+> instrucciones completo pueden alterar texto legítimo. Dos casos concretos:
+>
+> - **PEM truncado sin `END`**: el patrón PEM tiene la alternativa `$` (redacta hasta el
+>   final del mensaje) y consumiría todo el contenido posterior del work order. Requiere un
+>   cuerpo de issue inyectado que empiece un bloque `-----BEGIN … PRIVATE KEY-----` sin
+>   cerrarlo —poco frecuente, y el trabajo con private keys es sensible por diseño.
+> - **Rutas de fichero largas** (`≥64` chars de `[A-Za-z0-9+/]` con `/`, sin `.` ni `-`): el
+>   patrón base64 de #225 puede redactar parte de una ruta profunda (ver «Base64: heurística
+>   y límite de detección»). Las rutas Windows (con `\` y `.`) y la mayoría de las Unix (con
+>   `.`/`-`) no casan.
+>
+> Se prefiere este falso positivo (instrucción alterada, visible) a dejar un secreto en claro
+> en un fichero versionado. No se relajan los patrones para esta superficie: hacerlo
+> reintroduciría los huecos que cerraron #190/#210/#225.
+
+**Superficie controlada por el agente (límite deliberado):** `results/*.md` (informes de
+`complete`), `plan.md` e `issues-draft.json` los escribe el propio agente (subproceso del
+harness) con `writeFile`, no el runner; el runner no los reescribe ni los reenvía. Por eso
+NO están bajo el embudo de `redactSecrets`. La mitigación es contextual: el work order
+instruye al agente de no emitir credenciales, y la issue #220 se limita a la superficie que
+el runner sí controla. Si en el futuro el runner copiara o reescribiera alguno de esos
+ficheros, debería pasarlos por `redactSecrets`.
 
 ## Pares clave=valor (#190)
 
@@ -196,6 +236,13 @@ línea queda intacto.
   explícita de la semilla en `sf.mjs idea` sigue siendo necesaria: redacta ANTES de
   truncar a 80 chars. Test: `runner/test/secret-funnel.test.mjs` (matriz de 8
   formatos en events.log y state.json).
+- ~~**Exposición residual fuera de `state.json`/`events.log`**~~ — **parcialmente
+  resuelto en #220**: el runner redacta ahora también los work orders `pending/*.md`
+  (`writeWorkOrder` → `redactSecrets`). Quedan **sin redactar por el runner** las salidas
+  que escribe directamente el proceso del agente (`results/*.md`, `plan.md`,
+  `issues-draft.json`): el runner no las genera ni las reenvía, así que su mitigación es
+  contextual (la orden instruye al agente a no emitir credenciales). Ver «Superficie
+  controlada por el agente» arriba. Test: `runner/test/credential-leak.test.mjs`.
 
 ## Regla para cambios futuros
 
