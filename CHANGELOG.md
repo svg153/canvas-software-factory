@@ -13,6 +13,14 @@
 ## Unreleased
 
 ### Added
+- **Pre-commit hooks con husky + lint-staged (#118)**: hook `pre-commit` que ejecuta
+  `lint-staged` sobre los archivos staged (ESLint `--fix` + Prettier para `.js/.mjs/.cjs`,
+  Prettier para `.json/.md`); el commit se bloquea si ESLint reporta errores. Se instala
+  con `npm install` (script `prepare`) en la raíz del repo. Config de ESLint (flat config)
+  y Prettier en la raíz; `npm run lint` / `npm run format` disponibles. Tests del hook en
+  `tests/precommit-tests.mjs` (CI: paso "Run pre-commit hook tests"). Se corrigieron 5
+  errores ESLint preexistentes en el código del runner.
+
 - **Suite E2E del canvas Software Factory (#116)**: 3 tests Playwright que arrancan el
   servidor standalone en un repo temporal (`git init` + remote fake) y verifican en un
   navegador real: (1) carga del canvas sin errores de consola/página, (2) auto-detección

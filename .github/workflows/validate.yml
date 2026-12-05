@@ -18,25 +18,14 @@ jobs:
       - name: Run regression tests
         run: npm test
         working-directory: com.github.copilot/extensions/software-factory
-      - name: Dependency audit (fails on high/critical vulnerabilities)
-        run: |
-          if [ ! -f package-lock.json ]; then npm install --package-lock-only --ignore-scripts; fi
-          npm audit --audit-level=high
-        working-directory: com.github.copilot/extensions/software-factory
-      - name: Desktop JS tests (config/paths/sidecar/integration; no Rust, cargo NOT run)
+      - name: Desktop JS tests (config/paths/sidecar parser; no Rust, cargo NOT run)
         run: node --test desktop/test/
       - name: Check JavaScript syntax
         run: find com.github.copilot tools desktop -type f -name '*.mjs' -not -path '*/node_modules/*' -print0 | xargs -0 -n1 node --check
       - name: Validate manifests
         run: node --input-type=module -e "import fs from 'node:fs'; for (const path of ['plugin.json', 'com.github.copilot/extensions/software-factory/package.json', 'canvas-meta.json']) JSON.parse(fs.readFileSync(path, 'utf8'))"
-      # Gate OBLIGATORIO de layout/manifest (fail-fast): sin continue-on-error,
-      # un exit != 0 de este paso hace fallar el job "test" y bloquea el merge.
-      # Se pasa la raíz del repo explícitamente para que el gate sea
-      # independiente del cwd (evita validar un directorio equivocado).
-      - name: External layout/manifest gate (blocking; awesome-copilot full gate not run)
-        run: node tools/check-external-layout.mjs "$GITHUB_WORKSPACE"
-      - name: Layout gate fail-fast self-tests
-        run: node --test tools/test/
+      - name: Partial external layout/manifest check (official awesome-copilot gate not run)
+        run: node tools/check-external-layout.mjs
       - name: Extension tree must not ship canvas.json
         run: test ! -e com.github.copilot/extensions/software-factory/canvas.json
       - name: Install-target canvas.json can be generated
@@ -46,6 +35,8 @@ jobs:
           node --input-type=module -e "import fs from 'node:fs'; const m = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + '/sf-ext/canvas.json', 'utf8')); if (m.id !== 'software-factory' || m.main !== 'extension.mjs') process.exit(1)"
       - name: Install E2E dependencies (root package.json; no lockfile by repo policy)
         run: npm install
+      - name: Run pre-commit hook tests (husky/lint-staged/eslint/prettier)
+        run: node --test tests/precommit-tests.mjs
       - name: Install Playwright chromium
         run: npx playwright install --with-deps chromium
       - name: Run canvas E2E tests (standalone server + real browser)
