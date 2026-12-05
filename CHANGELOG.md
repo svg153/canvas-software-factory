@@ -1,18 +1,113 @@
 # Changelog
 
-## v0.1.8
+<!--
+Convención CHANGELOG (estilo Keep a Changelog, issue #224):
+  - `## [Unreleased]` es el ancla canónica: va siempre justo debajo del título y
+    por encima de la última versión publicada.
+  - Toda entrada nueva en desarrollo se añade bajo `## [Unreleased]`, nunca bajo
+    una versión publicada — así los PRs apilados no generan conflictos de merge
+    en cascada sobre este archivo.
+  - Subsecciones canónicas, en este orden y una sola vez cada una:
+    `### Added`, `### Changed`, `### Fixed`, `### Security`, `### Tests`.
+  - Al liberar: `node tools/bump-version.mjs patch|minor|major` renombra el ancla
+    al nuevo `## vX.Y.Z` y deja un `## [Unreleased]` vacío en la parte superior.
+-->
+
+## [Unreleased]
+
+### Added
+
+- Documentación de usuario y operador (#117): `docs/api.md` (comandos del runner CLI,
+  servidor HTTP, autenticación, endpoints y acciones), `docs/architecture.md` (diagrama de
+  componentes, flujo de datos y layout del estado `.software-factory/`) y
+  `docs/troubleshooting.md` (fallos comunes del runner, HTTP y tests). El README enlaza
+  ahora los cinco documentos de `docs/` en una nueva sección "Documentation".
+
+- Bucle de feedback de PRs abiertos (#33): nuevo comando `sf pr <url|número> [--task ID]`
+  registra PRs en `state.prs` (idempotente por número, enlaza con la tarea implement si
+  existe) y `sf next` emite mientras el PR siga abierto un work order «Feedback PR #N»
+  dentro de la fase `implement`: el agente lee la revisión del PR (o la deja si no hay),
+  aplica los cambios de `main`, empuja, y los puntos fuera de alcance se acumulan en
+  `issues-draft.json` con label `deferred-feedback`. Un pase por PR y ronda (loop guard
+  vía `pendingPrs`); sin PRs registrados `sf next` se comporta igual que antes.
+- Ronda 2 de mejoras UI/UX del canvas (#98): persistencia en `localStorage` de la
+  configuración, la pestaña activa y el estado de la tarjeta de arranque (se restauran al
+  abrir y la carpeta guardada se aplica sola); sincronización de la pestaña con el hash de
+  la URL (`#tab=board`); atajos globales `1-4` (pestañas), `Ctrl+Enter` (aplicar/arrancar)
+  y `Esc` (plegar ajustes); filtro único en la barra de pestañas que recorta Tablero y
+  Orden y atenúa el Grafo; barra de progreso de tareas de la fase actual sobre el pipeline;
+  marcas de tiempo relativas («hace 2 min») en el registro con botón «Limpiar» y
+  auto-scroll inteligente; spinner `busy` en el botón de acción durante la petición y
+  banner de error con botón ✕ y autocierre a los 8 s.
+
+- **Skills instalables por skills.sh y APM**: `skills/software-factory/` y
+  `skills/software-factory-ops/` ahora incluyen `apm.yml`, por lo que ambas skills
+  pueden instalarse sin el canvas vía `npx skills add svg153/canvas-software-factory`
+  o `apm install <repo>/skills/<nombre> --target agent-skills`. El README documenta
+  la nueva Opción D (solo skills). `tools/bump-version.mjs` aún no reescribe las
+  versiones de `apm.yml`; mantenerlas sincronizadas a mano al liberar.
 
 ### Changed
-- **Rediseño completo del canvas Software Factory (#103–#106)**:
-  - **R1 — Shell nuevo**: header con pipeline pill (indicador de fase actual), drawer de ajustes deslizable, tab Ideas para vocal ideas, dock colapsable con 6 paneles (tablero/grafo/orden/GitHub/ingesta/log) y sistema de toasts para notificaciones.
-  - **R2 — Dock plegable**: panel lateral replegable con navegación por pestañas, estados vacíos mejorados (flex-column centrado con iconografía), y toasts con auto-dismiss.
-  - **R3 — Dedupe de lógica**: `graph.mjs` como fuente canónica de `graphLayout`, `deriveBoard` y `mergeOrder`; `ui.mjs` y `state.mjs` re-exportan; endpoints HTTP `/board`, `/graph`, `/order` expuestos por el runner.
-  - **R4 — Design tokens**: sistema de espaciado (`--space-1..5`), radios (`--radius-sm/md/lg/xl/full`) y gaps (`--gap-sm/md/lg`) aplicados en ~15 selectores; dark mode y `prefers-reduced-motion` ya cubiertos por tokens previos.
-- **CSS extraído a archivo externo** (`styles.css`): 17 KB de estilos con 91 referencias a tokens, llaves balanceadas 163/163.
-- **Validación**: 197/197 tests verdes (`node --test runner/test/`), preview verificado con Playwright (carga OK, sin errores de consola).
-## Unreleased
+
+- `PHASES` con fuente de verdad única (#32): el runner ya importaba el `PHASES` exportado
+  por `runner/lib/state.mjs`; la copia local de `ui.mjs` queda declarada como vigilada y
+  dos tests en `runner/test/ui-gaps.test.mjs` fallan si diverge del orden autoritativo o
+  si reaparecen copias extra en `extension.mjs`/`app.mjs`.
+
+- Canvas panel redesigned to match the awesome-copilot reference canvases (#85): host-theme
+  variables with light/dark fallback, live status dot and per-state counters in the header,
+  pipeline phases as a connected stepper, task rows as cards, and the log as a timestamped
+  feed. Accessibility: `aria-live` regions, `focus-visible` outlines, `prefers-reduced-motion`,
+  state dots distinguished by color _and_ shape. Action buttons now disable while a request is
+  in flight and init validates the `owner/repo` format. DOM ids and action payloads unchanged.
+
+### Fixed
+
+- **Suite E2E de auto-detección sin repo explícito (#122)**: 5 tests Playwright
+  (`tests/e2e/auto-detect.spec.ts`) que arrancan el servidor standalone SIN `--repo`
+  (el repo por defecto es el cwd de la sesión) y verifican: el canvas abre sin `?repo=`
+  y muestra la carpeta auto-detectada, `autofill` deriva `owner/repo` del remote
+  origin, «Iniciar fábrica» funciona, se puede agregar una idea (seed) y `run_intake`
+  degrada con nota contra un repo fake. Screenshots en `artifacts/e2e/`.
+
+- **Pre-commit hooks con husky + lint-staged (#118)**: hook `pre-commit` que ejecuta
+  `lint-staged` sobre los archivos staged (ESLint `--fix` + Prettier para `.js/.mjs/.cjs`,
+  Prettier para `.json/.md`); el commit se bloquea si ESLint reporta errores. Se instala
+  con `npm install` (script `prepare`) en la raíz del repo. Config de ESLint (flat config)
+  y Prettier en la raíz; `npm run lint` / `npm run format` disponibles. Tests del hook en
+  `tests/precommit-tests.mjs` (CI: paso "Run pre-commit hook tests"). Se corrigieron 5
+  errores ESLint preexistentes en el código del runner.
+
+- **Suite E2E del canvas Software Factory (#116)**: 3 tests Playwright que arrancan el
+  servidor standalone en un repo temporal (`git init` + remote fake) y verifican en un
+  navegador real: (1) carga del canvas sin errores de consola/página, (2) auto-detección
+  del repo desde `origin`, (3) flujo init → idea → intake vía UI y runner. Se ejecutan en
+  CI con `npx playwright test` (paso "Run canvas E2E tests" de `validate.yml`), con
+  screenshots subidos como artefacto. Root `package.json` nuevo (solo
+  `@playwright/test`, sin lockfile por política del repo).
+
+- **Panel mostraba «Sin carpeta asignada» sin `?repo=` (#122)**: `showRepoPath` en
+  `app.mjs` decidía con el parámetro `repo` de la URL en vez de la ruta resuelta por el
+  servidor. Ahora prioriza `state.repo_path` (la carpeta de `state.json`, disponible
+  tras `init`) y en su defecto usa `state.repo` (la ruta resuelta por el servidor en el
+  fallback `missing`, el cwd de la sesión sin `?repo=`). Muestra «Carpeta local: <ruta>»
+  tanto antes como después de iniciar la fábrica.
+
+- **Acción `run_intake` en el servidor HTTP autónomo (#116)**: el UI del canvas envía
+  `run_intake` pero `service.applyAction` solo aceptaba `intake`; en el canvas el mapa de
+  `extension.mjs` lo reescribía, pero el servidor standalone pasaba el nombre crudo y
+  devolvía `sf_unknown_action`. Ahora `applyAction` acepta ambos nombres.
+- Fallos de creación de issues reintentables (#27): `createIssuesFromDraft` clasifica cada
+  error como transitorio (rate limit, 5xx, red) o determinista y guarda `transient`,
+  `attempts` y `last_at` en `state.issue_failures`. Los transitorios se reintentan hasta
+  3 veces (con reinicio de intentos tras 24 h); los deterministas se siguen saltando de
+  forma permanente. Además, la fase `issues` queda bloqueada (`preview.blocked =
+{reason: "issue_creation_retry"}`) si todavía hay fallos reintenables, de modo que el
+  bucle no avanza a `implement` con 0 issues creados; al agotar o no quedar fallos, la
+  fase avanza registrando el resultado.
 
 ### Security
+
 - **Falsos positivos de redacción kv/base64 (#210)**: `SECRET_PATTERNS` en
   `runner/lib/state.mjs` dejaba redactar valores que no son secretos. El patrón kv con
   prefijo usaba `[A-Za-z0-9_-]*` antes de la lista de palabras clave, por lo que `pass`
@@ -78,45 +173,8 @@
   `runner/test/credential-leak.test.mjs` (controles preexistentes + huecos de #225 +
   passthroughs deliberados).
 
-### Added
-- Documentación de usuario y operador (#117): `docs/api.md` (comandos del runner CLI,
-  servidor HTTP, autenticación, endpoints y acciones), `docs/architecture.md` (diagrama de
-  componentes, flujo de datos y layout del estado `.software-factory/`) y
-  `docs/troubleshooting.md` (fallos comunes del runner, HTTP y tests). El README enlaza
-  ahora los cinco documentos de `docs/` en una nueva sección "Documentation".
-
-### Fixed
-
-- **Suite E2E de auto-detección sin repo explícito (#122)**: 5 tests Playwright
-  (`tests/e2e/auto-detect.spec.ts`) que arrancan el servidor standalone SIN `--repo`
-  (el repo por defecto es el cwd de la sesión) y verifican: el canvas abre sin `?repo=`
-  y muestra la carpeta auto-detectada, `autofill` deriva `owner/repo` del remote
-  origin, «Iniciar fábrica» funciona, se puede agregar una idea (seed) y `run_intake`
-  degrada con nota contra un repo fake. Screenshots en `artifacts/e2e/`.
-
-- **Pre-commit hooks con husky + lint-staged (#118)**: hook `pre-commit` que ejecuta
-  `lint-staged` sobre los archivos staged (ESLint `--fix` + Prettier para `.js/.mjs/.cjs`,
-  Prettier para `.json/.md`); el commit se bloquea si ESLint reporta errores. Se instala
-  con `npm install` (script `prepare`) en la raíz del repo. Config de ESLint (flat config)
-  y Prettier en la raíz; `npm run lint` / `npm run format` disponibles. Tests del hook en
-  `tests/precommit-tests.mjs` (CI: paso "Run pre-commit hook tests"). Se corrigieron 5
-  errores ESLint preexistentes en el código del runner.
-
-- **Suite E2E del canvas Software Factory (#116)**: 3 tests Playwright que arrancan el
-  servidor standalone en un repo temporal (`git init` + remote fake) y verifican en un
-  navegador real: (1) carga del canvas sin errores de consola/página, (2) auto-detección
-  del repo desde `origin`, (3) flujo init → idea → intake vía UI y runner. Se ejecutan en
-  CI con `npx playwright test` (paso "Run canvas E2E tests" de `validate.yml`), con
-  screenshots subidos como artefacto. Root `package.json` nuevo (solo
-  `@playwright/test`, sin lockfile por política del repo).
-- **Skills instalables por skills.sh y APM**: `skills/software-factory/` y
-  `skills/software-factory-ops/` ahora incluyen `apm.yml`, por lo que ambas skills
-  pueden instalarse sin el canvas vía `npx skills add svg153/canvas-software-factory`
-  o `apm install <repo>/skills/<nombre> --target agent-skills`. El README documenta
-  la nueva Opción D (solo skills). `tools/bump-version.mjs` aún no reescribe las
-  versiones de `apm.yml`; mantenerlas sincronizadas a mano al liberar.
-
 ### Tests
+
 - **Cobertura desktop Tauri ampliada (#120)**: nuevos `desktop/test/sidecar-paths.test.mjs`
   (DEFAULT_SERVER existe y resuelve al runner standalone, DEFAULT_PORT, boundaries de
   `sidecarUrl`, `buildSidecarArgs` con override de `allowRepo` y puertos inválidos,
@@ -126,63 +184,22 @@
   puerto efímero y verificación HTTP). Suite desktop: 18/18; CI ya descubre los archivos
   con `node --test desktop/test/`.
 
-### Fixed
-- **Panel mostraba «Sin carpeta asignada» sin `?repo=` (#122)**: `showRepoPath` en
-  `app.mjs` decidía con el parámetro `repo` de la URL en vez de la ruta resuelta por el
-  servidor. Ahora prioriza `state.repo_path` (la carpeta de `state.json`, disponible
-  tras `init`) y en su defecto usa `state.repo` (la ruta resuelta por el servidor en el
-  fallback `missing`, el cwd de la sesión sin `?repo=`). Muestra «Carpeta local: <ruta>»
-  tanto antes como después de iniciar la fábrica.
-
-- **Acción `run_intake` en el servidor HTTP autónomo (#116)**: el UI del canvas envía
-  `run_intake` pero `service.applyAction` solo aceptaba `intake`; en el canvas el mapa de
-  `extension.mjs` lo reescribía, pero el servidor standalone pasaba el nombre crudo y
-  devolvía `sf_unknown_action`. Ahora `applyAction` acepta ambos nombres.
-- Fallos de creación de issues reintentables (#27): `createIssuesFromDraft` clasifica cada
-  error como transitorio (rate limit, 5xx, red) o determinista y guarda `transient`,
-  `attempts` y `last_at` en `state.issue_failures`. Los transitorios se reintentan hasta
-  3 veces (con reinicio de intentos tras 24 h); los deterministas se siguen saltando de
-  forma permanente. Además, la fase `issues` queda bloqueada (`preview.blocked =
-  {reason: "issue_creation_retry"}`) si todavía hay fallos reintenables, de modo que el
-  bucle no avanza a `implement` con 0 issues creados; al agotar o no quedar fallos, la
-  fase avanza registrando el resultado.
+## v0.1.8
 
 ### Changed
-- `PHASES` con fuente de verdad única (#32): el runner ya importaba el `PHASES` exportado
-  por `runner/lib/state.mjs`; la copia local de `ui.mjs` queda declarada como vigilada y
-  dos tests en `runner/test/ui-gaps.test.mjs` fallan si diverge del orden autoritativo o
-  si reaparecen copias extra en `extension.mjs`/`app.mjs`.
 
-### Added
-- Bucle de feedback de PRs abiertos (#33): nuevo comando `sf pr <url|número> [--task ID]`
-  registra PRs en `state.prs` (idempotente por número, enlaza con la tarea implement si
-  existe) y `sf next` emite mientras el PR siga abierto un work order «Feedback PR #N»
-  dentro de la fase `implement`: el agente lee la revisión del PR (o la deja si no hay),
-  aplica los cambios de `main`, empuja, y los puntos fuera de alcance se acumulan en
-  `issues-draft.json` con label `deferred-feedback`. Un pase por PR y ronda (loop guard
-  vía `pendingPrs`); sin PRs registrados `sf next` se comporta igual que antes.
-- Ronda 2 de mejoras UI/UX del canvas (#98): persistencia en `localStorage` de la
-  configuración, la pestaña activa y el estado de la tarjeta de arranque (se restauran al
-  abrir y la carpeta guardada se aplica sola); sincronización de la pestaña con el hash de
-  la URL (`#tab=board`); atajos globales `1-4` (pestañas), `Ctrl+Enter` (aplicar/arrancar)
-  y `Esc` (plegar ajustes); filtro único en la barra de pestañas que recorta Tablero y
-  Orden y atenúa el Grafo; barra de progreso de tareas de la fase actual sobre el pipeline;
-  marcas de tiempo relativas («hace 2 min») en el registro con botón «Limpiar» y
-  auto-scroll inteligente; spinner `busy` en el botón de acción durante la petición y
-  banner de error con botón ✕ y autocierre a los 8 s.
-
-### Changed
-- Canvas panel redesigned to match the awesome-copilot reference canvases (#85): host-theme
-  variables with light/dark fallback, live status dot and per-state counters in the header,
-  pipeline phases as a connected stepper, task rows as cards, and the log as a timestamped
-  feed. Accessibility: `aria-live` regions, `focus-visible` outlines, `prefers-reduced-motion`,
-  state dots distinguished by color *and* shape. Action buttons now disable while a request is
-  in flight and init validates the `owner/repo` format. DOM ids and action payloads unchanged.
-
+- **Rediseño completo del canvas Software Factory (#103–#106)**:
+  - **R1 — Shell nuevo**: header con pipeline pill (indicador de fase actual), drawer de ajustes deslizable, tab Ideas para vocal ideas, dock colapsable con 6 paneles (tablero/grafo/orden/GitHub/ingesta/log) y sistema de toasts para notificaciones.
+  - **R2 — Dock plegable**: panel lateral replegable con navegación por pestañas, estados vacíos mejorados (flex-column centrado con iconografía), y toasts con auto-dismiss.
+  - **R3 — Dedupe de lógica**: `graph.mjs` como fuente canónica de `graphLayout`, `deriveBoard` y `mergeOrder`; `ui.mjs` y `state.mjs` re-exportan; endpoints HTTP `/board`, `/graph`, `/order` expuestos por el runner.
+  - **R4 — Design tokens**: sistema de espaciado (`--space-1..5`), radios (`--radius-sm/md/lg/xl/full`) y gaps (`--gap-sm/md/lg`) aplicados en ~15 selectores; dark mode y `prefers-reduced-motion` ya cubiertos por tokens previos.
+- **CSS extraído a archivo externo** (`styles.css`): 17 KB de estilos con 91 referencias a tokens, llaves balanceadas 163/163.
+- **Validación**: 197/197 tests verdes (`node --test runner/test/`), preview verificado con Playwright (carga OK, sin errores de consola).
 
 ## v0.1.7
 
 ### Added
+
 - Flujo por olas: el runner ya no emite todos los work orders de `implement` de golpe;
   solo libera issues cuyas dependencias están `done` (evita conflictos al mezclar).
   Nuevo módulo canónico `runner/lib/graph.mjs` (refs por id o número, ruptura de
@@ -197,6 +214,7 @@
   nuevas `create_project` / `sync_project` (runner service + extension).
 
 ### Changed
+
 - Prompts y contrato (SKILL.md/README): plan debe emitir grafo de dependencias, grill
   lo audita (ciclos/refs huérfanos), implement solo toca issues liberados por el runner
   y encadena ramas sobre el base de su ola.
@@ -204,12 +222,14 @@
   sin impedir el avance, igual que las fallidas.
 
 ### Tests
+
 - Nuevos: `graph.test.mjs` (12), `board-ui.test.mjs` (4), `wave-gating.test.mjs` (e2e
   de liberación ola a ola). Suite completa: 156 extensión + 8 desktop.
 
 ## v0.1.6
 
 ### Added
+
 - Sección «GitHub — trabajo existente» (#90): el panel ahora puede listar las issues y PRs
   abiertos reales del repo (`gh issue list` / `gh pr list`), no solo lo que hay en el
   `state.json` del run actual. Botón «Actualizar GitHub» (solo lectura) con dos columnas:
@@ -222,17 +242,20 @@
   como acciones del canvas.
 
 ### Fixed
+
 - `getGithubStatus` es blando: si `gh` falla en una de las dos listas (auth, rate limit),
   la otra se muestra igualmente y el fallo parcial se devuelve como `note` recortada.
   Los errores de importación se traducen a un mensaje fijo (no se filtra el estado interno).
 
 ### Changed
+
 - `gh.mjs`: validación de slug unificada en `assertRepoSlug` (la compartían
   `projectsV2Args` a mano y ahora los comandos `issue/pr list`).
 
 ## v0.1.5
 
 ### Fixed
+
 - Init sobre un repo con estado existente mostraba solo `⚠ sf_solicitud_fallida` (#88):
   el runner aborta con «Ya existe estado… usa --force» pero ese mensaje se perdía. Ahora
   la rama init de `extension.mjs` captura el fallo y, si pide `--force`, devuelve un aviso
@@ -243,11 +266,13 @@
   `createInitPayload`, que solo incluye `force` cuando está marcado para no alterar el contrato).
 
 ### Changed
+
 - `app.mjs` registra `⚠ <code>: <message>` y, ante `needs_force`, sugiere marcar «Forzar reinicio».
 
 ## v0.1.4
 
 ### Fixed
+
 - «Detectar»/autofill del Project (#83): la consulta GraphQL pedía `owner { login }`
   directamente sobre `ProjectV2Owner`, que es una unión (`User | Organization | Team`)
   sin ese campo; GitHub respondía `undefinedField` y `gh` fallaba. Ahora `login` se
@@ -256,6 +281,7 @@
 ## v0.1.3
 
 ### Added
+
 - Autofill de `owner/repo` (#82): al pulsar «Usar repo» (o el botón «Detectar»), el
   servidor deriva el identificador GitHub del workspace con `git remote get-url origin`
   (https, ssh y scp-form) y rellena el campo; no pisa ediciones manuales.
@@ -266,6 +292,7 @@
 - Botón «Detectar» en la barra Configurar para lanzar el autofill bajo demanda.
 
 ### Changed
+
 - El campo Project se rotula ahora «Project board ID (opc.)» con tooltip que explica
   que es el número de la URL del board (`.../projects/5` → 5) o el id `PVT_xxx` (#84).
   La clave del payload (`project`) no cambia.
@@ -273,6 +300,7 @@
 ## v0.1.2
 
 ### Fixed
+
 - Canvas Init appeared dead: the extension host is not bound to any chat session, so
   the panel had no real repo. The panel now has a **Repo field** ("Usar repo") that
   accepts any absolute path that is a git workspace; non-git paths are rejected
@@ -284,12 +312,13 @@
   (owner/org of that Project, defaults to the repo owner) with tooltips.
 
 ### Added
+
 - Release workflow (`release.yml`), `tools/check-release.mjs` and `tools/bump-version.mjs`.
 - `install.ps1 -Check` detects stale installations (version, files, skill drift).
 - SECURITY, CONTRIBUTING, CODEOWNERS, issue/PR templates; `engines.node >=20`.
 - **User idea injection ("vocal ideas").** The canvas now has an idea box and a
   `add_idea` action, and the runner a `idea <repo> "<text>"` command. An idea is
-  stored as a *seed* (`state.seeds`, `status: new`) that does not start its own
+  stored as a _seed_ (`state.seeds`, `status: new`) that does not start its own
   round; the next `plan` phase decomposes it into 1+ issues (label `user-idea`,
   `origin: user`) that flow through grill → issues → Project → implement → review
   exactly like the audit issues. The runner owns the seed lifecycle in `advance()`
@@ -306,13 +335,14 @@
   orders consume the inventory to fold the roadmap around already-open work and to avoid
   recreating existing issues. `createIssuesFromDraft` now **adopts** a draft item that
   carries a real numeric `number`: it records the issue in `state.issues` (flagged
-  `adopted: true`) and adds it to the Project *without* calling `gh issue create`,
+  `adopted: true`) and adds it to the Project _without_ calling `gh issue create`,
   de-duplicating by title and number, and only previews under `--dry`. The canvas shows
   an "Ingestar repo" button and an inventory panel. Covered by 11 new regression tests.
 
 ## v0.1.1
 
 ### Fixed
+
 - Consolidated the fixes from #1 (PRs #5 and #6): factory cycle regressions, CSRF
   protection on `/action`, validated installer, unique dry-run numbering across rounds,
   safe contracts for dry-run, `init`, failed tasks, `complete` and `gh`.
@@ -323,14 +353,17 @@
 - Vendored schema ships its Apache-2.0 license and third-party notice.
 
 ### Added
+
 - New Agent Plugins 1.0 layout with a namespaced extension
   (`com.github.copilot/extensions/software-factory`).
 - `--dry` flag for the runner.
 - `--project-owner` option for `init` (Project owned by a different owner).
 
 ### Changed
+
 - Version bumped to `0.1.1` in `plugin.json` and the extension `package.json`.
 - README «Option C» now references the `v0.1.1` tag.
 
 ## v0.1.0
+
 - Initial release: canvas extension, runner and skill.
