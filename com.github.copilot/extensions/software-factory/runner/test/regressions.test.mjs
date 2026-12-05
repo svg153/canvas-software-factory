@@ -1071,6 +1071,95 @@ test("loopback server validates Host/Origin, caps bodies and hides paths", async
     await res.arrayBuffer();
   }
 });
+
+// #188: CSP con nonce por request, sin 'unsafe-inline' en script-src y
+// frame-ancestors restringido a 'self'.
+test("CSP: per-request nonce for inline scripts, frame-ancestors 'self', documented style exception", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-csp-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  await writeFile(
+    join(tempDir, "index.html"),
+    `<html><head><script>console.log("inline")</script><script type="module" data-x="a>b">import("/app.mjs")</script><script data-src="/y.js">noop()</script><script src="/app.mjs"></script><script/></head><body style="color:red"></body></html>`,
+    "utf8",
+  );
+  const server = createFactoryServer({
+    extensionDir: tempDir,
+    defaultRepo: () => "C:\\repo",
+    readState: async () => null,
+    ensureWatch() {},
+    subscribe() {},
+    applyAction: async () => ({ status: "ok" }),
+  });
+  await listen(server);
+  t.after(() => closeServer(server));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const r1 = await fetch(`${base}/`);
+  const csp1 = r1.headers.get("content-security-policy") || "";
+  const html = await r1.text();
+  // script-src sin 'unsafe-inline'; solo 'self' + nonce.
+  assert.match(csp1, /script-src 'self' 'nonce-[^']+'/);
+  assert.doesNotMatch(csp1, /script-src[^;]*'unsafe-inline'/);
+  // style-src conserva 'unsafe-inline' JUSTIFICADO: index.html usa atributos style="".
+  assert.match(csp1, /style-src 'self' 'unsafe-inline'/);
+  // frame-ancestors restringido a 'self' (antes *).
+  assert.match(csp1, /frame-ancestors 'self'/);
+  assert.doesNotMatch(csp1, /frame-ancestors \*/);
+  // El script inline servido lleva el mismo nonce que declara la cabecera.
+  const m1 = csp1.match(/'nonce-([^']+)'/);
+  assert.ok(m1, "la CSP declara un nonce");
+  assert.ok(html.includes(`<script nonce="${m1[1]}">`), "el script inline recibe el nonce");
+  assert.equal(
+    html.split(`nonce="${m1[1]}"`).length - 1,
+    3,
+    "los 3 scripts inline reciben el nonce",
+  );
+  // Casos edge (#188 review): data-src no confunde con src, '>' entrecomillado
+  // no corta el tag, scripts con src y autocerrados quedan intactos.
+  assert.ok(
+    html.includes(`<script data-src="/y.js" nonce="${m1[1]}">`),
+    "data-src no confunde con src",
+  );
+  assert.ok(html.includes(`data-x="a>b" nonce="${m1[1]}">`), "'>' entrecomillado no corta el tag");
+  assert.ok(
+    html.includes(`<script src="/app.mjs"></script>`),
+    "los scripts con src quedan intactos",
+  );
+  assert.ok(html.includes("<script/>"), "script autocerrado intacto");
+
+  // El nonce cambia en cada request.
+  const r2 = await fetch(`${base}/`);
+  const m2 = (r2.headers.get("content-security-policy") || "").match(/'nonce-([^']+)'/);
+  assert.ok(m2 && m2[1] !== m1[1], "nonce distinto por request");
+
+  // Las cabeceras de seguridad se aplican también a rutas no HTML.
+  const r3 = await fetch(`${base}/token`);
+  assert.match(r3.headers.get("content-security-policy") || "", /frame-ancestors 'self'/);
+  await r3.arrayBuffer();
+
+  // El index.html real servido no deja scripts inline huérfanos: todo <script>
+  // del archivo que se distribuye lleva src= o nonce=.
+  const realServer = createFactoryServer({
+    extensionDir,
+    defaultRepo: () => "C:\\repo",
+    readState: async () => null,
+    ensureWatch() {},
+    subscribe() {},
+    applyAction: async () => ({ status: "ok" }),
+  });
+  await listen(realServer);
+  t.after(() => closeServer(realServer));
+  const realHtml = await (await fetch(`http://127.0.0.1:${realServer.address().port}/`)).text();
+  const orphanScripts = [...realHtml.matchAll(/<script\b((?:"[^"]*"|'[^']*'|[^>'"])*)>/gi)].filter(
+    ([, attrs]) => !attrs.trimEnd().endsWith("/") && !/(?:^|\s)(?:src|nonce)\s*=/i.test(attrs),
+  );
+  assert.equal(
+    orphanScripts.length,
+    0,
+    "index.html real no debe tener scripts inline sin nonce/src",
+  );
+});
+
 test("startGuardError only blocks finished factories; canvas play uses it", () => {
   assert.match(startGuardError({ status: "done" }), /ya terminó/);
   assert.equal(startGuardError({ status: "running" }), null);
@@ -2930,12 +3019,16 @@ test("#126: un transitorio no-skipped bloquea la fase y, al agotarse (skipped), 
   t.after(() => rm(tempDir, { recursive: true, force: true }));
   const repo = join(tempDir, "repo");
   await mkdir(repo);
-  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir, "transient") });
+  const run = (...args) =>
+    execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir, "transient") });
   await run("init", repo, "--repo", "org/repo", "--rounds", "1");
   await run("start", repo);
-  await writeFile(join(repo, ".software-factory", "issues-draft.json"), JSON.stringify({
-    issues: [{ title: "Alpha" }],
-  }));
+  await writeFile(
+    join(repo, ".software-factory", "issues-draft.json"),
+    JSON.stringify({
+      issues: [{ title: "Alpha" }],
+    }),
+  );
   // Estado fijo en la fase issues, sin tareas abiertas: cada `next` invoca el gate.
   const st = await loadState(repo);
   st.phase = "issues";
@@ -3052,7 +3145,8 @@ test("sf pr avisa cuando se ejecuta fuera de la fase implement (#127)", async (t
   t.after(() => rm(tempDir, { recursive: true, force: true }));
   const repo = join(tempDir, "repo");
   await mkdir(repo);
-  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
+  const run = (...args) =>
+    execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
 
   await run("init", repo, "--repo", "org/repo", "--rounds", "1");
   await run("start", repo);
@@ -3062,22 +3156,34 @@ test("sf pr avisa cuando se ejecuta fuera de la fase implement (#127)", async (t
   const task = st0.tasks.find((x) => x.phase === st0.phase);
   assert.ok(task, "debe existir una task en la fase actual");
 
-  const out = JSON.parse((await run("pr", repo, task.id, "https://github.com/org/repo/pull/7")).stdout);
+  const out = JSON.parse(
+    (await run("pr", repo, task.id, "https://github.com/org/repo/pull/7")).stdout,
+  );
   assert.equal(out.ok, true, "el registro no se bloquea, solo se avisa");
   assert.equal(out.pr.number, 7);
   assert.ok(out.notice, "fuera de implement debe emitirse un notice visible");
   assert.match(out.notice, /fase 'discover'/, "el notice indica la fase real");
   assert.match(out.notice, /no en 'implement'/, "el notice aclara que no esta en implement");
-  assert.match(out.notice, /no cerrara la issue|no producira feedback ni cierre/i, "el notice avisa del efecto en el cierre");
+  assert.match(
+    out.notice,
+    /no cerrara la issue|no producira feedback ni cierre/i,
+    "el notice avisa del efecto en el cierre",
+  );
 
   const events = await readFile(join(repo, ".software-factory", "events.log"), "utf8");
-  assert.match(events, /AVISO: PR #7 registrado fuera de implement/, "el aviso queda en el log de eventos");
+  assert.match(
+    events,
+    /AVISO: PR #7 registrado fuera de implement/,
+    "el aviso queda en el log de eventos",
+  );
 
   // En fase implement NO debe aparecer el notice (regresion: el aviso solo es fuera de implement).
   const st1 = await loadState(repo);
   st1.phase = "implement";
   await saveState(repo, st1);
-  const ok = JSON.parse((await run("pr", repo, task.id, "https://github.com/org/repo/pull/8")).stdout);
+  const ok = JSON.parse(
+    (await run("pr", repo, task.id, "https://github.com/org/repo/pull/8")).stdout,
+  );
   assert.equal(ok.ok, true);
   assert.equal(ok.notice, undefined, "dentro de implement no se emite notice");
 });
