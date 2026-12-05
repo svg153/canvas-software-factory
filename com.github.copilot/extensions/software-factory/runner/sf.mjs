@@ -6,13 +6,13 @@ import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import {
   loadState, saveState, defaultState, logEvent, redactSecrets, paths, nowIso,
-  newTask, writeWorkOrder, openTasks, failedTasks, hasResult, PHASES,
+  newTask, writeWorkOrder, openTasks, failedTasks, hasResult, isClosedPr, PHASES,
   HARNESSES,
 } from "./lib/state.mjs";
 import {
   discoverPrompt, planPrompt, grillPrompt, implementPrompt, feedbackPrompt, reviewPrompt, flattenIssueText,
 } from "./lib/prompts.mjs";
-import { createIssuesFromDraft, readRepoInventory, validateInitInputs, getPrBody } from "./lib/gh.mjs";
+import { createIssuesFromDraft, readRepoInventory, validateInitInputs, getPrBody, getPrStatus, prStatusFromGh, syncPrStatuses } from "./lib/gh.mjs";
 import { validateTaskPrMapping } from "./lib/mapping.mjs";
 import { syncMainCheckout } from "./lib/git.mjs";
 import { claimableIssues, blockedIssues } from "./lib/graph.mjs";
@@ -51,7 +51,7 @@ function pendingPrs(state) {
       .map((t) => Number(t.pr.number)),
   );
   return (state.prs || []).filter(
-    (pr) => pr.number && !seen.has(Number(pr.number)) && Number(pr.round ?? state.round) === Number(state.round),
+    (pr) => pr.number && !seen.has(Number(pr.number)) && Number(pr.round ?? state.round) === Number(state.round) && !isClosedPr(pr),
   );
 }
 
@@ -252,7 +252,7 @@ async function cmdStatus() {
 // En simulación (--dry/--dry-run) todo se calcula sobre un clon aislado: no se
 // guarda state.json, no se escriben work orders, no se toca events.log ni gh.
 async function cmdNext() {
-  const state0 = need(await loadState(repoPath));
+  let state0 = need(await loadState(repoPath));
   const pp = flags("print-prompt");
   const printPrompt = pp !== undefined;
   const wantedId = flags("task") !== undefined && flags("task") !== true ? flags("task") : (typeof pp === "string" ? pp : null);
@@ -263,6 +263,17 @@ async function cmdNext() {
     if (printPrompt) { console.error(`status=${state0.status}. ${hint}`); process.exitCode = 3; return; }
     console.log(JSON.stringify({ status: state0.status, round: state0.round, phase: state0.phase, tasks: [], hint }, null, 2));
     return;
+  }
+  // #266: sincronizar el status real de los PRs del estado (gh pr view --json
+  // state,mergedAt) antes de calcular trabajo pendiente: un PR merged/closed no
+  // debe generar feedback ni aparecer como trabajo pendiente. Solo en ejecuciones
+  // reales (la simulación no toca gh) y best-effort: si gh falla se sigue con el
+  // status conocido y next nunca se bloquea por la sincronización.
+  if (!isDryRun() && (state0.prs || []).some((p) => !isClosedPr(p))) {
+    try {
+      const sync = await syncPrStatuses(repoPath);
+      if (sync.updated) state0 = (await loadState(repoPath)) ?? state0;
+    } catch { /* best-effort: nunca bloquea next */ }
   }
   const dry = isDryRun();
   const state = dry ? structuredClone(state0) : state0;
@@ -494,6 +505,21 @@ async function cmdPr() {
   state.prs = state.prs || [];
   const entry = { number, url, round: state.round, task_id: taskId, recorded_at: nowIso() };
   const existing = state.prs.find((p) => Number(p.number) === number);
+  // #266: persistir los campos reales del PR (head y status open/merged/closed).
+  // Best-effort como la validación de mapeo (#324): sin gh o sin PR legible el
+  // registro sigue adelante. Solo se asigna status cuando gh devuelve una señal
+  // utilizable, para no pisar en re-registros un status ya sincronizado
+  // (p.ej. merged); un PR nuevo sin señal arranca como "open".
+  let prInfo = null;
+  try {
+    const slug0 = /^[\w.-]+\/[\w.-]+$/.test(state.repo || "") ? state.repo : null;
+    if (slug0) prInfo = await getPrStatus(slug0, number);
+  } catch { /* best-effort */ }
+  if (prInfo) {
+    if (prInfo.head) entry.head = prInfo.head;
+    if (prInfo.githubState || prInfo.mergedAt) entry.status = prStatusFromGh(prInfo);
+  }
+  if (!entry.status && !(existing && existing.status)) entry.status = "open";
   if (existing) Object.assign(existing, entry);
   else state.prs.push(entry);
   t.meta = { ...(t.meta || {}), pr: { number, url, round: state.round } };
