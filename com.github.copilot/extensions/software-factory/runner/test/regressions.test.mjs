@@ -2232,6 +2232,14 @@ test("#127: sf pr emite aviso visible cuando se usa fuera de la fase implement",
   assert.match(warnOut.warning, new RegExp(`fase actual: ${out.phase}`));
   const stWarn = await loadState(repo);
   assert.equal(stWarn.prs.length, 1, "el PR queda registrado igualmente");
+
+  // Fuera de implement con entrada inválida: el aviso no debe aparecer (el
+  // registro fallará y el mensaje promete lo contrario).
+  await assert.rejects(run("pr", repo, "no-existe", "https://github.com/org/repo/pull/9"), (error) => {
+    assert.equal(error.code, 1);
+    assert.doesNotMatch(error.stderr, /AVISO/, "sin aviso cuando la validación falla");
+    return true;
+  });
 });
 
 test("#127: sf pr en fase implement no emite aviso", async (t) => {
