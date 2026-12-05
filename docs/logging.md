@@ -107,6 +107,16 @@ caracteres, o que sea puramente alfanumérico sin `+`, `/` ni `=`, **no se
 detecta**. Es un trade-off deliberado: bajar el umbral o relajar el charset
 empezaría a redactar hashes, SHAs de git y datos codificados legítimos.
 
+La detección funciona también justo después de `=` sin espacio (forma común
+`KEY=<blob>`, p. ej. dumps de `.env`): el borde izquierdo excluye
+`[A-Za-z0-9+/]` —para no empezar a mitad de un blob— pero no excluye `=`, así
+que `cert=<blob64>` se redacta mientras un hash hex tras `=` (`sha256=<64 hex>`)
+queda intacto.
+
+**Límite de delimitadores**: un valor kv sin comillas solo se redacta hasta el
+primer delimitador (espacio, coma, punto y coma o comilla); el resto de la
+línea queda intacto.
+
 ## Otros límites conocidos
 
 - Claves JSON entre comillas (`{"password": "…"`): el patrón kv exige una clave
@@ -114,6 +124,8 @@ empezaría a redactar hashes, SHAs de git y datos codificados legítimos.
   formato de token conocido (`sk-…`, `ghp_…`) sí quedan redactados por los
   patrones específicos.
 - Valores kv cortos sin comillas (<6 chars) no se redactan (falsos positivos).
+- Valores kv sin comillas con espacios, comas, punto y coma o comillas: solo se
+  redacta la porción hasta el primer delimitador (ver «Límite de delimitadores»).
 - Secretos en binarios, URLs con querystring exótico o formatos no listados
   arriba no están cubiertos.
 - **Exposición residual en `state.json` (fuera del alcance de #119)**: `state.json`

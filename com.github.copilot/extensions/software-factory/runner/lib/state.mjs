@@ -180,13 +180,17 @@ const SECRET_PATTERNS = [
   // Entrada [regex, replacement]: conserva clave y separador ($1$2).
   [/\b([A-Za-z0-9_-]*(?:pass(?:word|wd)?|pwd|secret|token|api[-_]?key|apikey|access[-_]?key|accesskey|private[-_]?key|privatekey|client[-_]?secret|credential)[A-Za-z0-9_-]*)([ \t]*[=:][ \t]*)(?:"[^"\n]*"|'[^'\n]*'|[^\s"',;]{6,})/gi, "$1$2[REDACTED]"],
   // Par clave-valor genérico: "api_key=...", "access_token: ...", "password=..."
-  /\b(api[_-]?key|access[_-]?token|auth[_-]?token|secret|password|passwd|pwd)\s*[=:]\s*\S{12,}/gi,
+  // El lookahead evita re-redactar el valor "[REDACTED]" que ya produjo el kv
+  // con prefijo de #190 cuando va seguido de >=12 chars sin espacio.
+  /\b(api[_-]?key|access[_-]?token|auth[_-]?token|secret|password|passwd|pwd)\s*[=:]\s*(?!\[REDACTED\])\S{12,}/gi,
   // Blobs base64 largos (heurística; límite documentado en docs/logging.md).
   // Issue #190: NO decodifica: detecta por longitud (>=64) + charset [A-Za-z0-9+/]
   // y exige al menos un char base64-específico (+, /) o padding (=) para no
   // confundir con hashes hex puros. Un base64 corto o puramente alfanumérico
-  // (<64 o sin +//=) NO se detecta.
-  /(?<![A-Za-z0-9+/=])(?=[A-Za-z0-9+/]*[+/=])[A-Za-z0-9+/]{64,}={0,2}(?![A-Za-z0-9+/=])/g,
+  // (<64 o sin +//=) NO se detecta. El borde izquierdo excluye [A-Za-z0-9+/]
+  // (no empezar a mitad de blob) pero NO excluye "=", de modo que la forma
+  // KEY=<blob> sin espacio también se detecta.
+  /(?<![A-Za-z0-9+/])(?=[A-Za-z0-9+/]*[+/=])[A-Za-z0-9+/]{64,}={0,2}(?![A-Za-z0-9+/=])/g,
 ];
 
 export function redactSecrets(msg) {
