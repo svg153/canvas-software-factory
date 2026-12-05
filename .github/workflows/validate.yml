@@ -35,6 +35,8 @@ jobs:
           node --input-type=module -e "import fs from 'node:fs'; const m = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + '/sf-ext/canvas.json', 'utf8')); if (m.id !== 'software-factory' || m.main !== 'extension.mjs') process.exit(1)"
       - name: Install E2E dependencies (root package.json; no lockfile by repo policy)
         run: npm install
+      - name: Run pre-commit hook tests (husky/lint-staged/eslint/prettier)
+        run: node --test tests/precommit-tests.mjs
       - name: Install Playwright chromium
         run: npx playwright install --with-deps chromium
       - name: Run canvas E2E tests (standalone server + real browser)

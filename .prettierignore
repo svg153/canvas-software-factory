@@ -1,0 +1,7 @@
+node_modules
+dist
+artifacts
+.software-factory
+.impeccable
+package-lock.json
+*.log

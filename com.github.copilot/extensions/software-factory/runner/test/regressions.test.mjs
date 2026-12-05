@@ -12,13 +12,37 @@ import { request as httpRequest } from "node:http";
 import { createFactoryServer } from "../lib/http.mjs";
 import { createRepoAllowlist } from "../lib/allowlist.mjs";
 import { symlink } from "node:fs/promises";
-import { createIssuesFromDraft, isTransientIssueError, projectItemAddArgs, readRepoInventory, repoSlug } from "../lib/gh.mjs";
-import { initRunnerArgs, ideaRunnerArgs, intakeRunnerArgs, startGuardError } from "../lib/actions.mjs";
-import { unclaimedIssues, failedTasks, loadState, saveState, updateState, withStateLock, paths, newTask, writeWorkOrder } from "../lib/state.mjs";
+import {
+  createIssuesFromDraft,
+  isTransientIssueError,
+  projectItemAddArgs,
+  readRepoInventory,
+  repoSlug,
+} from "../lib/gh.mjs";
+import {
+  initRunnerArgs,
+  ideaRunnerArgs,
+  intakeRunnerArgs,
+  startGuardError,
+} from "../lib/actions.mjs";
+import {
+  unclaimedIssues,
+  loadState,
+  saveState,
+  updateState,
+  withStateLock,
+  paths,
+  newTask,
+  writeWorkOrder,
+} from "../lib/state.mjs";
 import { bootstrapPrompt, discoverPrompt, grillPrompt, planPrompt } from "../lib/prompts.mjs";
 import { createInitPayload, renderState, routeWithRepo } from "../../ui.mjs";
 import { buildCanvasManifest } from "../../../../../tools/make-canvas-manifest.mjs";
-import { checkExternalLayout, validatePluginManifest, validateAgainstSchema } from "../../../../../tools/check-external-layout.mjs";
+import {
+  checkExternalLayout,
+  validatePluginManifest,
+  validateAgainstSchema,
+} from "../../../../../tools/check-external-layout.mjs";
 
 const execFileAsync = promisify(execFile);
 const execAsync = promisify(exec);
@@ -28,7 +52,8 @@ const runnerPath = join(extensionDir, "runner", "sf.mjs");
 
 // El token de acción se obtiene como la UI: leyendo el HTML servido por el propio servidor.
 async function actionTokenFrom(server) {
-  const token = (await (await fetch(`http://127.0.0.1:${server.address().port}/token`)).json()).token;
+  const token = (await (await fetch(`http://127.0.0.1:${server.address().port}/token`)).json())
+    .token;
   assert.ok(token, "/token debe entregar el token");
   return token;
 }
@@ -45,22 +70,38 @@ function closeServer(server) {
 
 test("builds the supported gh project item-add arguments", () => {
   assert.deepEqual(
-    projectItemAddArgs({ project_id: "17", project_owner: "project-org" }, "https://github.com/repo-org/app/issues/9"),
+    projectItemAddArgs(
+      { project_id: "17", project_owner: "project-org" },
+      "https://github.com/repo-org/app/issues/9",
+    ),
     [
-      "project", "item-add", "17",
-      "--owner", "project-org",
-      "--url", "https://github.com/repo-org/app/issues/9",
+      "project",
+      "item-add",
+      "17",
+      "--owner",
+      "project-org",
+      "--url",
+      "https://github.com/repo-org/app/issues/9",
     ],
   );
   assert.deepEqual(
-    projectItemAddArgs({ project_id: "17", repo: "repo-org/app" }, "https://github.com/repo-org/app/issues/9"),
+    projectItemAddArgs(
+      { project_id: "17", repo: "repo-org/app" },
+      "https://github.com/repo-org/app/issues/9",
+    ),
     [
-      "project", "item-add", "17",
-      "--owner", "repo-org",
-      "--url", "https://github.com/repo-org/app/issues/9",
+      "project",
+      "item-add",
+      "17",
+      "--owner",
+      "repo-org",
+      "--url",
+      "https://github.com/repo-org/app/issues/9",
     ],
   );
-  assert.throws(() => projectItemAddArgs({ project_id: "17" }, "https://github.com/org/repo/issues/9"));
+  assert.throws(() =>
+    projectItemAddArgs({ project_id: "17" }, "https://github.com/org/repo/issues/9"),
+  );
 });
 
 test("uses one selected repository for state, SSE, and action routes", async (t) => {
@@ -87,20 +128,29 @@ test("uses one selected repository for state, SSE, and action routes", async (t)
       accesses.push(repo);
       return { repo, actionName, input };
     },
-    subscribe: (repo) => { subscription = repo; },
+    subscribe: (repo) => {
+      subscription = repo;
+    },
   });
   await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
-  t.after(() => new Promise((resolveClose, reject) => {
-    server.close((error) => error ? reject(error) : resolveClose());
-  }));
+  t.after(
+    () =>
+      new Promise((resolveClose, reject) => {
+        server.close((error) => (error ? reject(error) : resolveClose()));
+      }),
+  );
   const address = server.address();
   const baseUrl = `http://127.0.0.1:${address.port}`;
 
   const tk = await actionTokenFrom(server);
-  const stateResponse = await fetch(`${baseUrl}${routeWithRepo("/state", selectedRepo)}`, { headers: { "x-sf-token": tk } });
+  const stateResponse = await fetch(`${baseUrl}${routeWithRepo("/state", selectedRepo)}`, {
+    headers: { "x-sf-token": tk },
+  });
   assert.equal((await stateResponse.json()).repo, canonicalRepo);
 
-  const eventsResponse = await fetch(`${baseUrl}${routeWithRepo("/events", selectedRepo)}&token=${tk}`);
+  const eventsResponse = await fetch(
+    `${baseUrl}${routeWithRepo("/events", selectedRepo)}&token=${tk}`,
+  );
   const reader = eventsResponse.body.getReader();
   const firstEvent = await reader.read();
   assert.equal(JSON.parse(new TextDecoder().decode(firstEvent.value).slice(6)).repo, canonicalRepo);
@@ -120,9 +170,18 @@ test("uses one selected repository for state, SSE, and action routes", async (t)
   assert.deepEqual(accesses, [canonicalRepo, canonicalRepo, canonicalRepo]);
   assert.deepEqual(watches, [canonicalRepo, canonicalRepo]);
 
-  assert.equal(routeWithRepo("/state", selectedRepo), `/state?repo=${encodeURIComponent(selectedRepo)}`);
-  assert.equal(routeWithRepo("/events", selectedRepo), `/events?repo=${encodeURIComponent(selectedRepo)}`);
-  assert.equal(routeWithRepo("/action", selectedRepo), `/action?repo=${encodeURIComponent(selectedRepo)}`);
+  assert.equal(
+    routeWithRepo("/state", selectedRepo),
+    `/state?repo=${encodeURIComponent(selectedRepo)}`,
+  );
+  assert.equal(
+    routeWithRepo("/events", selectedRepo),
+    `/events?repo=${encodeURIComponent(selectedRepo)}`,
+  );
+  assert.equal(
+    routeWithRepo("/action", selectedRepo),
+    `/action?repo=${encodeURIComponent(selectedRepo)}`,
+  );
 });
 
 test("passes the form Project owner through the action route to runner arguments", async (t) => {
@@ -151,9 +210,12 @@ test("passes the form Project owner through the action route to runner arguments
     subscribe() {},
   });
   await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
-  t.after(() => new Promise((resolveClose, reject) => {
-    server.close((error) => error ? reject(error) : resolveClose());
-  }));
+  t.after(
+    () =>
+      new Promise((resolveClose, reject) => {
+        server.close((error) => (error ? reject(error) : resolveClose()));
+      }),
+  );
   const response = await fetch(`http://127.0.0.1:${server.address().port}/action`, {
     method: "POST",
     headers: {
@@ -165,17 +227,33 @@ test("passes the form Project owner through the action route to runner arguments
   const result = await response.json();
   assert.equal(result.actionName, "init");
   assert.deepEqual(result.args, [
-    "init", "C:\\session\\workspace",
-    "--repo", "repo-org/app",
-    "--project", "17",
-    "--project-owner", "project-org",
-    "--rounds", "4",
+    "init",
+    "C:\\session\\workspace",
+    "--repo",
+    "repo-org/app",
+    "--project",
+    "17",
+    "--project-owner",
+    "project-org",
+    "--rounds",
+    "4",
   ]);
 });
 
 test("#88: initRunnerArgs añade --force solo cuando input.force", () => {
-  assert.deepEqual(initRunnerArgs("C:\\repo", { repo: "o/r", force: true }), ["init", "C:\\repo", "--repo", "o/r", "--force"]);
-  assert.deepEqual(initRunnerArgs("C:\\repo", { repo: "o/r" }), ["init", "C:\\repo", "--repo", "o/r"]);
+  assert.deepEqual(initRunnerArgs("C:\\repo", { repo: "o/r", force: true }), [
+    "init",
+    "C:\\repo",
+    "--repo",
+    "o/r",
+    "--force",
+  ]);
+  assert.deepEqual(initRunnerArgs("C:\\repo", { repo: "o/r" }), [
+    "init",
+    "C:\\repo",
+    "--repo",
+    "o/r",
+  ]);
 });
 
 test("#88: /action difunde code y message de errores con .code propio", async (t) => {
@@ -190,9 +268,12 @@ test("#88: /action difunde code y message de errores con .code propio", async (t
     subscribe() {},
   });
   await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
-  t.after(() => new Promise((resolveClose, reject) => {
-    server.close((error) => error ? reject(error) : resolveClose());
-  }));
+  t.after(
+    () =>
+      new Promise((resolveClose, reject) => {
+        server.close((error) => (error ? reject(error) : resolveClose()));
+      }),
+  );
   const response = await fetch(`http://127.0.0.1:${server.address().port}/action`, {
     method: "POST",
     headers: {
@@ -219,9 +300,12 @@ test("#88: errores sin .code siguen cayendo al código genérico sf_solicitud_fa
     subscribe() {},
   });
   await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
-  t.after(() => new Promise((resolveClose, reject) => {
-    server.close((error) => error ? reject(error) : resolveClose());
-  }));
+  t.after(
+    () =>
+      new Promise((resolveClose, reject) => {
+        server.close((error) => (error ? reject(error) : resolveClose()));
+      }),
+  );
   const response = await fetch(`http://127.0.0.1:${server.address().port}/action`, {
     method: "POST",
     headers: {
@@ -232,7 +316,11 @@ test("#88: errores sin .code siguen cayendo al código genérico sf_solicitud_fa
   });
   const result = await response.json();
   assert.equal(result.error, "sf_solicitud_fallida");
-  assert.equal("message" in result, false, "errores sin code no deben difundir su message (posibles rutas internas)");
+  assert.equal(
+    "message" in result,
+    false,
+    "errores sin code no deben difundir su message (posibles rutas internas)",
+  );
 });
 
 test("does not re-emit issue implementations across rounds or legacy task shapes", () => {
@@ -255,9 +343,12 @@ test("persists created issues before a later failure so retry skips them", async
   t.after(() => rm(tempDir, { recursive: true, force: true }));
   const softwareFactoryDir = join(tempDir, ".software-factory");
   await mkdir(softwareFactoryDir);
-  await writeFile(join(softwareFactoryDir, "issues-draft.json"), JSON.stringify({
-    issues: [{ title: "First" }, { title: "Second" }],
-  }));
+  await writeFile(
+    join(softwareFactoryDir, "issues-draft.json"),
+    JSON.stringify({
+      issues: [{ title: "First" }, { title: "Second" }],
+    }),
+  );
 
   const state = { repo_path: tempDir, repo: "org/repo", project_id: "", issues: [] };
   let persistedIssues = [];
@@ -276,9 +367,15 @@ test("persists created issues before a later failure so retry skips them", async
   };
 
   const first = await createIssuesFromDraft(state, { runGh: simulatedGh, persistState: persist });
-  assert.deepEqual(first.failures.map((f) => f.title), ["Second"]);
+  assert.deepEqual(
+    first.failures.map((f) => f.title),
+    ["Second"],
+  );
   assert.match(first.failures[0].error, /simulated gh create failure/);
-  assert.deepEqual(persistedIssues.map((issue) => issue.title), ["First"]);
+  assert.deepEqual(
+    persistedIssues.map((issue) => issue.title),
+    ["First"],
+  );
 
   state.issues = persistedIssues;
   assert.equal(state.issue_failures.Second.error, "simulated gh create failure");
@@ -294,21 +391,30 @@ test("persists created issues before a later failure so retry skips them", async
     persistState: persist,
   });
   assert.deepEqual(retriedTitles, ["Second"]);
-  assert.deepEqual(created.map((issue) => issue.title), ["Second"]);
-  assert.deepEqual(state.issues.map((issue) => issue.title), ["First", "Second"]);
+  assert.deepEqual(
+    created.map((issue) => issue.title),
+    ["Second"],
+  );
+  assert.deepEqual(
+    state.issues.map((issue) => issue.title),
+    ["First", "Second"],
+  );
 });
 
 test("missing labels are auto-created before issue create and failures never abort the phase", async (t) => {
   const tempDir = await mkdtemp(join(tmpdir(), "sf-labels-"));
   t.after(() => rm(tempDir, { recursive: true, force: true }));
   await mkdir(join(tempDir, ".software-factory"));
-  await writeFile(join(tempDir, ".software-factory", "issues-draft.json"), JSON.stringify({
-    issues: [
-      { title: "A", labels: ["brand-new", "-evil"] },
-      { title: "B", labels: ["brand-new"] },
-      { title: "C" },
-    ],
-  }));
+  await writeFile(
+    join(tempDir, ".software-factory", "issues-draft.json"),
+    JSON.stringify({
+      issues: [
+        { title: "A", labels: ["brand-new", "-evil"] },
+        { title: "B", labels: ["brand-new"] },
+        { title: "C" },
+      ],
+    }),
+  );
   const state = { repo_path: tempDir, repo: "org/repo", project_id: "", issues: [] };
   const calls = [];
   const runGh = async (args) => {
@@ -323,8 +429,14 @@ test("missing labels are auto-created before issue create and failures never abo
   assert.deepEqual(labelCalls[0].slice(0, 3), ["label", "create", "brand-new"]);
   assert.ok(labelCalls[0].includes("--force"));
   assert.ok(calls.findIndex((c) => c[0] === "label") < calls.findIndex((c) => c[0] === "issue"));
-  assert.deepEqual(created.map((i) => i.title), ["A", "C"]);
-  assert.deepEqual(created.failures.map((f) => f.title), ["B"]);
+  assert.deepEqual(
+    created.map((i) => i.title),
+    ["A", "C"],
+  );
+  assert.deepEqual(
+    created.failures.map((f) => f.title),
+    ["B"],
+  );
   assert.match(state.notes, /label inválido omitido/);
   assert.match(state.notes, /issue create failed for "B" \(determinista\): boom/);
 
@@ -336,10 +448,19 @@ test("missing labels are auto-created before issue create and failures never abo
 
 test("init rejects invalid repo, project and project-owner early", async (t) => {
   const runnerPath = join(dirname(fileURLToPath(import.meta.url)), "..", "sf.mjs");
-  for (const bad of [["--repo", "-x/y"], ["--repo", "nope"], ["--repo", "org/repo", "--project", "-1"], ["--repo", "org/repo", "--project", "abc"], ["--repo", "org/repo", "--project-owner", "-bad"]]) {
+  for (const bad of [
+    ["--repo", "-x/y"],
+    ["--repo", "nope"],
+    ["--repo", "org/repo", "--project", "-1"],
+    ["--repo", "org/repo", "--project", "abc"],
+    ["--repo", "org/repo", "--project-owner", "-bad"],
+  ]) {
     const repoPath = await mkdtemp(join(tmpdir(), "sf-init-bad-"));
     t.after(() => rm(repoPath, { recursive: true, force: true }));
-    await assert.rejects(execFileAsync(process.execPath, [runnerPath, "init", repoPath, ...bad]), (e) => e.code === 1 && /inválido/.test(e.stderr));
+    await assert.rejects(
+      execFileAsync(process.execPath, [runnerPath, "init", repoPath, ...bad]),
+      (e) => e.code === 1 && /inválido/.test(e.stderr),
+    );
     assert.equal(existsSync(join(repoPath, ".software-factory", "state.json")), false);
   }
 });
@@ -350,34 +471,56 @@ test("created issue is added to the Project with the right owner and URL", async
   const tempDir = await mkdtemp(join(tmpdir(), "sf-item-add-"));
   t.after(() => rm(tempDir, { recursive: true, force: true }));
   await mkdir(join(tempDir, ".software-factory"));
-  await writeFile(join(tempDir, ".software-factory", "issues-draft.json"),
-    JSON.stringify({ issues: [{ title: "Alpha" }] }));
+  await writeFile(
+    join(tempDir, ".software-factory", "issues-draft.json"),
+    JSON.stringify({ issues: [{ title: "Alpha" }] }),
+  );
 
-  const state = { repo_path: tempDir, repo: "org/repo", project_id: "17", project_owner: "project-org", issues: [] };
+  const state = {
+    repo_path: tempDir,
+    repo: "org/repo",
+    project_id: "17",
+    project_owner: "project-org",
+    issues: [],
+  };
   const calls = [];
   const runGh = async (args) => {
     calls.push(args);
     if (args[0] === "issue") return "https://github.com/org/repo/issues/42";
     return "{}\n";
   };
-  let saves = 0;
-  const created = await createIssuesFromDraft(state, { runGh, persistState: async () => { saves += 1; } });
+  const created = await createIssuesFromDraft(state, {
+    runGh,
+    persistState: async () => {
+      /* no-op */
+    },
+  });
 
   assert.equal(created.length, 1);
   assert.equal(calls.length, 2, "tras crear la issue se invoca project item-add");
-  assert.deepEqual(calls[1], [
-    "project", "item-add", "17",
-    "--owner", "project-org",
-    "--url", "https://github.com/org/repo/issues/42",
-  ], "item-add usa el project_id, owner y URL de la issue recien creada");
+  assert.deepEqual(
+    calls[1],
+    [
+      "project",
+      "item-add",
+      "17",
+      "--owner",
+      "project-org",
+      "--url",
+      "https://github.com/org/repo/issues/42",
+    ],
+    "item-add usa el project_id, owner y URL de la issue recien creada",
+  );
 });
 
 test("project item-add failure keeps the issue persisted and notes it", async (t) => {
   const tempDir = await mkdtemp(join(tmpdir(), "sf-item-add-fail-"));
   t.after(() => rm(tempDir, { recursive: true, force: true }));
   await mkdir(join(tempDir, ".software-factory"));
-  await writeFile(join(tempDir, ".software-factory", "issues-draft.json"),
-    JSON.stringify({ issues: [{ title: "Alpha" }] }));
+  await writeFile(
+    join(tempDir, ".software-factory", "issues-draft.json"),
+    JSON.stringify({ issues: [{ title: "Alpha" }] }),
+  );
 
   const state = { repo_path: tempDir, repo: "org/repo", project_id: "17", issues: [] };
   const snapshots = [];
@@ -387,17 +530,34 @@ test("project item-add failure keeps the issue persisted and notes it", async (t
   };
   const created = await createIssuesFromDraft(state, {
     runGh,
-    persistState: async () => { snapshots.push({ issues: state.issues.map((i) => ({ ...i })), notes: state.notes || "" }); },
+    persistState: async () => {
+      snapshots.push({ issues: state.issues.map((i) => ({ ...i })), notes: state.notes || "" });
+    },
   });
 
   // El fallo de item-add NO aborta la fabrica: la issue queda creada y persistida.
-  assert.deepEqual(created.map((i) => i.number), [7]);
-  assert.deepEqual(state.issues.map((i) => i.number), [7], "la issue se conserva pese al fallo de item-add");
+  assert.deepEqual(
+    created.map((i) => i.number),
+    [7],
+  );
+  assert.deepEqual(
+    state.issues.map((i) => i.number),
+    [7],
+    "la issue se conserva pese al fallo de item-add",
+  );
   assert.match(state.notes, /project add failed for #7: project not visible/);
   // owner derivado de state.repo cuando no hay project_owner
   const last = snapshots.at(-1);
-  assert.deepEqual(last.issues.map((i) => i.number), [7], "la persistencia posterior al fallo incluye la issue");
-  assert.match(last.notes, /project add failed for #7/, "la nota del fallo queda en la ultima persistencia");
+  assert.deepEqual(
+    last.issues.map((i) => i.number),
+    [7],
+    "la persistencia posterior al fallo incluye la issue",
+  );
+  assert.match(
+    last.notes,
+    /project add failed for #7/,
+    "la nota del fallo queda en la ultima persistencia",
+  );
 });
 
 class FakeElement {
@@ -446,14 +606,19 @@ test("renders untrusted task and issue content as text and rejects script URLs",
   const doc = new FakeDocument(["status", "round", "pipeline", "tasks", "issues"]);
   const taskTitle = '<img src=x onerror="alert(1)">';
   const issueTitle = '<script>alert("xss")</script>';
-  renderState({
-    status: "running",
-    round: 1,
-    max_rounds: 3,
-    phase: "discover",
-    tasks: [{ phase: "discover", status: '<svg onload="alert(1)">', title: taskTitle, id: "<b>id</b>" }],
-    issues: [{ number: 9, title: issueTitle, url: "javascript:alert(1)" }],
-  }, doc);
+  renderState(
+    {
+      status: "running",
+      round: 1,
+      max_rounds: 3,
+      phase: "discover",
+      tasks: [
+        { phase: "discover", status: '<svg onload="alert(1)">', title: taskTitle, id: "<b>id</b>" },
+      ],
+      issues: [{ number: 9, title: issueTitle, url: "javascript:alert(1)" }],
+    },
+    doc,
+  );
 
   const taskTitleElement = doc.getElementById("tasks").children[0].children[1];
   assert.equal(taskTitleElement.textContent, taskTitle);
@@ -469,9 +634,16 @@ test("renders untrusted task and issue content as text and rejects script URLs",
 test("work order prompts emit the full complete command with the repo path", () => {
   const repoPath = "C:\\repos\\my factory";
   const state = { repo: "org/repo", repo_path: repoPath, round: 1 };
-  const task = { id: "r1-discover-01", round: 1, result_file: join(repoPath, ".software-factory", "results", "r1-discover-01.md") };
+  const task = {
+    id: "r1-discover-01",
+    round: 1,
+    result_file: join(repoPath, ".software-factory", "results", "r1-discover-01.md"),
+  };
   const prompt = discoverPrompt(state, task);
-  assert.match(prompt, new RegExp(`complete "${repoPath.replace(/[\\.*+^${}()|[\]\\]/g, "\\$&")}" r1-discover-01`));
+  assert.match(
+    prompt,
+    new RegExp(`complete "${repoPath.replace(/[\\.*+^${}()|[\]\\]/g, "\\$&")}" r1-discover-01`),
+  );
   assert.match(prompt, /node "[^"]*sf\.mjs" complete/);
 });
 
@@ -537,19 +709,36 @@ test("external layout passes the local partial check (official awesome-copilot g
   // + esquema Agent Plugins 1.0.0 vendido. El gate oficial completo no se ejecuta.
   const checker = await readFile(join(repoRoot, "tools", "check-external-layout.mjs"), "utf8");
   assert.match(checker, /Comprobaci[oó]n LOCAL y PARCIAL/, "el checker debe declararse parcial");
-  assert.match(checker, /gate oficial completo de awesome-copilot no se ejecuta/i,
-    "el checker debe dejar constancia de que el gate oficial no corre aquí");
-  assert.doesNotMatch(checker, /Layout externo OK \((gate|esquema Agent Plugins 1\.0\))/,
-    "el checker no puede anunciar conformidad completa que no valida");
+  assert.match(
+    checker,
+    /gate oficial completo de awesome-copilot no se ejecuta/i,
+    "el checker debe dejar constancia de que el gate oficial no corre aquí",
+  );
+  assert.doesNotMatch(
+    checker,
+    /Layout externo OK \((gate|esquema Agent Plugins 1\.0\))/,
+    "el checker no puede anunciar conformidad completa que no valida",
+  );
 
   const pluginManifest = await readFile(join(repoRoot, "plugin.json"), "utf8").then(JSON.parse);
-  assert.deepEqual(await validatePluginManifest(pluginManifest), [],
-    "plugin.json debe validar contra el esquema Agent Plugins 1.0.0 vendido");
-  assert.deepEqual(await checkExternalLayout(repoRoot), [],
-    "el repo debe pasar la comprobación parcial de layout/manifest");
-  assert.ok(pluginManifest.keywords.includes("canvas"), "keywords debe incluir 'canvas' para activar el gate de estructura");
+  assert.deepEqual(
+    await validatePluginManifest(pluginManifest),
+    [],
+    "plugin.json debe validar contra el esquema Agent Plugins 1.0.0 vendido",
+  );
+  assert.deepEqual(
+    await checkExternalLayout(repoRoot),
+    [],
+    "el repo debe pasar la comprobación parcial de layout/manifest",
+  );
+  assert.ok(
+    pluginManifest.keywords.includes("canvas"),
+    "keywords debe incluir 'canvas' para activar el gate de estructura",
+  );
   // runCanvasStructureGate exige com.github.copilot/extensions/<id>/extension.mjs versionado.
-  await readFile(join(repoRoot, "com.github.copilot", "extensions", "software-factory", "extension.mjs"));
+  await readFile(
+    join(repoRoot, "com.github.copilot", "extensions", "software-factory", "extension.mjs"),
+  );
   // Fuente canónica única: la antigua ruta raíz no debe contener una copia.
   await assert.rejects(
     readFile(join(repoRoot, "extensions", "software-factory", "extension.mjs")),
@@ -569,23 +758,75 @@ test("the vendored schema validator rejects manifests the old key-list check wou
   // Regresión: antes el checker solo miraba algunas claves y anunciaba "esquema
   // Agent Plugins 1.0" completo. Ahora valida tipos, nombre requerido/patrón,
   // const, additionalProperties anidados y palabras no soportadas, en abierto.
-  const schema = JSON.parse(await readFile(join(repoRoot, "tools", "schemas", "agent-plugins-1.0.0.plugin.schema.json"), "utf8"));
+  const schema = JSON.parse(
+    await readFile(
+      join(repoRoot, "tools", "schemas", "agent-plugins-1.0.0.plugin.schema.json"),
+      "utf8",
+    ),
+  );
   const good = {
     $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
     name: "software-factory",
     keywords: ["canvas"],
     extensions: { "com.github.copilot": { logo: "assets/preview.png" } },
   };
-  assert.deepEqual(validateAgainstSchema(good, schema, "$"), [], "el esquema vendido debe aceptar un manifest válido");
-  assert.ok(validateAgainstSchema({ ...good, name: "Bad_Name" }, schema, "$").some((e) => /patrón/.test(e)), "name con mayúsculas/guion bajo viola el patrón");
-  assert.ok(validateAgainstSchema({ ...good, name: "a--b" }, schema, "$").some((e) => /patrón/.test(e)), "name con '--' viola el patrón");
-  assert.ok(validateAgainstSchema({ ...good, $schema: "https://example.com/other.json" }, schema, "$").some((e) => /exactamente/.test(e)), "$schema debe coincidir con el const");
-  assert.ok(validateAgainstSchema({ keywords: "canvas", name: "ok" }, schema, "$").some((e) => /requerido/.test(e)), "falta $schema requerido");
-  assert.ok(validateAgainstSchema({ ...good, version: 1 }, schema, "$").some((e) => /tipo esperado 'string'/.test(e)), "version debe ser string");
-  assert.ok(validateAgainstSchema({ ...good, author: { name: "x", twitter: "y" } }, schema, "$").some((e) => /no permitido 'twitter'/.test(e)), "author rechaza campos extra");
-  assert.ok(validateAgainstSchema({ ...good, keywords: ["canvas", 42] }, schema, "$").some((e) => /keywords\[1\]/.test(e)), "keywords items string");
-  assert.ok(validateAgainstSchema({ ...good, extensions: { "com.github.copilot": "logo.png" } }, schema, "$").some((e) => /tipo esperado 'object'/.test(e)), "namespaces deben ser object");
-  assert.ok(validateAgainstSchema(good, { type: "object", unknownKeyword: true }, "$").some((e) => /no soportada/.test(e)), "palabras no soportadas fallan en abierto");
+  assert.deepEqual(
+    validateAgainstSchema(good, schema, "$"),
+    [],
+    "el esquema vendido debe aceptar un manifest válido",
+  );
+  assert.ok(
+    validateAgainstSchema({ ...good, name: "Bad_Name" }, schema, "$").some((e) => /patrón/.test(e)),
+    "name con mayúsculas/guion bajo viola el patrón",
+  );
+  assert.ok(
+    validateAgainstSchema({ ...good, name: "a--b" }, schema, "$").some((e) => /patrón/.test(e)),
+    "name con '--' viola el patrón",
+  );
+  assert.ok(
+    validateAgainstSchema({ ...good, $schema: "https://example.com/other.json" }, schema, "$").some(
+      (e) => /exactamente/.test(e),
+    ),
+    "$schema debe coincidir con el const",
+  );
+  assert.ok(
+    validateAgainstSchema({ keywords: "canvas", name: "ok" }, schema, "$").some((e) =>
+      /requerido/.test(e),
+    ),
+    "falta $schema requerido",
+  );
+  assert.ok(
+    validateAgainstSchema({ ...good, version: 1 }, schema, "$").some((e) =>
+      /tipo esperado 'string'/.test(e),
+    ),
+    "version debe ser string",
+  );
+  assert.ok(
+    validateAgainstSchema({ ...good, author: { name: "x", twitter: "y" } }, schema, "$").some((e) =>
+      /no permitido 'twitter'/.test(e),
+    ),
+    "author rechaza campos extra",
+  );
+  assert.ok(
+    validateAgainstSchema({ ...good, keywords: ["canvas", 42] }, schema, "$").some((e) =>
+      /keywords\[1\]/.test(e),
+    ),
+    "keywords items string",
+  );
+  assert.ok(
+    validateAgainstSchema(
+      { ...good, extensions: { "com.github.copilot": "logo.png" } },
+      schema,
+      "$",
+    ).some((e) => /tipo esperado 'object'/.test(e)),
+    "namespaces deben ser object",
+  );
+  assert.ok(
+    validateAgainstSchema(good, { type: "object", unknownKeyword: true }, "$").some((e) =>
+      /no soportada/.test(e),
+    ),
+    "palabras no soportadas fallan en abierto",
+  );
 });
 
 test("schema audit visits the whole tree even when the instance omits the field", () => {
@@ -601,11 +842,22 @@ test("schema audit visits the whole tree even when the instance omits the field"
     },
   };
   const errors = validateAgainstSchema({ name: "ok", tags: [] }, schema, "$");
-  assert.ok(errors.some((e) => e.includes("properties.optional: palabra de esquema 'deprecated' no soportada")),
-    "keyword desconocida en un campo opcional AUSENTE debe fallar");
-  assert.ok(errors.some((e) => e.includes("properties.tags.items: palabra de esquema 'unevaluatedItems' no soportada")),
-    "keyword desconocida en items de un array VACIO debe fallar");
-  assert.ok(!errors.some((e) => /'type'|'properties'|'items'/.test(e)), "sin falsos positivos sobre palabras soportadas");
+  assert.ok(
+    errors.some((e) =>
+      e.includes("properties.optional: palabra de esquema 'deprecated' no soportada"),
+    ),
+    "keyword desconocida en un campo opcional AUSENTE debe fallar",
+  );
+  assert.ok(
+    errors.some((e) =>
+      e.includes("properties.tags.items: palabra de esquema 'unevaluatedItems' no soportada"),
+    ),
+    "keyword desconocida en items de un array VACIO debe fallar",
+  );
+  assert.ok(
+    !errors.some((e) => /'type'|'properties'|'items'/.test(e)),
+    "sin falsos positivos sobre palabras soportadas",
+  );
 });
 
 test("layout check treats only ENOENT as absence and propagates other read errors", async (t) => {
@@ -616,16 +868,31 @@ test("layout check treats only ENOENT as absence and propagates other read error
 
   // Ausencia real (ENOENT): se reporta como error de layout, sin lanzar.
   const missing = await checkExternalLayout(dir);
-  assert.ok(missing.some((e) => /falta software-factory\/extension\.mjs/.test(e)), "ENOENT se reporta como ausencia");
-  assert.ok(missing.some((e) => /falta skills\/software-factory\/SKILL\.md/.test(e)), "SKILL.md ausente se reporta como ausencia");
+  assert.ok(
+    missing.some((e) => /falta software-factory\/extension\.mjs/.test(e)),
+    "ENOENT se reporta como ausencia",
+  );
+  assert.ok(
+    missing.some((e) => /falta skills\/software-factory\/SKILL\.md/.test(e)),
+    "SKILL.md ausente se reporta como ausencia",
+  );
 
   // extension.mjs como DIRECTORIO: lectura falla con EISDIR/EPERM, no es
   // ausencia; debe propagarse en lugar de contarse como error de layout.
-  await mkdir(join(dir, "com.github.copilot", "extensions", "software-factory", "extension.mjs"), { recursive: true });
-  await assert.rejects(checkExternalLayout(dir), (error) => {
-    assert.ok(["EISDIR", "EPERM", "ENOTDIR"].includes(error.code), `se esperaba un error de lectura propagado, recibido ${error.code}`);
-    return true;
-  }, "un error de lectura que no es ENOENT debe propagarse");
+  await mkdir(join(dir, "com.github.copilot", "extensions", "software-factory", "extension.mjs"), {
+    recursive: true,
+  });
+  await assert.rejects(
+    checkExternalLayout(dir),
+    (error) => {
+      assert.ok(
+        ["EISDIR", "EPERM", "ENOTDIR"].includes(error.code),
+        `se esperaba un error de lectura propagado, recibido ${error.code}`,
+      );
+      return true;
+    },
+    "un error de lectura que no es ENOENT debe propagarse",
+  );
 });
 
 test("vendored schema ships its Apache-2.0 license copy and third-party notice", async () => {
@@ -633,13 +900,28 @@ test("vendored schema ships its Apache-2.0 license copy and third-party notice",
   // (agentplugins/agent-plugins-spec); su copia y el aviso de terceros deben
   // versionarse junto a él. El código propio sigue siendo MIT (LICENSE raíz).
   const schemaDir = join(repoRoot, "tools", "schemas");
-  assert.ok(existsSync(join(schemaDir, "agent-plugins-1.0.0.plugin.schema.json")), "el esquema vendido debe existir");
+  assert.ok(
+    existsSync(join(schemaDir, "agent-plugins-1.0.0.plugin.schema.json")),
+    "el esquema vendido debe existir",
+  );
   const license = await readFile(join(schemaDir, "LICENSE-Apache-2.0.txt"), "utf8");
   assert.match(license, /Apache License\s*\n\s*Version 2\.0/, "copia textual de Apache-2.0");
   const notice = await readFile(join(schemaDir, "NOTICE.md"), "utf8");
-  assert.match(notice, /agentplugins\/agent-plugins-spec/, "NOTICE identifica el proyecto de origen");
-  assert.match(notice, /schemas\/1\.0\.0\/plugin\.schema\.json/, "NOTICE identifica la ruta upstream");
-  assert.match(notice, /agent-plugins-1\.0\.0\.plugin\.schema\.json/, "NOTICE identifica el archivo vendido");
+  assert.match(
+    notice,
+    /agentplugins\/agent-plugins-spec/,
+    "NOTICE identifica el proyecto de origen",
+  );
+  assert.match(
+    notice,
+    /schemas\/1\.0\.0\/plugin\.schema\.json/,
+    "NOTICE identifica la ruta upstream",
+  );
+  assert.match(
+    notice,
+    /agent-plugins-1\.0\.0\.plugin\.schema\.json/,
+    "NOTICE identifica el archivo vendido",
+  );
   assert.match(notice, /Apache License 2\.0|Apache-2\.0/, "NOTICE declara la licencia Apache-2.0");
   assert.match(notice, /MIT/, "NOTICE preserva la licencia MIT del código propio");
 });
@@ -663,11 +945,12 @@ test("POST /action rejects missing or wrong CSRF token and accepts the HTML-expo
   const token = await actionTokenFrom(server);
   assert.match(token, /^[0-9a-f]{48}$/);
 
-  const post = (headers) => fetch(`${baseUrl}/action`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...headers },
-    body: JSON.stringify({ actionName: "pause", input: {} }),
-  });
+  const post = (headers) =>
+    fetch(`${baseUrl}/action`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify({ actionName: "pause", input: {} }),
+    });
 
   let response = await post({});
   assert.equal(response.status, 403);
@@ -719,24 +1002,37 @@ test("loopback server validates Host/Origin, caps bodies and hides paths", async
   const baseUrl = `http://127.0.0.1:${port}`;
   const token = await actionTokenFrom(server);
   const body = (actionName) => JSON.stringify({ actionName, input: {} });
-  const post = (headers, payload = body("pause")) => fetch(`${baseUrl}/action`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-sf-token": token, ...headers },
-    body: payload,
-  });
-  // fetch no permite forjar Host; http.request sí.
-  const rawRequest = (headers, payload) => new Promise((resolveReq, reject) => {
-    const req = httpRequest({ host: "127.0.0.1", port, path: "/", method: payload ? "POST" : "GET", headers }, (res) => {
-      let text = "";
-      res.on("data", (chunk) => { text += chunk; });
-      res.on("end", () => resolveReq({ status: res.statusCode, text, headers: res.headers }));
+  const post = (headers, payload = body("pause")) =>
+    fetch(`${baseUrl}/action`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-sf-token": token, ...headers },
+      body: payload,
     });
-    req.on("error", reject);
-    req.end(payload);
-  });
+  // fetch no permite forjar Host; http.request sí.
+  const rawRequest = (headers, payload) =>
+    new Promise((resolveReq, reject) => {
+      const req = httpRequest(
+        { host: "127.0.0.1", port, path: "/", method: payload ? "POST" : "GET", headers },
+        (res) => {
+          let text = "";
+          res.on("data", (chunk) => {
+            text += chunk;
+          });
+          res.on("end", () => resolveReq({ status: res.statusCode, text, headers: res.headers }));
+        },
+      );
+      req.on("error", reject);
+      req.end(payload);
+    });
 
-  { const r0 = await post({}); assert.equal(r0.status, 200, await r0.text()); }
-  { const r1 = await post({ Origin: `http://localhost:${port}` }); assert.equal(r1.status, 200, await r1.text()); }
+  {
+    const r0 = await post({});
+    assert.equal(r0.status, 200, await r0.text());
+  }
+  {
+    const r1 = await post({ Origin: `http://localhost:${port}` });
+    assert.equal(r1.status, 200, await r1.text());
+  }
   assert.equal((await post({ Origin: baseUrl, "Sec-Fetch-Site": "same-origin" })).status, 200);
 
   let response = await post({ Origin: "https://evil.example" });
@@ -749,11 +1045,17 @@ test("loopback server validates Host/Origin, caps bodies and hides paths", async
   const forgedPage = await rawRequest({ Host: `evil.example:${port}` });
   assert.equal(forgedPage.status, 403);
   assert.ok(!forgedPage.text.includes(token));
-  const forgedAction = await rawRequest({ Host: "evil.example", "x-sf-token": token, "Content-Type": "application/json" }, body("pause"));
+  const forgedAction = await rawRequest(
+    { Host: "evil.example", "x-sf-token": token, "Content-Type": "application/json" },
+    body("pause"),
+  );
   assert.equal(forgedAction.status, 403);
   assert.equal(applied.length, 3);
 
-  response = await post({}, JSON.stringify({ actionName: "pause", input: { pad: "x".repeat(70 * 1024) } }));
+  response = await post(
+    {},
+    JSON.stringify({ actionName: "pause", input: { pad: "x".repeat(70 * 1024) } }),
+  );
   assert.equal(response.status, 413);
 
   for (const bad of [await post({}, "{no-json"), await post({}, body("boom"))]) {
@@ -805,7 +1107,11 @@ test("full CLI cycle ends done at max_rounds without extra-round tasks", async (
   assert.equal(after.status, "done");
   assert.deepEqual(after.tasks, []);
   assert.match(after.hint, /init/);
-  assert.equal((await loadState(repo)).tasks.length, before, "next no debe emitir tareas tras done");
+  assert.equal(
+    (await loadState(repo)).tasks.length,
+    before,
+    "next no debe emitir tareas tras done",
+  );
 });
 
 test("next --print-prompt prints only the work order; JSON mode unchanged; exit 3 when nothing to print", async (t) => {
@@ -818,7 +1124,10 @@ test("next --print-prompt prints only the work order; JSON mode unchanged; exit 
   await run("init", repo, "--repo", "org/repo", "--rounds", "1");
   // pausada: stdout vacío, exit 3, hint por stderr
   await run("pause", repo);
-  await assert.rejects(run("next", repo, "--print-prompt"), (e) => e.code === 3 && e.stdout === "" && /start/.test(e.stderr));
+  await assert.rejects(
+    run("next", repo, "--print-prompt"),
+    (e) => e.code === 3 && e.stdout === "" && /start/.test(e.stderr),
+  );
   await run("start", repo);
 
   const json = JSON.parse((await run("next", repo)).stdout);
@@ -827,7 +1136,10 @@ test("next --print-prompt prints only the work order; JSON mode unchanged; exit 
   assert.equal(plain.stdout, json.tasks[0].prompt);
   const byId = await run("next", repo, "--print-prompt", "--task", json.tasks[0].id);
   assert.equal(byId.stdout, json.tasks[0].prompt);
-  await assert.rejects(run("next", repo, "--print-prompt", "--task", "nope"), (e) => e.code === 3 && e.stdout === "");
+  await assert.rejects(
+    run("next", repo, "--print-prompt", "--task", "nope"),
+    (e) => e.code === 3 && e.stdout === "",
+  );
 });
 
 test("start right after completing a phase's last task does not re-emit it", async (t) => {
@@ -874,14 +1186,11 @@ test("start refuses a finished factory and keeps status done", async (t) => {
   })();
   assert.equal(state.status, "done");
 
-  await assert.rejects(
-    execFileAsync(process.execPath, [runnerPath, "start", repo]),
-    (error) => {
-      assert.equal(error.code, 1);
-      assert.match(error.stderr, /ya terminó/);
-      return true;
-    },
-  );
+  await assert.rejects(execFileAsync(process.execPath, [runnerPath, "start", repo]), (error) => {
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, /ya terminó/);
+    return true;
+  });
   const after = await loadState(repo);
   assert.equal(after.status, "done", "start rechazado no debe reabrir la fábrica");
   assert.equal(after.tasks.length, 0, "start rechazado no debe emitir tareas");
@@ -897,7 +1206,12 @@ test("extension play guards a done factory via the shared startGuardError", asyn
 // cargado via NODE_OPTIONS=--import en el proceso del CLI. Registra llamadas, crea
 // issues con número incremental y tolera ruido en stderr con exit 0 (como gh real).
 // El código de producción no conoce ninguna variable de simulación.
-const fakeGhPreload = join(dirname(fileURLToPath(import.meta.url)), "..", "test-support", "fake-gh-preload.mjs");
+const fakeGhPreload = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "test-support",
+  "fake-gh-preload.mjs",
+);
 
 function ghEnv(tempDir, mode) {
   return {
@@ -911,7 +1225,10 @@ function ghEnv(tempDir, mode) {
 
 async function ghCalls(logPath) {
   if (!existsSync(logPath)) return [];
-  return (await readFile(logPath, "utf8")).split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  return (await readFile(logPath, "utf8"))
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l));
 }
 
 test("production code has no simulation hook: SF_FAKE_GH cannot exist outside tests", async () => {
@@ -928,7 +1245,11 @@ test("production code has no simulation hook: SF_FAKE_GH cannot exist outside te
   // (sustituido por el preload), no una puerta en el codigo: retirar la
   // simulacion no puede dejar entradas que bloqueen una ejecucion real.
   const preloadSource = await readFile(fakeGhPreload, "utf8");
-  assert.match(preloadSource, /syncBuiltinESMExports/, "el preload simula execFile sin tocar la produccion");
+  assert.match(
+    preloadSource,
+    /syncBuiltinESMExports/,
+    "el preload simula execFile sin tocar la produccion",
+  );
 });
 
 test("multi-round CLI with fake gh keeps issue numbers unique and claims only new round-2 issues", async (t) => {
@@ -936,7 +1257,8 @@ test("multi-round CLI with fake gh keeps issue numbers unique and claims only ne
   t.after(() => rm(tempDir, { recursive: true, force: true }));
   const repo = join(tempDir, "repo");
   await mkdir(repo);
-  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
+  const run = (...args) =>
+    execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
 
   await run("init", repo, "--repo", "org/repo", "--rounds", "2");
   await run("start", repo);
@@ -950,9 +1272,12 @@ test("multi-round CLI with fake gh keeps issue numbers unique and claims only ne
     for (const task of out.tasks || []) await run("complete", repo, task.id, "--force");
     if (!injectedRound2 && out.phase === "discover" && out.round === 2) {
       // Issue nueva en ronda 2: no debe reutilizar los números de la ronda 1.
-      await writeFile(draftFile, JSON.stringify({
-        issues: [{ title: "Alpha" }, { title: "Beta" }, { title: "Gamma" }],
-      }));
+      await writeFile(
+        draftFile,
+        JSON.stringify({
+          issues: [{ title: "Alpha" }, { title: "Beta" }, { title: "Gamma" }],
+        }),
+      );
       injectedRound2 = true;
     }
     out = JSON.parse((await run("next", repo)).stdout);
@@ -964,12 +1289,19 @@ test("multi-round CLI with fake gh keeps issue numbers unique and claims only ne
   const numbers = state.issues.map((i) => i.number);
   assert.deepEqual(numbers, [1, 2, 3], "gh falso creó 3 issues únicas entre rondas");
   assert.equal(new Set(numbers).size, numbers.length);
-  assert.ok(state.issues.every((i) => !("simulated" in i)),
-    "el state no admite marcas de simulacion: la produccion no conoce modos simulados");
+  assert.ok(
+    state.issues.every((i) => !("simulated" in i)),
+    "el state no admite marcas de simulacion: la produccion no conoce modos simulados",
+  );
 
-  const creates = (await ghCalls(join(tempDir, "gh-calls.log")))
-    .filter((a) => a[0] === "issue" && a[1] === "create");
-  assert.equal(creates.length, 3, "solo Gamma se creó en ronda 2; Alpha/Beta se omitieron por título");
+  const creates = (await ghCalls(join(tempDir, "gh-calls.log"))).filter(
+    (a) => a[0] === "issue" && a[1] === "create",
+  );
+  assert.equal(
+    creates.length,
+    3,
+    "solo Gamma se creó en ronda 2; Alpha/Beta se omitieron por título",
+  );
 
   const r1 = state.tasks.filter((task) => task.phase === "implement" && task.round === 1);
   const r2 = state.tasks.filter((task) => task.phase === "implement" && task.round === 2);
@@ -980,7 +1312,11 @@ test("multi-round CLI with fake gh keeps issue numbers unique and claims only ne
 
   const gammaOrder = await readFile(r2[0].prompt_file, "utf8");
   assert.match(gammaOrder, /# Implementar issue #3 — Gamma/);
-  assert.doesNotMatch(gammaOrder, /Alpha|Beta/, "el work order de Gamma no debe repetir otras issues");
+  assert.doesNotMatch(
+    gammaOrder,
+    /Alpha|Beta/,
+    "el work order de Gamma no debe repetir otras issues",
+  );
 });
 
 test("dry-run never advances nor touches production state; the real run afterwards creates issues exactly once", async (t) => {
@@ -989,7 +1325,8 @@ test("dry-run never advances nor touches production state; the real run afterwar
   const repo = join(tempDir, "repo");
   await mkdir(repo);
   const logPath = join(tempDir, "gh-calls.log");
-  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
+  const run = (...args) =>
+    execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
 
   await run("init", repo, "--repo", "org/repo", "--rounds", "1");
   await run("start", repo);
@@ -1007,7 +1344,11 @@ test("dry-run never advances nor touches production state; the real run afterwar
   for (const task of out.tasks || []) await run("complete", repo, task.id, "--force");
   // Un advance explícito deja la fábrica justo en la fase issues, sin crear nada.
   await run("advance", repo);
-  assert.equal((await loadState(repo)).phase, "issues", "la fábrica debe quedar plantada en la fase issues");
+  assert.equal(
+    (await loadState(repo)).phase,
+    "issues",
+    "la fábrica debe quedar plantada en la fase issues",
+  );
   assert.deepEqual(await ghCalls(logPath), [], "llegar a issues no invoca gh");
 
   const stateFile = join(repo, ".software-factory", "state.json");
@@ -1021,11 +1362,29 @@ test("dry-run never advances nor touches production state; the real run afterwar
   assert.equal(dryNext.phase, "issues", "next --dry-run no avanza la fase real");
   assert.equal(dryNext.advance.dryRun, true);
   assert.equal(dryNext.advance.to, "implement", "la preview muestra el avance que haría");
-  assert.deepEqual(dryNext.advance.issues.map((i) => i.title), ["Alpha", "Beta"]);
-  assert.ok(dryNext.advance.issues.every((i) => i.dry === true), "preview marcada dry:true");
-  assert.deepEqual(dryNext.advance.issues.map((i) => i.number), [901, 902], "números ficticios 901+");
-  assert.equal(await readFile(stateFile, "utf8"), stateBefore, "next --dry-run no escribe state.json");
-  assert.equal(await readFile(eventsFile, "utf8"), eventsBefore, "next --dry-run no escribe events.log");
+  assert.deepEqual(
+    dryNext.advance.issues.map((i) => i.title),
+    ["Alpha", "Beta"],
+  );
+  assert.ok(
+    dryNext.advance.issues.every((i) => i.dry === true),
+    "preview marcada dry:true",
+  );
+  assert.deepEqual(
+    dryNext.advance.issues.map((i) => i.number),
+    [901, 902],
+    "números ficticios 901+",
+  );
+  assert.equal(
+    await readFile(stateFile, "utf8"),
+    stateBefore,
+    "next --dry-run no escribe state.json",
+  );
+  assert.equal(
+    await readFile(eventsFile, "utf8"),
+    eventsBefore,
+    "next --dry-run no escribe events.log",
+  );
 
   // advance --dry: mismo contrato de pureza.
   const dryAdv = JSON.parse((await run("advance", repo, "--dry")).stdout);
@@ -1033,7 +1392,11 @@ test("dry-run never advances nor touches production state; the real run afterwar
   assert.equal(dryAdv.from, "issues");
   assert.equal(dryAdv.to, "implement");
   assert.equal(dryAdv.issues.length, 2, "advance --dry devuelve la previsualización explícita");
-  assert.equal(await readFile(stateFile, "utf8"), stateBefore, "advance --dry no escribe state.json");
+  assert.equal(
+    await readFile(stateFile, "utf8"),
+    stateBefore,
+    "advance --dry no escribe state.json",
+  );
   assert.deepEqual(await ghCalls(logPath), [], "la simulación no invoca gh nunca");
   assert.deepEqual((await loadState(repo)).issues, [], "la simulación no contamina state.issues");
 
@@ -1045,8 +1408,10 @@ test("dry-run never advances nor touches production state; the real run afterwar
   assert.deepEqual(creates.map((a) => a[a.indexOf("--title") + 1]).sort(), ["Alpha", "Beta"]);
   const realState = await loadState(repo);
   assert.deepEqual(realState.issues.map((i) => i.title).sort(), ["Alpha", "Beta"]);
-  assert.ok(realState.issues.every((i) => !("simulated" in i) && !("dry" in i)),
-    "la continuacion real persiste issues sin marcas ficticias: nada de la simulacion anterior queda en el estado");
+  assert.ok(
+    realState.issues.every((i) => !("simulated" in i) && !("dry" in i)),
+    "la continuacion real persiste issues sin marcas ficticias: nada de la simulacion anterior queda en el estado",
+  );
   const eventsAfter = await readFile(eventsFile, "utf8");
   assert.match(eventsAfter, /issues phase: 2 issues/);
   assert.doesNotMatch(eventsBefore, /issues phase/, "la simulación no dejó rastro en events.log");
@@ -1063,16 +1428,23 @@ test("duplicate titles within one draft are created once (real) and previewed on
   const repo = join(tempDir, "repo");
   await mkdir(repo);
   const logPath = join(tempDir, "gh-calls.log");
-  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
+  const run = (...args) =>
+    execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
 
   await run("init", repo, "--repo", "org/repo");
   const draftFile = join(repo, ".software-factory", "issues-draft.json");
-  await writeFile(draftFile, JSON.stringify({ issues: [{ title: "Alpha" }, { title: "Alpha" }, { title: "Beta" }] }));
+  await writeFile(
+    draftFile,
+    JSON.stringify({ issues: [{ title: "Alpha" }, { title: "Alpha" }, { title: "Beta" }] }),
+  );
 
   // dry: la preview queda deduplicada dentro de la misma invocación.
   const dryOut = JSON.parse((await run("issues", repo, "--dry")).stdout);
   assert.equal(dryOut.created, 2, "Alpha duplicado se previsualiza una sola vez");
-  assert.deepEqual(dryOut.urls.map((u) => u.title), ["Alpha", "Beta"]);
+  assert.deepEqual(
+    dryOut.urls.map((u) => u.title),
+    ["Alpha", "Beta"],
+  );
   assert.ok(dryOut.urls.every((u) => u.dry === true));
   assert.deepEqual((await loadState(repo)).issues, [], "el dry no escribe state.issues");
   assert.deepEqual(await ghCalls(logPath), [], "el dry no invoca gh");
@@ -1080,11 +1452,17 @@ test("duplicate titles within one draft are created once (real) and previewed on
   // real: gh se llama una vez por título único; sin duplicados persistidos.
   const realOut = JSON.parse((await run("issues", repo)).stdout);
   assert.equal(realOut.created, 2);
-  assert.deepEqual(realOut.urls.map((u) => u.number), [1, 2]);
+  assert.deepEqual(
+    realOut.urls.map((u) => u.number),
+    [1, 2],
+  );
   const creates = (await ghCalls(logPath)).filter((a) => a[0] === "issue" && a[1] === "create");
   assert.equal(creates.length, 2, "el título repetido no genera una segunda creación");
   const state = await loadState(repo);
-  assert.deepEqual(state.issues.map((i) => i.title), ["Alpha", "Beta"]);
+  assert.deepEqual(
+    state.issues.map((i) => i.title),
+    ["Alpha", "Beta"],
+  );
 });
 
 test("commands without dry preview reject --dry/--dry-run before writing anything", async (t) => {
@@ -1114,15 +1492,23 @@ test("commands without dry preview reject --dry/--dry-run before writing anythin
   ];
   for (const base of rejectCases) {
     for (const flag of ["--dry", "--dry-run"]) {
-      await assert.rejects(run(...base, flag), (error) => {
-        assert.equal(error.code, 2, `${base[0]} ${flag} debe salir con codigo 2`);
-        assert.match(error.stderr, /solo se admite en next\/advance\/issues/);
-        return true;
-      }, `${base[0]} debe rechazar ${flag} explicitamente`);
+      await assert.rejects(
+        run(...base, flag),
+        (error) => {
+          assert.equal(error.code, 2, `${base[0]} ${flag} debe salir con codigo 2`);
+          assert.match(error.stderr, /solo se admite en next\/advance\/issues/);
+          return true;
+        },
+        `${base[0]} debe rechazar ${flag} explicitamente`,
+      );
     }
   }
   assert.equal(await readFile(stateFile, "utf8"), stateBefore, "el rechazo no escribe state.json");
-  assert.equal(await readFile(eventsFile, "utf8"), eventsBefore, "el rechazo no escribe events.log");
+  assert.equal(
+    await readFile(eventsFile, "utf8"),
+    eventsBefore,
+    "el rechazo no escribe events.log",
+  );
 
   // next/advance/issues sí aceptan la bandera (previsualización real ya cubierta en
   // otra prueba; aquí solo el contrato de admisión). advance informa dryRun en camel.
@@ -1130,7 +1516,11 @@ test("commands without dry preview reject --dry/--dry-run before writing anythin
     const out = JSON.parse((await run(cmd, repo, "--dry")).stdout);
     assert.ok(out.dry_run === true || out.dryRun === true, `${cmd} admite --dry`);
   }
-  assert.equal(await readFile(stateFile, "utf8"), stateBefore, "los dry admitidos tampoco escriben");
+  assert.equal(
+    await readFile(stateFile, "utf8"),
+    stateBefore,
+    "los dry admitidos tampoco escriben",
+  );
 });
 
 test("init refuses to overwrite existing or corrupt state without --force", async (t) => {
@@ -1162,7 +1552,11 @@ test("init refuses to overwrite existing or corrupt state without --force", asyn
     assert.match(error.stderr, /ilegible/);
     return true;
   });
-  assert.equal(await readFile(stateFile, "utf8"), "no-es-json{{{", "el estado corrupto no se pisa en silencio");
+  assert.equal(
+    await readFile(stateFile, "utf8"),
+    "no-es-json{{{",
+    "el estado corrupto no se pisa en silencio",
+  );
 
   await run("init", repo, "--repo", "org/repo", "--force");
   const reset = await loadState(repo);
@@ -1187,33 +1581,54 @@ test("complete requires the report file; --force is the explicit documented alte
     assert.match(error.stderr, /--force/);
     return true;
   });
-  assert.equal((await loadState(repo)).tasks.find((task) => task.id === discover.id).status, "awaiting_agent");
+  assert.equal(
+    (await loadState(repo)).tasks.find((task) => task.id === discover.id).status,
+    "awaiting_agent",
+  );
 
   // Regresión QA: un informe vacio o solo-espacios NO cuenta como informe.
   await writeFile(discover.result_file, "");
-  await assert.rejects(run("complete", repo, discover.id), (error) => {
-    assert.equal(error.code, 1);
-    assert.match(error.stderr, /Sin informe utilizable en/);
-    return true;
-  }, "el archivo vacio no debe cerrar la tarea");
+  await assert.rejects(
+    run("complete", repo, discover.id),
+    (error) => {
+      assert.equal(error.code, 1);
+      assert.match(error.stderr, /Sin informe utilizable en/);
+      return true;
+    },
+    "el archivo vacio no debe cerrar la tarea",
+  );
   await writeFile(discover.result_file, "   \n\t \n");
-  await assert.rejects(run("complete", repo, discover.id), (error) => {
-    assert.equal(error.code, 1);
-    assert.match(error.stderr, /Sin informe utilizable en/);
-    return true;
-  }, "solo espacios no debe cerrar la tarea");
-  assert.equal((await loadState(repo)).tasks.find((task) => task.id === discover.id).status, "awaiting_agent");
+  await assert.rejects(
+    run("complete", repo, discover.id),
+    (error) => {
+      assert.equal(error.code, 1);
+      assert.match(error.stderr, /Sin informe utilizable en/);
+      return true;
+    },
+    "solo espacios no debe cerrar la tarea",
+  );
+  assert.equal(
+    (await loadState(repo)).tasks.find((task) => task.id === discover.id).status,
+    "awaiting_agent",
+  );
   // --force y --fail siguen siendo excepciones explicitas aunque exista vacio.
   await run("complete", repo, discover.id, "--force");
-  assert.equal((await loadState(repo)).tasks.find((task) => task.id === discover.id).status, "done");
+  assert.equal(
+    (await loadState(repo)).tasks.find((task) => task.id === discover.id).status,
+    "done",
+  );
 
   // Con informe escrito, el cierre contractual funciona sin --force.
   await run("next", repo); // discover done -> fase plan, emite tarea plan
   const plan = (await loadState(repo)).tasks.find((task) => task.phase === "plan");
-  await assert.rejects(run("complete", repo, plan.id), (error) => {
-    assert.equal(error.code, 1);
-    return true;
-  }, "tarea nueva sin informe sigue protegida tras el fix");
+  await assert.rejects(
+    run("complete", repo, plan.id),
+    (error) => {
+      assert.equal(error.code, 1);
+      return true;
+    },
+    "tarea nueva sin informe sigue protegida tras el fix",
+  );
   await writeFile(plan.result_file, "# Informe\nhallazgos\n");
   await run("complete", repo, plan.id);
   assert.equal((await loadState(repo)).tasks.find((task) => task.id === plan.id).status, "done");
@@ -1230,12 +1645,15 @@ test("failed task is not re-claimed, other phase tasks proceed, failure stays vi
   t.after(() => rm(tempDir, { recursive: true, force: true }));
   const repo = join(tempDir, "repo");
   await mkdir(repo);
-  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
+  const run = (...args) =>
+    execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
 
   await run("init", repo, "--repo", "org/repo", "--rounds", "1");
   await run("start", repo);
-  await writeFile(join(repo, ".software-factory", "issues-draft.json"),
-    JSON.stringify({ issues: [{ title: "Alpha" }, { title: "Beta" }] }));
+  await writeFile(
+    join(repo, ".software-factory", "issues-draft.json"),
+    JSON.stringify({ issues: [{ title: "Alpha" }, { title: "Beta" }] }),
+  );
 
   let out = JSON.parse((await run("next", repo)).stdout);
   let iterations = 0;
@@ -1247,9 +1665,16 @@ test("failed task is not re-claimed, other phase tasks proceed, failure stays vi
 
   await run("complete", repo, first.id, "--fail");
   const afterFail = JSON.parse((await run("next", repo)).stdout);
-  assert.deepEqual(afterFail.tasks.map((task) => task.id), [second.id],
-    "la tarea fallida no se re-clama; la pendiente de la fase sí sigue disponible");
-  assert.deepEqual(afterFail.failed.map((task) => task.id), [first.id], "el fallo se reporta, no se oculta");
+  assert.deepEqual(
+    afterFail.tasks.map((task) => task.id),
+    [second.id],
+    "la tarea fallida no se re-clama; la pendiente de la fase sí sigue disponible",
+  );
+  assert.deepEqual(
+    afterFail.failed.map((task) => task.id),
+    [first.id],
+    "el fallo se reporta, no se oculta",
+  );
 
   await run("complete", repo, second.id, "--force");
   const advanced = JSON.parse((await run("next", repo)).stdout);
@@ -1271,12 +1696,16 @@ test("gh exit code decides: stderr noise with 0 succeeds, exit 1 aborts, garbage
   t.after(() => rm(tempDir, { recursive: true, force: true }));
   const repo = join(tempDir, "repo");
   await mkdir(repo);
-  const runWith = (mode, ...args) => execFileAsync(process.execPath, [runnerPath, ...args], {
-    env: ghEnv(tempDir, mode || undefined),
-  });
+  const runWith = (mode, ...args) =>
+    execFileAsync(process.execPath, [runnerPath, ...args], {
+      env: ghEnv(tempDir, mode || undefined),
+    });
   await runWith("", "init", repo, "--repo", "org/repo");
   await runWith("", "start", repo);
-  await writeFile(join(repo, ".software-factory", "issues-draft.json"), JSON.stringify({ issues: [{ title: "Alpha" }] }));
+  await writeFile(
+    join(repo, ".software-factory", "issues-draft.json"),
+    JSON.stringify({ issues: [{ title: "Alpha" }] }),
+  );
 
   // Regresión del heurístico por regex: "could not" en stderr con exit 0 NO es error.
   const ok = JSON.parse((await runWith("", "issues", repo)).stdout);
@@ -1285,18 +1714,31 @@ test("gh exit code decides: stderr noise with 0 succeeds, exit 1 aborts, garbage
 
   // exit != 0: el fallo se registra sin abortar y nada nuevo se persiste.
   const stateFile = join(repo, ".software-factory", "state.json");
-  await writeFile(join(repo, ".software-factory", "issues-draft.json"), JSON.stringify({ issues: [{ title: "Beta" }] }));
+  await writeFile(
+    join(repo, ".software-factory", "issues-draft.json"),
+    JSON.stringify({ issues: [{ title: "Beta" }] }),
+  );
   const failed = JSON.parse((await runWith("fail", "issues", repo)).stdout);
   assert.equal(failed.created, 0);
   assert.equal(failed.failures.length, 1);
   assert.equal(failed.failures[0].title, "Beta");
-  assert.deepEqual((await loadState(repo)).issues.map((i) => i.title), ["Alpha"], "exit!=0 no persiste nada nuevo");
+  assert.deepEqual(
+    (await loadState(repo)).issues.map((i) => i.title),
+    ["Alpha"],
+    "exit!=0 no persiste nada nuevo",
+  );
 
   // exit 0 con stdout inservible: error accionable, nada persistido.
-  await writeFile(join(repo, ".software-factory", "issues-draft.json"), JSON.stringify({ issues: [{ title: "Gamma" }] }));
+  await writeFile(
+    join(repo, ".software-factory", "issues-draft.json"),
+    JSON.stringify({ issues: [{ title: "Gamma" }] }),
+  );
   const garbage = JSON.parse((await runWith("garbage", "issues", repo)).stdout);
   assert.match(garbage.failures[0].error, /no utilizable/);
-  assert.deepEqual((await loadState(repo)).issues.map((i) => i.title), ["Alpha"]);
+  assert.deepEqual(
+    (await loadState(repo)).issues.map((i) => i.title),
+    ["Alpha"],
+  );
   assert.ok(existsSync(stateFile), "state.json sigue íntegro");
 });
 
@@ -1311,9 +1753,17 @@ test("repoSlug validates owner/name before touching gh; invalid slug creates not
   await mkdir(join(repo, ".software-factory"), { recursive: true });
   const calls = [];
   const state = { repo_path: repo, repo: "", issues: [] };
-  await writeFile(join(repo, ".software-factory", "issues-draft.json"), JSON.stringify({ issues: [{ title: "Alpha" }] }));
+  await writeFile(
+    join(repo, ".software-factory", "issues-draft.json"),
+    JSON.stringify({ issues: [{ title: "Alpha" }] }),
+  );
   await assert.rejects(
-    createIssuesFromDraft(state, { runGh: async (args) => { calls.push(args); return "https://github.com/x/y/issues/1"; } }),
+    createIssuesFromDraft(state, {
+      runGh: async (args) => {
+        calls.push(args);
+        return "https://github.com/x/y/issues/1";
+      },
+    }),
     /sf\.mjs init/,
     "el mensaje debe ser accionable",
   );
@@ -1332,7 +1782,11 @@ test("saveState writes state.json atomically leaving no .tmp residue", async (t)
   await run("start", repo);
   const sfDir = join(repo, ".software-factory");
   const files = await readdir(sfDir);
-  assert.deepEqual(files.filter((name) => name.endsWith(".tmp")), [], "sin .tmp residuales");
+  assert.deepEqual(
+    files.filter((name) => name.endsWith(".tmp")),
+    [],
+    "sin .tmp residuales",
+  );
   const state = JSON.parse(await readFile(join(sfDir, "state.json"), "utf8"));
   assert.equal(state.repo, "org/repo");
   assert.equal(state.tasks.length, 1);
@@ -1340,26 +1794,47 @@ test("saveState writes state.json atomically leaving no .tmp residue", async (t)
 
 test("grill prompt is fully Spanish (no CJK glyphs)", async () => {
   const src = await readFile(join(extensionDir, "runner", "lib", "prompts.mjs"), "utf8");
-  assert.doesNotMatch(src, /[\u3400-\u9FFF\u3000-\u303F\uFF00-\uFFEF]/, "prompts.mjs no debe contener caracteres CJK");
+  assert.doesNotMatch(
+    src,
+    /[\u3400-\u9FFF\u3000-\u303F\uFF00-\uFFEF]/,
+    "prompts.mjs no debe contener caracteres CJK",
+  );
   const text = grillPrompt({ repo_path: "C:\\repos\\demo" }, { round: 1, id: "r1-grill-01" });
   assert.match(text, /qué supuesto es frágil/);
 });
 
 test("plan reads the discover report from the discover task result_file (single source)", () => {
   const repo = join(tmpdir(), "sf-plan-src");
-  const discoverTask = { id: "r2-discover-07", phase: "discover", round: 2, result_file: join(repo, ".software-factory", "results", "r2-discover-07.md") };
+  const discoverTask = {
+    id: "r2-discover-07",
+    phase: "discover",
+    round: 2,
+    result_file: join(repo, ".software-factory", "results", "r2-discover-07.md"),
+  };
   const state = { repo_path: repo, repo: "org/repo", round: 2, tasks: [discoverTask] };
   const discover = discoverPrompt(state, discoverTask);
-  assert.doesNotMatch(discover, /discover-r\d/, "discover ya no pide un segundo fichero que complete no valida");
+  assert.doesNotMatch(
+    discover,
+    /discover-r\d/,
+    "discover ya no pide un segundo fichero que complete no valida",
+  );
   assert.ok(discover.includes(discoverTask.result_file));
-  const plan = planPrompt(state, { id: "r2-plan-08", phase: "plan", round: 2, result_file: join(repo, "x.md") });
+  const plan = planPrompt(state, {
+    id: "r2-plan-08",
+    phase: "plan",
+    round: 2,
+    result_file: join(repo, "x.md"),
+  });
   assert.ok(plan.includes(discoverTask.result_file), "plan lee el informe que complete exige");
   assert.doesNotMatch(plan, /discover-r\d/);
 });
 
 test("bootstrap prompt without state gives the exact quoted init command", () => {
   const prompt = bootstrapPrompt("C:\\repo con espacios", "C:\\runner\\sf.mjs", null);
-  assert.match(prompt, /node "C:\\runner\\sf\.mjs" init "C:\\repo con espacios" --repo owner\/name/);
+  assert.match(
+    prompt,
+    /node "C:\\runner\\sf\.mjs" init "C:\\repo con espacios" --repo owner\/name/,
+  );
   assert.doesNotMatch(prompt, /appropriate/);
 });
 
@@ -1367,11 +1842,14 @@ test("init refuses a repo directory that does not exist", async (t) => {
   const tempDir = await mkdtemp(join(tmpdir(), "sf-init-missing-"));
   t.after(() => rm(tempDir, { recursive: true, force: true }));
   const missing = join(tempDir, "no-clonado");
-  await assert.rejects(execFileAsync(process.execPath, [runnerPath, "init", missing, "--repo", "org/repo"]), (error) => {
-    assert.equal(error.code, 1);
-    assert.match(error.stderr, /no existe/);
-    return true;
-  });
+  await assert.rejects(
+    execFileAsync(process.execPath, [runnerPath, "init", missing, "--repo", "org/repo"]),
+    (error) => {
+      assert.equal(error.code, 1);
+      assert.match(error.stderr, /no existe/);
+      return true;
+    },
+  );
   assert.equal(existsSync(missing), false, "init no crea el directorio de un repo inexistente");
 });
 
@@ -1382,7 +1860,10 @@ test("init persists harness/model, status shows them, invalid harness rejected, 
   await mkdir(repoPath);
   const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args]);
 
-  await assert.rejects(run("init", repoPath, "--harness", "mario"), (err) => err.code === 1 && /codex/.test(err.stderr));
+  await assert.rejects(
+    run("init", repoPath, "--harness", "mario"),
+    (err) => err.code === 1 && /codex/.test(err.stderr),
+  );
   assert.equal(existsSync(join(repoPath, ".software-factory", "state.json")), false);
 
   await run("init", repoPath, "--repo", "org/repo", "--harness", "codex", "--model", "gpt-5-codex");
@@ -1424,9 +1905,15 @@ test("?repo= allowlist rejects traversal, siblings and symlink escapes; accepts 
     extensionDir,
     defaultRepo: () => workspace,
     resolveRepo: (requested) => allowlist.resolve(requested),
-    readState: async (repo) => { touched.push(repo); return { repo }; },
+    readState: async (repo) => {
+      touched.push(repo);
+      return { repo };
+    },
     ensureWatch: (repo) => touched.push(repo),
-    applyAction: async (repo) => { touched.push(repo); return { repo }; },
+    applyAction: async (repo) => {
+      touched.push(repo);
+      return { repo };
+    },
     subscribe: (repo) => touched.push(repo),
   });
   await listen(server);
@@ -1434,12 +1921,14 @@ test("?repo= allowlist rejects traversal, siblings and symlink escapes; accepts 
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
   const token = await actionTokenFrom(server);
   // Tras la fusión /state también exige token (antes solo /action en main).
-  const get = (path, repo) => fetch(`${baseUrl}${routeWithRepo(path, repo)}`, { headers: { "x-sf-token": token } });
-  const post = (repo) => fetch(`${baseUrl}${routeWithRepo("/action", repo)}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-sf-token": token },
-    body: JSON.stringify({ actionName: "pause", input: {} }),
-  });
+  const get = (path, repo) =>
+    fetch(`${baseUrl}${routeWithRepo(path, repo)}`, { headers: { "x-sf-token": token } });
+  const post = (repo) =>
+    fetch(`${baseUrl}${routeWithRepo("/action", repo)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-sf-token": token },
+      body: JSON.stringify({ actionName: "pause", input: {} }),
+    });
 
   const rejected = [
     join(workspace, "..", "outside"),
@@ -1451,7 +1940,11 @@ test("?repo= allowlist rejects traversal, siblings and symlink escapes; accepts 
   ];
   if (linkOk) rejected.push(join(workspace, "escape"));
   for (const repo of rejected) {
-    for (const response of [await get("/state", repo), await get("/events", repo), await post(repo)]) {
+    for (const response of [
+      await get("/state", repo),
+      await get("/events", repo),
+      await post(repo),
+    ]) {
       assert.equal(response.status, 400, repo);
       assert.deepEqual(await response.json(), { error: "sf_repo_no_permitido" });
     }
@@ -1474,9 +1967,15 @@ test("SF_ALLOWED_ROOTS authorizes extra roots at startup", async (t) => {
   const extra = join(base, "extra");
   await mkdir(workspace);
   await mkdir(extra);
-  const allowlist = createRepoAllowlist({ defaultRepo: () => workspace, env: { SF_ALLOWED_ROOTS: extra } });
+  const allowlist = createRepoAllowlist({
+    defaultRepo: () => workspace,
+    env: { SF_ALLOWED_ROOTS: extra },
+  });
   assert.equal(allowlist.resolve(extra), allowlist.resolve(join(extra, ".")));
-  assert.throws(() => createRepoAllowlist({ defaultRepo: () => workspace, env: {} }).resolve(extra), /sf_repo_no_permitido/);
+  assert.throws(
+    () => createRepoAllowlist({ defaultRepo: () => workspace, env: {} }).resolve(extra),
+    /sf_repo_no_permitido/,
+  );
 });
 
 test("issue identity: number/url canonical, normalized title fallback, failed implement re-claimable", async (t) => {
@@ -1489,11 +1988,13 @@ test("issue identity: number/url canonical, normalized title fallback, failed im
     return `https://github.com/org/repo/issues/${40 + calls.length}`;
   };
   const state = {
-    repo_path: tempDir, repo: "org/repo", issues: [
-      { title: "Fix  Login Bug", url: "https://github.com/org/repo/issues/7", number: 7 },
-    ], tasks: [],
+    repo_path: tempDir,
+    repo: "org/repo",
+    issues: [{ title: "Fix  Login Bug", url: "https://github.com/org/repo/issues/7", number: 7 }],
+    tasks: [],
   };
-  const draft = (issues) => writeFile(join(tempDir, ".software-factory", "issues-draft.json"), JSON.stringify({ issues }));
+  const draft = (issues) =>
+    writeFile(join(tempDir, ".software-factory", "issues-draft.json"), JSON.stringify({ issues }));
 
   await draft([
     { title: "fix login bug" }, // mismo título normalizado
@@ -1501,15 +2002,35 @@ test("issue identity: number/url canonical, normalized title fallback, failed im
     { title: "Login bug follow-up" }, // similar pero distinta
   ]);
   const created = await createIssuesFromDraft(state, { runGh });
-  assert.deepEqual(created.map((c) => c.title), ["Login bug follow-up"]);
+  assert.deepEqual(
+    created.map((c) => c.title),
+    ["Login bug follow-up"],
+  );
 
   const mk = (number, status) => ({ phase: "implement", status, issue: { number } });
-  const s2 = { issues: [{ number: 1, title: "a" }, { number: 2, title: "b" }, { number: 3, title: "c" }, { number: 4, title: "d" }],
-    tasks: [mk(1, "done"), mk(2, "failed"), mk(3, "failed"), mk(3, "awaiting_agent")] };
-  assert.deepEqual(unclaimedIssues(s2).map((i) => i.number), [2, 4]);
+  const s2 = {
+    issues: [
+      { number: 1, title: "a" },
+      { number: 2, title: "b" },
+      { number: 3, title: "c" },
+      { number: 4, title: "d" },
+    ],
+    tasks: [mk(1, "done"), mk(2, "failed"), mk(3, "failed"), mk(3, "awaiting_agent")],
+  };
+  assert.deepEqual(
+    unclaimedIssues(s2).map((i) => i.number),
+    [2, 4],
+  );
   s2.tasks.push(mk(2, "failed"), mk(1, "failed"));
-  assert.ok(unclaimedIssues(s2).some((i) => i.number === 1), "el último intento manda");
-  assert.equal(s2.tasks.filter((x) => x.status === "failed").length, 4, "el historial de fallos se conserva");
+  assert.ok(
+    unclaimedIssues(s2).some((i) => i.number === 1),
+    "el último intento manda",
+  );
+  assert.equal(
+    s2.tasks.filter((x) => x.status === "failed").length,
+    4,
+    "el historial de fallos se conserva",
+  );
 });
 
 test("canvas writeStatus delegates to locked updateState and interleaved writes keep state.json parseable", async (t) => {
@@ -1540,7 +2061,9 @@ test("canvas writeStatus delegates to locked updateState and interleaved writes 
   assert.equal(final.status, statuses.at(-1));
   assert.deepEqual(final.tasks, [{ id: "t1", status: "open" }]);
   assert.deepEqual(final.notes, ["keep"]);
-  const leftovers = (await readdir(join(repo, ".software-factory"))).filter((n) => n.endsWith(".tmp"));
+  const leftovers = (await readdir(join(repo, ".software-factory"))).filter((n) =>
+    n.endsWith(".tmp"),
+  );
   assert.deepEqual(leftovers, []);
 });
 
@@ -1549,14 +2072,21 @@ test("canvas writeStatus delegates to locked updateState and interleaved writes 
 // ---------------------------------------------------------------------------
 
 test("ideaRunnerArgs trims the idea and passes it as a positional argument", () => {
-  assert.deepEqual(ideaRunnerArgs("/repo", { idea: "  añadir OAuth  " }), ["idea", "/repo", "añadir OAuth"]);
+  assert.deepEqual(ideaRunnerArgs("/repo", { idea: "  añadir OAuth  " }), [
+    "idea",
+    "/repo",
+    "añadir OAuth",
+  ]);
   assert.deepEqual(ideaRunnerArgs("/repo", {}), ["idea", "/repo", ""]);
   assert.deepEqual(ideaRunnerArgs("/repo", { idea: 42 }), ["idea", "/repo", ""]);
 });
 
 test("planPrompt materializes pending user seeds as prioritized origin:user issues", () => {
   const state = {
-    repo: "org/repo", repo_path: "/repo", round: 1, tasks: [],
+    repo: "org/repo",
+    repo_path: "/repo",
+    round: 1,
+    tasks: [],
     seeds: [
       { id: "seed1", text: "Añadir login con Google", status: "new" },
       { id: "seed2", text: "Exportar a PDF", status: "planned" }, // ya consumida: no debe aparecer
@@ -1569,12 +2099,18 @@ test("planPrompt materializes pending user seeds as prioritized origin:user issu
   assert.match(prompt, /origin/);
   assert.doesNotMatch(prompt, /Exportar a PDF/, "solo las semillas new se re-materializan");
 
-  const noSeeds = planPrompt({ repo: "org/repo", repo_path: "/repo", round: 1, tasks: [], seeds: [] }, { round: 1 });
+  const noSeeds = planPrompt(
+    { repo: "org/repo", repo_path: "/repo", round: 1, tasks: [], seeds: [] },
+    { round: 1 },
+  );
   assert.doesNotMatch(noSeeds, /IDEAS DEL USUARIO/);
 });
 
 test("grillPrompt triages user-idea issues with the same bar as the audit", () => {
-  const prompt = grillPrompt({ repo: "org/repo", repo_path: "/repo", round: 1, tasks: [], seeds: [] }, { round: 1 });
+  const prompt = grillPrompt(
+    { repo: "org/repo", repo_path: "/repo", round: 1, tasks: [], seeds: [] },
+    { round: 1 },
+  );
   assert.match(prompt, /user-idea/);
   assert.match(prompt, /no tienen pase automático|NO tiene pase/i);
 });
@@ -1599,7 +2135,10 @@ test("idea command stores a seed with status new; empty idea is rejected", async
 
   await assert.rejects(run("idea", repo, "   "), (e) => /Idea vacía/.test(e.stderr));
   // idea no admite simulación: se rechaza antes de escribir.
-  await assert.rejects(execFileAsync(process.execPath, [runnerPath, "idea", repo, "x", "--dry"]), (e) => e.code === 2);
+  await assert.rejects(
+    execFileAsync(process.execPath, [runnerPath, "idea", repo, "x", "--dry"]),
+    (e) => e.code === 2,
+  );
 });
 
 test("seed rides the rounds: new -> planned (leaving plan) -> triaged (leaving grill), issue created once", async (t) => {
@@ -1607,7 +2146,8 @@ test("seed rides the rounds: new -> planned (leaving plan) -> triaged (leaving g
   t.after(() => rm(tempDir, { recursive: true, force: true }));
   const repo = join(tempDir, "repo");
   await mkdir(repo);
-  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
+  const run = (...args) =>
+    execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
   const draftFile = join(repo, ".software-factory", "issues-draft.json");
 
   await run("init", repo, "--repo", "org/repo", "--rounds", "1");
@@ -1623,9 +2163,20 @@ test("seed rides the rounds: new -> planned (leaving plan) -> triaged (leaving g
   out = JSON.parse((await run("next", repo)).stdout);
   assert.equal(out.phase, "plan");
   assert.match(out.tasks[0].prompt, /OAuth con Google/);
-  await writeFile(draftFile, JSON.stringify({
-    issues: [{ title: "OAuth con Google", body: "b", labels: ["user-idea"], origin: "user", seed_id: "seed1" }],
-  }));
+  await writeFile(
+    draftFile,
+    JSON.stringify({
+      issues: [
+        {
+          title: "OAuth con Google",
+          body: "b",
+          labels: ["user-idea"],
+          origin: "user",
+          seed_id: "seed1",
+        },
+      ],
+    }),
+  );
   await run("complete", repo, out.tasks[0].id, "--force");
 
   // salir de plan -> planned
@@ -1638,7 +2189,10 @@ test("seed rides the rounds: new -> planned (leaving plan) -> triaged (leaving g
   out = JSON.parse((await run("next", repo)).stdout);
   const state = await loadState(repo);
   assert.equal(state.seeds[0].status, "triaged");
-  assert.ok(state.issues.some((i) => i.title === "OAuth con Google"), "la idea llegó a GitHub como issue");
+  assert.ok(
+    state.issues.some((i) => i.title === "OAuth con Google"),
+    "la idea llegó a GitHub como issue",
+  );
 
   // el ciclo termina sin duplicar la issue en rondas posteriores (rounds=1 -> done)
   let iterations = 0;
@@ -1648,7 +2202,11 @@ test("seed rides the rounds: new -> planned (leaving plan) -> triaged (leaving g
   }
   assert.equal(out.status, "done");
   const final = await loadState(repo);
-  assert.equal(final.issues.filter((i) => i.title === "OAuth con Google").length, 1, "la idea se creó una sola vez");
+  assert.equal(
+    final.issues.filter((i) => i.title === "OAuth con Google").length,
+    1,
+    "la idea se creó una sola vez",
+  );
 });
 
 test("a seed added after the plan work order waits for the next plan (cutoff guard)", async (t) => {
@@ -1656,7 +2214,8 @@ test("a seed added after the plan work order waits for the next plan (cutoff gua
   t.after(() => rm(tempDir, { recursive: true, force: true }));
   const repo = join(tempDir, "repo");
   await mkdir(repo);
-  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
+  const run = (...args) =>
+    execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
 
   await run("init", repo, "--repo", "org/repo", "--rounds", "1");
   await run("start", repo);
@@ -1691,16 +2250,35 @@ test("canvas and UI wire add_idea to the idea action and render seeds", async ()
   assert.match(app, /ideaBtn[\s\S]{0,320}action\("add_idea"/);
 
   const doc = new FakeDocument(["status", "round", "pipeline", "tasks", "issues", "seeds"]);
-  renderState({
-    status: "running", round: 1, max_rounds: 3, phase: "plan", tasks: [], issues: [],
-    seeds: [{ id: "seed1", text: "modo oscuro", status: "new" }],
-  }, doc);
+  renderState(
+    {
+      status: "running",
+      round: 1,
+      max_rounds: 3,
+      phase: "plan",
+      tasks: [],
+      issues: [],
+      seeds: [{ id: "seed1", text: "modo oscuro", status: "new" }],
+    },
+    doc,
+  );
   const seedEl = doc.getElementById("seeds").children[0].children[0];
   assert.equal(seedEl.textContent, "[new] modo oscuro");
 
   // doc sin contenedor #seeds (como el test de render previo) no debe romperse
   const minimal = new FakeDocument(["status", "round", "pipeline", "tasks", "issues"]);
-  renderState({ status: "running", round: 1, max_rounds: 3, phase: "plan", tasks: [], issues: [], seeds: [{ text: "x" }] }, minimal);
+  renderState(
+    {
+      status: "running",
+      round: 1,
+      max_rounds: 3,
+      phase: "plan",
+      tasks: [],
+      issues: [],
+      seeds: [{ text: "x" }],
+    },
+    minimal,
+  );
 });
 
 test("updateState serializes contenders: all mutations survive and lock is released", async (t) => {
@@ -1708,13 +2286,23 @@ test("updateState serializes contenders: all mutations survive and lock is relea
   t.after(() => rm(repo, { recursive: true, force: true }));
   await saveState(repo, { status: "idle", tasks: [], count: 0, canvas: 0 });
   // Contendores controlados: el lock los serializa, sin EPERM ni pérdida de escrituras.
-  await Promise.all(Array.from({ length: 12 }, (_, i) =>
-    updateState(repo, (s) => { if (i % 2) s.canvas++; else s.count++; return s; })));
+  await Promise.all(
+    Array.from({ length: 12 }, (_, i) =>
+      updateState(repo, (s) => {
+        if (i % 2) s.canvas++;
+        else s.count++;
+        return s;
+      }),
+    ),
+  );
   const s = await loadState(repo);
   assert.equal(s.count, 6);
   assert.equal(s.canvas, 6);
   const names = await readdir(join(repo, ".software-factory"));
-  assert.deepEqual(names.filter((n) => n.endsWith(".lock") || n.endsWith(".tmp")), []);
+  assert.deepEqual(
+    names.filter((n) => n.endsWith(".lock") || n.endsWith(".tmp")),
+    [],
+  );
 });
 
 test("withStateLock recovers stale lock and times out are not needed for free lock; mutate=false skips write", async (t) => {
@@ -1731,7 +2319,12 @@ test("withStateLock recovers stale lock and times out are not needed for free lo
   const before = await readFile(paths(repo).state, "utf8");
   await updateState(repo, () => false);
   assert.equal(await readFile(paths(repo).state, "utf8"), before);
-  await assert.rejects(updateState(repo, () => { throw new Error("boom"); }), /boom/);
+  await assert.rejects(
+    updateState(repo, () => {
+      throw new Error("boom");
+    }),
+    /boom/,
+  );
   assert.equal(existsSync(lock), false, "el lock se libera si mutate falla");
 });
 
@@ -1750,16 +2343,17 @@ test("crash mid-write leaves state.json parseable and writeWorkOrder is atomic",
   assert.equal(await readFile(task.prompt_file, "utf8"), "# orden\n");
   const src = await readFile(join(extensionDir, "runner", "lib", "state.mjs"), "utf8");
   assert.match(src, /atomicWrite\(task\.prompt_file/);
-  });
+});
 
-  // ---------- Ingesta del repo (continuar un repo "a medias") ----------
+// ---------- Ingesta del repo (continuar un repo "a medias") ----------
 
 function makeRunGh(canned, calls = []) {
   return async (args) => {
     calls.push(args);
     if (args[0] === "issue" && args[1] === "list") return JSON.stringify(canned.issues ?? []);
     if (args[0] === "pr" && args[1] === "list") return JSON.stringify(canned.prs ?? []);
-    if (args[0] === "project" && args[1] === "item-list") return JSON.stringify({ items: canned.project ?? [] });
+    if (args[0] === "project" && args[1] === "item-list")
+      return JSON.stringify({ items: canned.project ?? [] });
     return "[]";
   };
 }
@@ -1768,11 +2362,22 @@ test("readRepoInventory parses issues/PRs/project arrays from gh json", async ()
   const calls = [];
   const state = { repo: "org/repo", repo_path: "/repo", project_id: "17", project_owner: "org" };
   const inv = await readRepoInventory(state, {
-    runGh: makeRunGh({
-      issues: [{ number: 5, title: "Bug login", url: "u5", labels: [] }],
-      prs: [{ number: 9, title: "Add dark mode", url: "u9", labels: [], reviewDecision: "REVIEW_REQUIRED" }],
-      project: [{ id: "PVTI_1", content: { number: 5 } }],
-    }, calls),
+    runGh: makeRunGh(
+      {
+        issues: [{ number: 5, title: "Bug login", url: "u5", labels: [] }],
+        prs: [
+          {
+            number: 9,
+            title: "Add dark mode",
+            url: "u9",
+            labels: [],
+            reviewDecision: "REVIEW_REQUIRED",
+          },
+        ],
+        project: [{ id: "PVTI_1", content: { number: 5 } }],
+      },
+      calls,
+    ),
   });
   assert.equal(inv.issues.length, 1);
   assert.equal(inv.issues[0].number, 5);
@@ -1817,7 +2422,10 @@ test("createIssuesFromDraft adopts a draft item with a real number (no gh create
   const state = { repo_path: repo, repo: "org/repo", project_id: null, issues: [], notes: "" };
   const calls = [];
   const created = await createIssuesFromDraft(state, {
-    runGh: async (args) => { calls.push(args); return "https://github.com/org/repo/issues/999"; },
+    runGh: async (args) => {
+      calls.push(args);
+      return "https://github.com/org/repo/issues/999";
+    },
     persistState: async () => {},
   });
   assert.equal(created.length, 1);
@@ -1827,7 +2435,10 @@ test("createIssuesFromDraft adopts a draft item with a real number (no gh create
   assert.equal(state.issues[0].number, 55);
   assert.equal(state.issues[0].adopted, true);
   // NUNCA se llamó a gh issue create (la issue ya existe)
-  assert.ok(calls.every((c) => !(c[0] === "issue" && c[1] === "create")), "adoptar no crea una issue nueva");
+  assert.ok(
+    calls.every((c) => !(c[0] === "issue" && c[1] === "create")),
+    "adoptar no crea una issue nueva",
+  );
 });
 
 test("createIssuesFromDraft skips adopting a number already tracked", async (t) => {
@@ -1840,15 +2451,21 @@ test("createIssuesFromDraft skips adopting a number already tracked", async (t) 
     JSON.stringify({ issues: [{ title: "Ya seguida", body: "b", number: 55 }] }),
   );
   const state = {
-    repo_path: repo, repo: "org/repo", project_id: null, notes: "",
+    repo_path: repo,
+    repo: "org/repo",
+    project_id: null,
+    notes: "",
     issues: [{ title: "Ya seguida (distinto título)", url: "u", number: 55 }],
   };
   const calls = [];
   const created = await createIssuesFromDraft(state, {
-    runGh: async (args) => { calls.push(args); return "https://github.com/org/repo/issues/999"; },
+    runGh: async (args) => {
+      calls.push(args);
+      return "https://github.com/org/repo/issues/999";
+    },
     persistState: async () => {},
   });
-    assert.equal(created.length, 0, "no se re-adopota un número ya presente");
+  assert.equal(created.length, 0, "no se re-adopota un número ya presente");
   assert.equal(state.issues.length, 1);
 });
 
@@ -1865,7 +2482,10 @@ test("createIssuesFromDraft adoption in dry-run previews only, no gh, no state m
   const calls = [];
   const created = await createIssuesFromDraft(state, {
     dryRun: true,
-    runGh: async (args) => { calls.push(args); return "https://github.com/org/repo/issues/1"; },
+    runGh: async (args) => {
+      calls.push(args);
+      return "https://github.com/org/repo/issues/1";
+    },
     persistState: async () => {},
   });
   assert.equal(created[0].adopted, true);
@@ -1884,7 +2504,8 @@ test("intake command stores inventory in state (fake gh yields empty arrays)", a
   t.after(() => rm(tempDir, { recursive: true, force: true }));
   const repo = join(tempDir, "repo");
   await mkdir(repo);
-  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
+  const run = (...args) =>
+    execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
 
   await run("init", repo, "--repo", "org/repo");
   const out = JSON.parse((await run("intake", repo)).stdout);
@@ -1897,19 +2518,39 @@ test("intake command stores inventory in state (fake gh yields empty arrays)", a
   assert.deepEqual(state.inventory.issues, []);
   // intake sí llamó a gh (issue list + pr list)
   const calls = await ghCalls(join(tempDir, "gh-calls.log"));
-  assert.ok(calls.some((c) => c[0] === "issue" && c[1] === "list"), "intake consulta issues abiertas");
-  assert.ok(calls.some((c) => c[0] === "pr" && c[1] === "list"), "intake consulta PRs abiertas");
+  assert.ok(
+    calls.some((c) => c[0] === "issue" && c[1] === "list"),
+    "intake consulta issues abiertas",
+  );
+  assert.ok(
+    calls.some((c) => c[0] === "pr" && c[1] === "list"),
+    "intake consulta PRs abiertas",
+  );
 
   // intake escribe estado: rechaza --dry igual que idea
-  await assert.rejects(execFileAsync(process.execPath, [runnerPath, "intake", repo, "--dry"], { env: ghEnv(tempDir) }), (e) => e.code === 2);
+  await assert.rejects(
+    execFileAsync(process.execPath, [runnerPath, "intake", repo, "--dry"], { env: ghEnv(tempDir) }),
+    (e) => e.code === 2,
+  );
 });
 
 test("discoverPrompt folds in the inventory when present and hints intake when absent", () => {
-  const task = { round: 1, id: "r1-discover-01", result_file: "/repo/.software-factory/results/r1-discover-01.md" };
+  const task = {
+    round: 1,
+    id: "r1-discover-01",
+    result_file: "/repo/.software-factory/results/r1-discover-01.md",
+  };
   const withInv = discoverPrompt(
     {
-      repo: "org/repo", repo_path: "/repo", round: 1,
-      inventory: { issues: [{ number: 5, title: "Bug login" }], prs: [{ number: 9, title: "Dark mode" }], project: [], notes: "" },
+      repo: "org/repo",
+      repo_path: "/repo",
+      round: 1,
+      inventory: {
+        issues: [{ number: 5, title: "Bug login" }],
+        prs: [{ number: 9, title: "Dark mode" }],
+        project: [],
+        notes: "",
+      },
     },
     task,
   );
@@ -1918,17 +2559,24 @@ test("discoverPrompt folds in the inventory when present and hints intake when a
   assert.match(withInv, /PR #9 Dark mode|PRs abiertas/);
   assert.match(withInv, /cerrar|avanzar/i);
 
-  const noInv = discoverPrompt({ repo: "org/repo", repo_path: "/repo", round: 1, inventory: null }, task);
+  const noInv = discoverPrompt(
+    { repo: "org/repo", repo_path: "/repo", round: 1, inventory: null },
+    task,
+  );
   assert.match(noInv, /intake/, "sin inventario sugiere ejecutar intake");
 });
 
 test("planPrompt dedups against inventory and explains adoption via number", () => {
   const state = {
-    repo: "org/repo", repo_path: "/repo", round: 1, tasks: [],
+    repo: "org/repo",
+    repo_path: "/repo",
+    round: 1,
+    tasks: [],
     inventory: {
       issues: [{ number: 5, title: "Bug login" }],
       prs: [{ number: 9, title: "Dark mode" }],
-      project: [], notes: "",
+      project: [],
+      notes: "",
     },
   };
   const prompt = planPrompt(state, { round: 1 });
@@ -1937,7 +2585,10 @@ test("planPrompt dedups against inventory and explains adoption via number", () 
   assert.match(prompt, /"number"/, "explica el campo number para adoptar");
   assert.match(prompt, /NO crees|no recrees|NUNCA pongas/i);
 
-  const noInv = planPrompt({ repo: "org/repo", repo_path: "/repo", round: 1, tasks: [], inventory: null }, { round: 1 });
+  const noInv = planPrompt(
+    { repo: "org/repo", repo_path: "/repo", round: 1, tasks: [], inventory: null },
+    { round: 1 },
+  );
   assert.doesNotMatch(noInv, /TRABAJO ABIERTO EXISTENTE/);
 });
 
@@ -1954,21 +2605,58 @@ test("canvas and UI wire run_intake to the intake action and render inventory", 
   assert.match(app, /intakeBtn[\s\S]{0,120}action\("run_intake"/);
 
   const doc = new FakeDocument(["status", "round", "pipeline", "tasks", "issues", "inventory"]);
-  renderState({
-    status: "running", round: 1, max_rounds: 3, phase: "discover", tasks: [], issues: [],
-    inventory: { issues: [{ number: 5, title: "Bug login" }], prs: [], project: [], notes: "" },
-  }, doc);
+  renderState(
+    {
+      status: "running",
+      round: 1,
+      max_rounds: 3,
+      phase: "discover",
+      tasks: [],
+      issues: [],
+      inventory: { issues: [{ number: 5, title: "Bug login" }], prs: [], project: [], notes: "" },
+    },
+    doc,
+  );
   const head = doc.getElementById("inventory").children[0];
   assert.match(head.textContent, /Issues abiertas: 1/);
   assert.equal(doc.getElementById("inventory").children[1].textContent, "#5 Bug login");
 
   // doc sin contenedor #inventory no debe romperse
   const minimal = new FakeDocument(["status", "round", "pipeline", "tasks", "issues"]);
-  renderState({ status: "running", round: 1, max_rounds: 3, phase: "discover", tasks: [], issues: [], inventory: { issues: [{ number: 1, title: "x" }] } }, minimal);
+  renderState(
+    {
+      status: "running",
+      round: 1,
+      max_rounds: 3,
+      phase: "discover",
+      tasks: [],
+      issues: [],
+      inventory: { issues: [{ number: 1, title: "x" }] },
+    },
+    minimal,
+  );
   // inventory null muestra el vacío
-  const emptyDoc = new FakeDocument(["status", "round", "pipeline", "tasks", "issues", "inventory"]);
-  renderState({ status: "running", round: 1, max_rounds: 3, phase: "discover", tasks: [], issues: [], inventory: null }, emptyDoc);
-  });
+  const emptyDoc = new FakeDocument([
+    "status",
+    "round",
+    "pipeline",
+    "tasks",
+    "issues",
+    "inventory",
+  ]);
+  renderState(
+    {
+      status: "running",
+      round: 1,
+      max_rounds: 3,
+      phase: "discover",
+      tasks: [],
+      issues: [],
+      inventory: null,
+    },
+    emptyDoc,
+  );
+});
 
 // ---------- #27: reintentos de creacion de issues y gating de la fase ----------
 
@@ -1976,9 +2664,12 @@ test("#27: un fallo transitorio se reintenta en la siguiente pasada sin reset ma
   const tempDir = await mkdtemp(join(tmpdir(), "sf-27-transient-"));
   t.after(() => rm(tempDir, { recursive: true, force: true }));
   await mkdir(join(tempDir, ".software-factory"));
-  await writeFile(join(tempDir, ".software-factory", "issues-draft.json"), JSON.stringify({
-    issues: [{ title: "Alpha" }],
-  }));
+  await writeFile(
+    join(tempDir, ".software-factory", "issues-draft.json"),
+    JSON.stringify({
+      issues: [{ title: "Alpha" }],
+    }),
+  );
   const state = { repo_path: tempDir, repo: "org/repo", project_id: "", issues: [] };
   let ghDown = true;
   const titlesTried = [];
@@ -1997,8 +2688,15 @@ test("#27: un fallo transitorio se reintenta en la siguiente pasada sin reset ma
   assert.equal(state.issue_failures.Alpha.transient, true);
   ghDown = false;
   const second = await createIssuesFromDraft(state, { runGh });
-  assert.deepEqual(titlesTried, ["Alpha", "Alpha"], "el transitorio se reintenta sin borrar el registro");
-  assert.deepEqual(second.map((i) => i.title), ["Alpha"]);
+  assert.deepEqual(
+    titlesTried,
+    ["Alpha", "Alpha"],
+    "el transitorio se reintenta sin borrar el registro",
+  );
+  assert.deepEqual(
+    second.map((i) => i.title),
+    ["Alpha"],
+  );
   assert.equal(state.issue_failures.Alpha, undefined, "el registro se limpia al tener exito");
 });
 
@@ -2006,12 +2704,15 @@ test("#27: un fallo determinista no se re-ejecuta en bucle", async (t) => {
   const tempDir = await mkdtemp(join(tmpdir(), "sf-27-deterministic-"));
   t.after(() => rm(tempDir, { recursive: true, force: true }));
   await mkdir(join(tempDir, ".software-factory"));
-  await writeFile(join(tempDir, ".software-factory", "issues-draft.json"), JSON.stringify({
-    issues: [{ title: "Alpha" }],
-  }));
+  await writeFile(
+    join(tempDir, ".software-factory", "issues-draft.json"),
+    JSON.stringify({
+      issues: [{ title: "Alpha" }],
+    }),
+  );
   const state = { repo_path: tempDir, repo: "org/repo", project_id: "", issues: [] };
   let calls = 0;
-  const runGh = async (args) => {
+  const runGh = async () => {
     calls += 1;
     throw new Error("error: gh auth could not complete");
   };
@@ -2028,9 +2729,12 @@ test("#27: un transitorio se agota tras 3 intentos y queda como skip registrado"
   const tempDir = await mkdtemp(join(tmpdir(), "sf-27-exhaust-"));
   t.after(() => rm(tempDir, { recursive: true, force: true }));
   await mkdir(join(tempDir, ".software-factory"));
-  await writeFile(join(tempDir, ".software-factory", "issues-draft.json"), JSON.stringify({
-    issues: [{ title: "Alpha" }],
-  }));
+  await writeFile(
+    join(tempDir, ".software-factory", "issues-draft.json"),
+    JSON.stringify({
+      issues: [{ title: "Alpha" }],
+    }),
+  );
   const state = { repo_path: tempDir, repo: "org/repo", project_id: "", issues: [] };
   let calls = 0;
   const runGh = async () => {
@@ -2051,7 +2755,12 @@ test("#27: un transitorio se agota tras 3 intentos y queda como skip registrado"
 
 test("#27: clasificacion transitorio vs determinista", () => {
   assert.ok(isTransientIssueError(new Error("HTTP 502 Bad Gateway")));
-  assert.ok(isTransientIssueError({ message: "Command failed: gh issue create", stderr: "429: secondary rate limit" }));
+  assert.ok(
+    isTransientIssueError({
+      message: "Command failed: gh issue create",
+      stderr: "429: secondary rate limit",
+    }),
+  );
   assert.ok(isTransientIssueError(new Error("socket hang up")));
   assert.ok(isTransientIssueError(new Error("golang.org net timeout: context deadline exceeded")));
   assert.ok(!isTransientIssueError(new Error("error: gh auth could not complete")));
@@ -2064,12 +2773,16 @@ test("#27 e2e: la fase issues se bloquea con fallo transitorio y avanza al reint
   const repo = join(tempDir, "repo");
   await mkdir(repo);
   const logPath = join(tempDir, "gh-calls.log");
-  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir, "flaky-502") });
+  const run = (...args) =>
+    execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir, "flaky-502") });
   await run("init", repo, "--repo", "org/repo", "--rounds", "1");
   await run("start", repo);
-  await writeFile(join(repo, ".software-factory", "issues-draft.json"), JSON.stringify({
-    issues: [{ title: "Alpha" }],
-  }));
+  await writeFile(
+    join(repo, ".software-factory", "issues-draft.json"),
+    JSON.stringify({
+      issues: [{ title: "Alpha" }],
+    }),
+  );
   let out = JSON.parse((await run("next", repo)).stdout);
   let sawBlocked = false;
   let guard = 0;
@@ -2082,7 +2795,10 @@ test("#27 e2e: la fase issues se bloquea con fallo transitorio y avanza al reint
   assert.ok(sawBlocked, "la primera pasada con 502 debe bloquear el avance");
   assert.equal(out.phase, "implement", "tras el reintento exitoso la fabrica avanza");
   const st = await loadState(repo);
-  assert.deepEqual(st.issues.map((i) => i.title), ["Alpha"]);
+  assert.deepEqual(
+    st.issues.map((i) => i.title),
+    ["Alpha"],
+  );
   assert.equal(st.issue_failures.Alpha, undefined);
   const creates = (await ghCalls(logPath)).filter((a) => a[0] === "issue" && a[1] === "create");
   assert.equal(creates.length, 2, "exactamente 1 fallo + 1 exito, sin spam de gh");
@@ -2094,12 +2810,16 @@ test("#27 e2e: draft 100% fallido (determinista) no llega a implement con work o
   const repo = join(tempDir, "repo");
   await mkdir(repo);
   const logPath = join(tempDir, "gh-calls.log");
-  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir, "fail") });
+  const run = (...args) =>
+    execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir, "fail") });
   await run("init", repo, "--repo", "org/repo", "--rounds", "1");
   await run("start", repo);
-  await writeFile(join(repo, ".software-factory", "issues-draft.json"), JSON.stringify({
-    issues: [{ title: "Alpha" }],
-  }));
+  await writeFile(
+    join(repo, ".software-factory", "issues-draft.json"),
+    JSON.stringify({
+      issues: [{ title: "Alpha" }],
+    }),
+  );
   let out = JSON.parse((await run("next", repo)).stdout);
   let sawBlocked = false;
   let guard = 0;
@@ -2110,10 +2830,17 @@ test("#27 e2e: draft 100% fallido (determinista) no llega a implement con work o
     out = JSON.parse((await run("next", repo)).stdout);
   }
   assert.ok(sawBlocked, "el fallo nuevo bloquea la primera pasada");
-  assert.ok(out.advance?.failures?.every((f) => f.skipped), "al avanzar, todos los fallos quedan registrados como skip");
+  assert.ok(
+    out.advance?.failures?.every((f) => f.skipped),
+    "al avanzar, todos los fallos quedan registrados como skip",
+  );
   const st = await loadState(repo);
   assert.equal(st.issues.length, 0);
-  assert.equal(st.tasks.filter((x) => x.phase === "implement").length, 0, "cero issues = cero work orders de implement");
+  assert.equal(
+    st.tasks.filter((x) => x.phase === "implement").length,
+    0,
+    "cero issues = cero work orders de implement",
+  );
   assert.match(st.notes, /determinista/);
   const creates = (await ghCalls(logPath)).filter((a) => a[0] === "issue" && a[1] === "create");
   assert.equal(creates.length, 1, "el determinista nunca se re-ejecuta");
@@ -2122,8 +2849,10 @@ test("#27 e2e: draft 100% fallido (determinista) no llega a implement con work o
 // ── #33: bucle de feedback de PRs ────────────────────────────────────────────
 
 async function driveToImplementTask(run, repo) {
-  await writeFile(join(repo, ".software-factory", "issues-draft.json"),
-    JSON.stringify({ issues: [{ title: "Alpha" }] }));
+  await writeFile(
+    join(repo, ".software-factory", "issues-draft.json"),
+    JSON.stringify({ issues: [{ title: "Alpha" }] }),
+  );
   let out = JSON.parse((await run("next", repo)).stdout);
   let iterations = 0;
   while (!(out.phase === "implement" && (out.tasks || []).length === 1) && iterations++ < 30) {
@@ -2139,35 +2868,58 @@ test("sf pr valida entradas, deriva URLs y es idempotente por numero de PR (#33)
   t.after(() => rm(tempDir, { recursive: true, force: true }));
   const repo = join(tempDir, "repo");
   await mkdir(repo);
-  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
+  const run = (...args) =>
+    execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
 
   await run("init", repo, "--repo", "org/repo", "--rounds", "1");
   await run("start", repo);
   const impl = await driveToImplementTask(run, repo);
 
-  await assert.rejects(run("pr", repo, "no-existe", "https://github.com/org/repo/pull/9"), (error) => {
-    assert.equal(error.code, 1);
-    assert.match(error.stderr, /no existe/);
-    return true;
-  }, "taskId desconocido debe fallar");
-  await assert.rejects(run("pr", repo, impl.id, "no-es-un-pr"), (error) => {
-    assert.equal(error.code, 1);
-    assert.match(error.stderr, /No puedo extraer el número de PR/);
-    return true;
-  }, "sin numero extraible debe fallar");
-  await assert.rejects(run("pr", repo, impl.id), (error) => {
-    assert.equal(error.code, 2);
-    return true;
-  }, "faltan argumentos");
+  await assert.rejects(
+    run("pr", repo, "no-existe", "https://github.com/org/repo/pull/9"),
+    (error) => {
+      assert.equal(error.code, 1);
+      assert.match(error.stderr, /no existe/);
+      return true;
+    },
+    "taskId desconocido debe fallar",
+  );
+  await assert.rejects(
+    run("pr", repo, impl.id, "no-es-un-pr"),
+    (error) => {
+      assert.equal(error.code, 1);
+      assert.match(error.stderr, /No puedo extraer el número de PR/);
+      return true;
+    },
+    "sin numero extraible debe fallar",
+  );
+  await assert.rejects(
+    run("pr", repo, impl.id),
+    (error) => {
+      assert.equal(error.code, 2);
+      return true;
+    },
+    "faltan argumentos",
+  );
 
   const bare = JSON.parse((await run("pr", repo, impl.id, "42")).stdout);
   assert.equal(bare.ok, true);
   assert.equal(bare.pr.number, 42);
-  assert.equal(bare.pr.url, "https://github.com/org/repo/pull/42", "numero suelto deriva la URL con state.repo");
+  assert.equal(
+    bare.pr.url,
+    "https://github.com/org/repo/pull/42",
+    "numero suelto deriva la URL con state.repo",
+  );
 
-  const re = JSON.parse((await run("pr", repo, impl.id, "https://github.com/org/repo/pull/42?focused=1")).stdout);
+  const re = JSON.parse(
+    (await run("pr", repo, impl.id, "https://github.com/org/repo/pull/42?focused=1")).stdout,
+  );
   assert.equal(re.prs, 1, "re-registrar el mismo numero no duplica state.prs");
-  assert.equal(re.pr.url, "https://github.com/org/repo/pull/42", "la URL limpia sustituye a la anterior");
+  assert.equal(
+    re.pr.url,
+    "https://github.com/org/repo/pull/42",
+    "la URL limpia sustituye a la anterior",
+  );
 
   const st = await loadState(repo);
   assert.equal(st.prs.length, 1);
@@ -2184,7 +2936,8 @@ test("PR registrado emite un work order de feedback, con un solo pase por PR y r
   t.after(() => rm(tempDir, { recursive: true, force: true }));
   const repo = join(tempDir, "repo");
   await mkdir(repo);
-  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
+  const run = (...args) =>
+    execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
 
   await run("init", repo, "--repo", "org/repo", "--rounds", "1");
   await run("start", repo);
@@ -2219,7 +2972,8 @@ test("sin PRs registrados la fase implement avanza sin work orders de feedback (
   t.after(() => rm(tempDir, { recursive: true, force: true }));
   const repo = join(tempDir, "repo");
   await mkdir(repo);
-  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
+  const run = (...args) =>
+    execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
 
   await run("init", repo, "--repo", "org/repo", "--rounds", "1");
   await run("start", repo);
@@ -2230,5 +2984,8 @@ test("sin PRs registrados la fase implement avanza sin work orders de feedback (
   assert.equal(adv.phase, "review", "sin PRs se avanza directamente");
   const st = await loadState(repo);
   assert.equal(st.prs.length, 0);
-  assert.ok(!st.tasks.some((task) => /Feedback PR/.test(task.title)), "no hay work orders de feedback");
+  assert.ok(
+    !st.tasks.some((task) => /Feedback PR/.test(task.title)),
+    "no hay work orders de feedback",
+  );
 });
