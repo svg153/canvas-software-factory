@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Comprobación del layout externo del plugin. Tres bloques:
+// Comprobación LOCAL y PARCIAL del layout externo del plugin. Tres bloques:
 //
 // 1) Estructura: espejo de algunas comprobaciones de runCanvasStructureGate
 //    (github/awesome-copilot eng/external-plugin-quality-gates.mjs): con la
@@ -26,9 +26,9 @@
 // 3) Viewport overflow: verifica que el canvas no desborde horizontalmente
 //    en 1280px (desktop) y 375px (mobile) usando Playwright headless.
 //
-// LIMITACIÓN: el gate oficial completo de awesome-copilot (y los requisitos
-// semánticos/operacionales adicionales de la especificación Agent Plugins)
-// NO se ejecutan aquí; esta herramienta solo anuncia lo que comprueba.
+// LIMITACIÓN: el gate oficial completo de awesome-copilot no se ejecuta aquí
+// (y tampoco los requisitos semánticos/operacionales adicionales de la
+// especificación Agent Plugins); esta herramienta solo anuncia lo que comprueba.
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -292,5 +292,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     for (const error of errors) console.error(`  - ${error}`);
     process.exit(1);
   }
-  console.log("Comprobación de layout/manifest OK: estructura del gate de canvas + plugin.json validado + sin overflow en 1280px/375px.");
+  console.log("Comprobación parcial de layout/manifest OK: estructura espejo del gate de canvas + plugin.json validado + sin overflow en 1280px/375px. (El gate oficial completo de awesome-copilot no se ejecuta aquí.)");
 }
