@@ -3,6 +3,7 @@
 ## v0.1.8
 
 ### Changed
+- **`.gitattributes` con normalización EOL** (#187): `* text=auto eol=lf` — el índice guarda LF y el checkout no convierte a CRLF con `autocrlf=true`. Los archivos heredados con CRLF en main quedan excluidos (`-text`) hasta renormalizarlos en un PR dedicado. Las ramas apiladas ya fueron normalizadas por force-push/rebase: el diff real queda reducido y sin ruido de EOL.
 - **Rediseño completo del canvas Software Factory (#103–#106)**:
   - **R1 — Shell nuevo**: header con pipeline pill (indicador de fase actual), drawer de ajustes deslizable, tab Ideas para vocal ideas, dock colapsable con 6 paneles (tablero/grafo/orden/GitHub/ingesta/log) y sistema de toasts para notificaciones.
   - **R2 — Dock plegable**: panel lateral replegable con navegación por pestañas, estados vacíos mejorados (flex-column centrado con iconografía), y toasts con auto-dismiss.
