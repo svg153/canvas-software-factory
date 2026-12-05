@@ -13,6 +13,13 @@
 ## Unreleased
 
 ### Added
+- **Suite E2E de auto-detección sin repo explícito (#122)**: 5 tests Playwright
+  (`tests/e2e/auto-detect.spec.ts`) que arrancan el servidor standalone SIN `--repo`
+  (el repo por defecto es el cwd de la sesión) y verifican: el canvas abre sin `?repo=`
+  y muestra la carpeta auto-detectada, `autofill` deriva `owner/repo` del remote
+  origin, «Iniciar fábrica» funciona, se puede agregar una idea (seed) y `run_intake`
+  degrada con nota contra un repo fake. Screenshots en `artifacts/e2e/`.
+
 - **Pre-commit hooks con husky + lint-staged (#118)**: hook `pre-commit` que ejecuta
   `lint-staged` sobre los archivos staged (ESLint `--fix` + Prettier para `.js/.mjs/.cjs`,
   Prettier para `.json/.md`); el commit se bloquea si ESLint reporta errores. Se instala
@@ -46,6 +53,13 @@
   con `node --test desktop/test/`.
 
 ### Fixed
+- **Panel mostraba «Sin carpeta asignada» sin `?repo=` (#122)**: `showRepoPath` en
+  `app.mjs` decidía con el parámetro `repo` de la URL en vez de la ruta resuelta por el
+  servidor. Ahora prioriza `state.repo_path` (la carpeta de `state.json`, disponible
+  tras `init`) y en su defecto usa `state.repo` (la ruta resuelta por el servidor en el
+  fallback `missing`, el cwd de la sesión sin `?repo=`). Muestra «Carpeta local: <ruta>»
+  tanto antes como después de iniciar la fábrica.
+
 - **Acción `run_intake` en el servidor HTTP autónomo (#116)**: el UI del canvas envía
   `run_intake` pero `service.applyAction` solo aceptaba `intake`; en el canvas el mapa de
   `extension.mjs` lo reescribía, pero el servidor standalone pasaba el nombre crudo y
