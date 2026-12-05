@@ -55,6 +55,12 @@ export function evaluateAudit(report, level = "high") {
     // npm audit sin lockfile / sin árbol devolvido: reporta error, no un 0 real.
     // Lo tratamos como fallo de configuración para no pasar en silencio (fail-closed).
     return { ok: false, level, counts, offending: 0, configError: true };
+  } else {
+    // Issue #243: forma reconocible SIN metadata.vulnerabilities, vulnerabilities
+    // ni error (p. ej. `{}`, null, no-objeto) es estado UNKNOWN, no un 0 real.
+    // Fail-closed: bloqueamos en vez de aprobar en silencio (antes caía aquí
+    // con contadores a cero y devolvía ok:true -> fail-open).
+    return { ok: false, level, counts, offending: 0, configError: true, unknownShape: true };
   }
 
   const offenders = FAILING_SEVERITIES[level] || FAILING_SEVERITIES.high;
@@ -68,8 +74,14 @@ export function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--dir") {
+      if (i + 1 >= argv.length) {
+        throw new Error("--dir requiere un valor (argumento faltante)");
+      }
       opts.dir = argv[++i];
     } else if (a === "--level") {
+      if (i + 1 >= argv.length) {
+        throw new Error("--level requiere un valor (argumento faltante)");
+      }
       opts.level = argv[++i];
     } else if (a === "--help" || a === "-h") {
       opts.help = true;
@@ -156,7 +168,8 @@ export function main(argv = process.argv.slice(2)) {
 
   if (result.configError) {
     console.error(
-      "[audit-deps] ERROR: informe de auditoría inválido (npm audit devolvió un error).",
+      "[audit-deps] ERROR: informe de auditoría inválido o de forma desconocida " +
+        "(npm audit devolvió un error o un informe sin datos evaluables).",
     );
     return 2;
   }

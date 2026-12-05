@@ -45,6 +45,11 @@ jobs:
         run: node tools/audit-deps.mjs --dir com.github.copilot/extensions/software-factory --level high
       - name: Audit gate self-test (injected-high fixture must fail the step)
         run: node --test tools/test/audit-deps.test.mjs
+      # Lockfile hygiene (#243): los lockfiles desechables generados arriba con
+      # `--package-lock-only` NO deben ser consumidos por el `npm install`
+      # posterior (drift semántico). Se borran antes de instalar.
+      - name: Remove disposable audit lockfiles before real install (drift guard, #243)
+        run: rm -f package-lock.json com.github.copilot/extensions/software-factory/package-lock.json
       - name: Install E2E dependencies (root package.json; no lockfile by repo policy)
         run: npm install
       - name: Run pre-commit hook tests (husky/lint-staged/eslint/prettier)
