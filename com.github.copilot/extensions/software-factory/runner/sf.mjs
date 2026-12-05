@@ -13,7 +13,7 @@ import {
   discoverPrompt, planPrompt, grillPrompt, implementPrompt, feedbackPrompt, reviewPrompt, flattenIssueText,
 } from "./lib/prompts.mjs";
 import { createIssuesFromDraft, readRepoInventory, validateInitInputs, getPrBody } from "./lib/gh.mjs";
-import { validateTaskPrMapping } from "./lib/mapping.mjs";
+import { validateTaskPrMapping, closingKeywordWarning } from "./lib/mapping.mjs";
 import { syncMainCheckout } from "./lib/git.mjs";
 import { claimableIssues, blockedIssues } from "./lib/graph.mjs";
 import { startGuardError } from "./lib/actions.mjs";
@@ -467,6 +467,29 @@ async function cmdPr() {
   } else {
     url = state.repo ? `https://github.com/${state.repo}/pull/${number}` : "";
   }
+  // #324/#369: una unica lectura del body alimenta las dos validaciones. Best-effort: si
+  // no hay slug o gh no responde, prBody queda null y ninguna validacion afirma nada.
+  const slug = /^[\w.-]+\/[\w.-]+$/.test(state.repo || "") ? state.repo : null;
+  let prBody = null;
+  try {
+    if (slug) prBody = await getPrBody(slug, number);
+  } catch {
+    prBody = null;
+  }
+  // #369: GitHub solo cierra una issue si el body trae "Closes|Fixes|Resolves <ref>" con
+  // numero (tambien vale la forma cualificada owner/repo#N). En el round 4 un placeholder
+  // "Closes #" (csf#252) y un "Implements ..." (csf#256) dejaron issues sin cerrar que
+  // hubo que cerrar a mano. Por defecto se registra y se avisa (convencion no-bloqueo de
+  // #324); con --require-close-keyword el alta falla y hay que arreglar el body antes.
+  const closeWarning = closingKeywordWarning(prBody);
+  if (closeWarning && flags("require-close-keyword") !== undefined) {
+    console.error(
+      `PR #${number} no registrable: ${closeWarning}\n` +
+        `Corrige el body (gh pr edit ${number} --repo ${slug} --body-file <archivo>) y repite 'sf pr', ` +
+        `o registra sin --require-close-keyword si el cierre automatico no aplica a este PR.`,
+    );
+    process.exit(1);
+  }
   state.prs = state.prs || [];
   const entry = { number, url, round: state.round, task_id: taskId, recorded_at: nowIso() };
   const existing = state.prs.find((p) => Number(p.number) === number);
@@ -480,8 +503,7 @@ async function cmdPr() {
   const target = existing || entry;
   let mapping = { ok: true, warning: null, closes: [], expected: null };
   try {
-    const slug = /^[\w.-]+\/[\w.-]+$/.test(state.repo || "") ? state.repo : null;
-    if (slug) mapping = validateTaskPrMapping(t, await getPrBody(slug, number));
+    if (slug) mapping = validateTaskPrMapping(t, prBody);
   } catch {
     /* sin body utilizable: se omite la validación */
   }
@@ -489,25 +511,35 @@ async function cmdPr() {
   if (mapping.closes.length) target.closes = mapping.closes;
   if (mapping.ok) delete target.mapping_warning;
   else target.mapping_warning = mapping.warning;
+  // #369: la senal de keyword falta de cierre queda en el PR (la lee el work order de feedback).
+  if (closeWarning) target.close_keyword_warning = closeWarning;
+  else delete target.close_keyword_warning;
 
   await logEvent(repoPath, `PR #${number} registrado en ${taskId} (round ${state.round})`);
   if (!mapping.ok) {
     await logEvent(repoPath, `AVISO: mapeo task↔issue inconsistente en PR #${number} (${taskId}): ${mapping.warning}`);
   }
+  if (closeWarning) {
+    await logEvent(repoPath, `AVISO: PR #${number} sin keyword de cierre valido (${taskId}): ${closeWarning}`);
+  }
   await saveState(repoPath, state);
   // #127: aviso visible cuando 'sf pr' se usa fuera de la fase implement. El bucle solo
   // genera work orders de feedback (y cierre automatico de la issue) para PRs registrados
   // durante implement; registrar uno en otra fase no tiene sentido y no cerrara la issue.
-  let notice;
+  const notices = [];
   if (state.phase !== "implement") {
-    notice = `Aviso: 'sf pr' se ejecuto en fase '${state.phase}', no en 'implement'. ` +
+    notices.push(
+      `Aviso: 'sf pr' se ejecuto en fase '${state.phase}', no en 'implement'. ` +
       "El bucle solo cierra la issue asociada cuando el PR se registra durante implement; " +
       "este PR queda registrado pero no producira feedback ni cierre automatico. " +
-      "Ejecuta 'sf pr' desde la fase implement del round actual.";
+      "Ejecuta 'sf pr' desde la fase implement del round actual.",
+    );
     await logEvent(repoPath, `AVISO: PR #${number} registrado fuera de implement (fase ${state.phase})`);
   }
-  // El mismatch de mapeo (#324) se añade al aviso final si no bloqueó ya otro aviso.
-  if (!mapping.ok) notice = notice ? `${notice} | ${mapping.warning}` : mapping.warning;
+  // El mismatch de mapeo (#324) y la falta de keyword de cierre (#369) se añaden al aviso.
+  if (!mapping.ok) notices.push(mapping.warning);
+  if (closeWarning) notices.push(closeWarning);
+  const notice = notices.join(" | ");
   console.log(JSON.stringify({ ok: true, task: taskId, pr: existing || entry, prs: state.prs.length, ...(notice ? { notice } : {}) }, null, 2));
 }
 
@@ -596,10 +628,15 @@ Comandos:
   serve <repo> [--port N] [--allow-repo <ruta>]  (panel web standalone, alias de runner/server.mjs)
   complete <repo> <taskId> [--fail|--force]
       (done exige informe no vacio en result_file; --force es la alternativa explicita)
-  pr <repo> <taskId> <url-o-número>  (registra el PR abierto por una tarea de implement en
-      state.prs y task.meta.pr; la fase implement emite entonces un work order de feedback
-      por PR del round — un solo pase por PR y round — que consume reviews, comentarios e
-      hilos de revisión sin resolver antes de cerrar la fase)
+  pr <repo> <taskId> <url-o-número> [--require-close-keyword]  (registra el PR abierto por una
+      tarea de implement en state.prs y task.meta.pr; la fase implement emite entonces un
+      work order de feedback por PR del round — un solo pase por PR y round — que consume
+      reviews, comentarios e hilos de revisión sin resolver antes de cerrar la fase)
+      #369: lee el body del PR y avisa si no tiene ningun keyword de cierre valido
+      ("Closes|Fixes|Resolves" + "#N" / "owner/repo#N" / URL de issue), porque entonces la
+      issue no se cierra sola al hacer merge. Con --require-close-keyword la falta de keyword
+      bloquea el alta (exit 1) en lugar de avisar; si el body no se puede leer no se afirma
+      nada y el registro sigue (best-effort, igual que el mapeo #324)
   issues <repo> [--dry|--dry-run]  (crea issues del draft + añade al Project; la simulacion
       no escribe en state.issues ni llama a gh: solo devuelve la previsualizacion)
   advance <repo> [--dry|--dry-run] (fuerza avance de fase; en simulacion solo previsualiza,

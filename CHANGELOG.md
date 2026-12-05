@@ -37,6 +37,20 @@
   rechaza linked worktrees, y degrada a warning sin abortar el bucle si falta `origin` o
   falla `fetch`/`reset`. `--dry-run` no ejecuta git: anuncia `sync.planned` en la preview.
   Tests en `runner/test/round-sync.test.mjs` (9 casos con repos git temporales offline).
+- **Keyword de cierre exigible en el body del PR (svg153/copilot-model-router#369)**: GitHub
+  solo cierra una issue al hacer merge si el body trae `Closes|Fixes|Resolves` seguido de una
+  referencia con número, y en el round 4 dos PRs lo incumplieron (`Closes #` de placeholder en
+  csf#252 y `Implements ...` en csf#256), dejando issues que hubo que cerrar a mano. Nuevos
+  helpers puros en `runner/lib/mapping.mjs` (`analyzeClosingKeywords` / `hasValidClosingKeyword`
+  / `closingKeywordWarning`) que aceptan `#N`, la forma cualificada cross-repo `owner/repo#N` y
+  la URL del issue, y distinguen el placeholder sin número de un verbo no reconocido. `sf pr`
+  (`cmdPr`) reutiliza la lectura del body de #324 y, si no hay ningún cierre válido, persiste
+  `close_keyword_warning` en el PR, loggea `AVISO` en `events.log`, lo añade al `notice` y
+  `feedbackPrompt` lo propaga al work order de feedback con la corrección concreta
+  (`gh pr edit ... --body-file`). Por defecto no bloquea (misma convención que #324); el flag
+  `--require-close-keyword` convierte el aviso en fallo de `sf pr` (exit 1) antes de mutar el
+  estado. Si el body no se puede leer no se afirma nada. Tests en
+  `runner/test/pr-close-keyword.test.mjs`.
 
 ### Fixed
 
