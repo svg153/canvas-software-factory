@@ -15,8 +15,37 @@ const TASK_STATUSES = new Set(["pending", "awaiting_agent", "done", "failed"]);
 // El espejo display-only se eliminó: ui.mjs importa la derivación real y la
 // re-exporta. http.mjs sirve graph.mjs en /runner/lib/graph.mjs (mismo origen,
 // CSP 'self' ok) y expone /board, /graph y /order con la misma lógica server-side.
-import { deriveBoard, graphLayout, mergeOrder } from "./runner/lib/graph.mjs";
+import {
+  blockedIssues,
+  depSatisfied,
+  deriveBoard,
+  graphLayout,
+  issueColumn,
+  mergeOrder,
+} from "./runner/lib/graph.mjs";
 export { deriveBoard, graphLayout };
+
+// Estado de selección del master-detail «Por Issue» y del inspector del grafo.
+// Vive en el módulo porque la selección es solo de presentación (no persiste).
+let selectedIssueNumber = null;
+let selectedNodeNumber = null;
+
+const COLUMN_LABELS = {
+  backlog: "Backlog",
+  ready: "Listo",
+  in_progress: "En curso",
+  in_review: "En revisión",
+  done: "Hecho",
+};
+
+// Índice de la franja de 6 fases según la columna kanban del issue.
+const COLUMN_PHASE_INDEX = {
+  backlog: 2,
+  ready: 3,
+  in_progress: 4,
+  in_review: 5,
+  done: 6,
+};
 
 
 export function createInitPayload({ repo, project, projectOwner, rounds, force }) {
@@ -285,10 +314,19 @@ export function renderState(state, doc = document, closedNumbers = null) {
         chip.textContent = `←#${Number(d)}`;
         row.appendChild(chip);
       }
+      const col = issueColumn(state || {}, issue, closedNumbers || new Set());
+      const statusChip = doc.createElement("span");
+      statusChip.className = `chip col-chip-${col}`;
+      statusChip.textContent = COLUMN_LABELS[col] || col;
+      row.appendChild(statusChip);
     }
   }
+  renderDecisionQueue(state, doc, closedNumbers);
+  renderRunningNow(state, doc);
+  renderIssueMasterDetail(state, doc, closedNumbers);
   renderBoardView(state, doc, closedNumbers);
   renderGraphView(state, doc);
+  renderWavesView(state, doc);
   renderOrderView(state, doc);
 
   // Ingesta del repo: snapshot de trabajo abierto (issues/PRs/Project). Solo si el
@@ -320,6 +358,271 @@ export function renderState(state, doc = document, closedNumbers = null) {
     } else {
       appendEmpty(invEl, "Sin ingesta todavía (pulsa Ingestar repo).", doc);
     }
+  }
+}
+
+function makeLink(doc, text, url, className) {
+  const href = issueHref(url);
+  const el = doc.createElement(href ? "a" : "span");
+  if (href) { el.href = href; el.target = "_blank"; el.rel = "noopener noreferrer"; }
+  el.textContent = text;
+  if (className) el.className = className;
+  return el;
+}
+
+function makePill(doc, text, kind) {
+  const el = doc.createElement("span");
+  el.className = `pill${kind ? ` pill-${kind}` : ""}`;
+  el.textContent = text;
+  return el;
+}
+
+// Cola de decisión del Centro: qué necesita un humano ahora (fallidos, PRs en
+// revisión, issues bloqueados por dependencias). Solo lectura + enlace a GitHub.
+function renderDecisionQueue(state, doc, closedNumbers = null) {
+  const host = doc.getElementById("decisionQueue");
+  if (!host) return;
+  host.replaceChildren();
+  const tasks = Array.isArray(state?.tasks) ? state.tasks : [];
+  const issues = Array.isArray(state?.issues) ? state.issues : [];
+  const cards = [];
+  for (const task of tasks.filter((t) => t.status === "failed")) {
+    cards.push({
+      kind: "error",
+      pill: "Fallido · requiere decisión",
+      title: String(task.title ?? task.id ?? "tarea"),
+      desc: `Fase ${String(task.phase ?? "—")}. Revisa el log y arranca de nuevo para reencolar.`,
+    });
+  }
+  const blocked = blockedIssues(state || {});
+  for (const issue of blocked) {
+    const waiting = (issue.depends_on || []).filter((d) => !depSatisfied(state || {}, d));
+    cards.push({
+      kind: "secondary",
+      pill: `Bloqueado · Wave ${Number(issue.wave ?? 0)}`,
+      title: `#${Number(issue.number)} ${String(issue.title ?? "")}`,
+      desc: `Espera a ${waiting.map((d) => `#${Number(d)}`).join(", ") || "sus dependencias"} antes de implementarse.`,
+      url: issue.url,
+    });
+  }
+  const closed = closedNumbers || new Set();
+  for (const issue of issues) {
+    if (issueColumn(state || {}, issue, closed) === "in_review") {
+      cards.push({
+        kind: "tertiary",
+        pill: "En revisión · PR lista",
+        title: `#${Number(issue.number)} ${String(issue.title ?? "")}`,
+        desc: `Wave ${Number(issue.wave ?? 0)} · auditoría final y merge del tren.`,
+        url: issue.url,
+      });
+    }
+  }
+  if (!cards.length) {
+    appendEmpty(host, "Nada esperando decisión: la fábrica avanza sola.", doc);
+    return;
+  }
+  for (const card of cards.slice(0, 8)) {
+    const el = doc.createElement("article");
+    el.className = `decision-card decision-${card.kind}`;
+    el.appendChild(makePill(doc, card.pill, card.kind));
+    const title = doc.createElement("b");
+    title.textContent = card.title;
+    el.appendChild(title);
+    const desc = doc.createElement("span");
+    desc.className = "decision-desc";
+    desc.textContent = card.desc;
+    el.appendChild(desc);
+    if (card.url) el.appendChild(makeLink(doc, "Abrir en GitHub", card.url, "btn btn-secondary mini"));
+    host.appendChild(el);
+  }
+}
+
+// «En ejecución ahora»: tareas activas del phase actual (awaiting_agent primero).
+function renderRunningNow(state, doc) {
+  const host = doc.getElementById("runningNow");
+  if (!host) return;
+  host.replaceChildren();
+  const tasks = Array.isArray(state?.tasks) ? state.tasks : [];
+  const running = tasks
+    .filter((t) => t.status === "awaiting_agent" || t.status === "pending")
+    .filter((t) => !state?.phase || t.phase === state.phase)
+    .sort((a, b) => (a.status === "awaiting_agent" ? -1 : 1) - (b.status === "awaiting_agent" ? -1 : 1));
+  if (!running.length) {
+    appendEmpty(host, "Nada en ejecución ahora. Pulsa «Arrancar» en el pipeline.", doc);
+    return;
+  }
+  for (const task of running.slice(0, 6)) {
+    const row = doc.createElement("div");
+    row.className = "running-row";
+    const dot = doc.createElement("span");
+    dot.className = `dot ${TASK_STATUSES.has(task.status) ? task.status : "pending"}`;
+    dot.ariaHidden = "true";
+    row.appendChild(dot);
+    const title = doc.createElement("b");
+    title.textContent = String(task.title ?? task.id ?? "");
+    row.appendChild(title);
+    const meta = doc.createElement("span");
+    meta.className = "running-meta";
+    meta.textContent = `${String(task.phase ?? "")} · ${String(task.status ?? "")}`;
+    row.appendChild(meta);
+    host.appendChild(row);
+  }
+}
+
+// Master-detail «Por Issue»: lista clicable + panel de detalle del issue elegido.
+function renderIssueMasterDetail(state, doc, closedNumbers = null) {
+  const list = doc.getElementById("issueList");
+  const detail = doc.getElementById("issueDetail");
+  if (!list || !detail) return;
+  list.replaceChildren();
+  detail.replaceChildren();
+  const issues = (Array.isArray(state?.issues) ? state.issues : [])
+    .filter((i) => Number.isFinite(Number(i.number)))
+    .sort((a, b) => (a.wave ?? 0) - (b.wave ?? 0) || a.number - b.number);
+  if (!issues.length) {
+    appendEmpty(list, "Sin issues. Espera la fase issues.", doc);
+    appendEmpty(detail, "Selecciona un issue para ver su detalle.", doc);
+    return;
+  }
+  const closed = closedNumbers || new Set();
+  const byNumber = new Map(issues.map((i) => [Number(i.number), i]));
+  if (!selectedIssueNumber || !byNumber.has(selectedIssueNumber)) {
+    selectedIssueNumber = Number(issues[0].number);
+  }
+  for (const issue of issues) {
+    const n = Number(issue.number);
+    const col = issueColumn(state || {}, issue, closed);
+    const row = doc.createElement("div");
+    row.className = `issue-row${n === selectedIssueNumber ? " selected" : ""}`;
+    row.setAttribute?.("role", "button");
+    row.tabIndex = 0;
+    const num = doc.createElement("span");
+    num.className = "ir-num";
+    num.textContent = `#${n}`;
+    row.appendChild(num);
+    const title = doc.createElement("span");
+    title.className = "ir-title";
+    title.textContent = String(issue.title ?? "");
+    title.title = title.textContent;
+    row.appendChild(title);
+    row.appendChild(makePill(doc, `W${Number(issue.wave ?? 0)}`, "wave"));
+    row.appendChild(makePill(doc, COLUMN_LABELS[col] || col, `col-${col}`));
+    const select = () => { selectedIssueNumber = n; renderIssueMasterDetail(state, doc, closed); };
+    row.addEventListener?.("click", select);
+    row.addEventListener?.("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); select(); }
+    });
+    list.appendChild(row);
+  }
+
+  const issue = byNumber.get(selectedIssueNumber);
+  const n = selectedIssueNumber;
+  const col = issueColumn(state || {}, issue, closed);
+  const head = doc.createElement("div");
+  head.className = "detail-head";
+  const meta = doc.createElement("span");
+  meta.className = "mono";
+  meta.textContent = `#${n} · Wave ${Number(issue.wave ?? 0)}`;
+  head.appendChild(meta);
+  head.appendChild(makePill(doc, COLUMN_LABELS[col] || col, `col-${col}`));
+  detail.appendChild(head);
+  const title = doc.createElement("b");
+  title.className = "detail-title";
+  title.textContent = String(issue.title ?? "");
+  detail.appendChild(title);
+
+  // Franja de 6 fases: hechas (tertiary), actual (secondary), pendientes.
+  const strip = doc.createElement("div");
+  strip.className = "phase-strip";
+  strip.setAttribute?.("aria-label", "Progreso del issue por fase");
+  const activeIdx = COLUMN_PHASE_INDEX[col] ?? 0;
+  for (let i = 0; i < PHASES.length; i++) {
+    const seg = doc.createElement("span");
+    seg.className = i < activeIdx ? "seg done" : i === activeIdx ? "seg active" : "seg";
+    seg.title = PHASE_LABELS[PHASES[i]];
+    strip.appendChild(seg);
+  }
+  detail.appendChild(strip);
+
+  const cols = doc.createElement("div");
+  cols.className = "detail-cols";
+  const req = doc.createElement("div");
+  const reqHead = doc.createElement("h4");
+  reqHead.textContent = "Requiere completado antes";
+  req.appendChild(reqHead);
+  const deps = Array.isArray(issue.depends_on) ? issue.depends_on : [];
+  if (!deps.length) appendEmpty(req, "Sin dependencias: arranca cuando la ola lo pida.", doc);
+  for (const d of deps) {
+    const depIssue = byNumber.get(Number(d));
+    const done = depSatisfied(state || {}, d);
+    const row = doc.createElement("div");
+    row.className = "dep-row";
+    const label = doc.createElement("span");
+    label.textContent = depIssue ? `#${Number(d)} ${String(depIssue.title ?? "")}` : `#${Number(d)}`;
+    row.appendChild(label);
+    row.appendChild(makePill(doc, done ? "Hecha" : "Pendiente", done ? "tertiary" : "secondary"));
+    req.appendChild(row);
+  }
+  cols.appendChild(req);
+  const unlocks = doc.createElement("div");
+  const unlocksHead = doc.createElement("h4");
+  unlocksHead.textContent = "Habilita a continuación";
+  unlocks.appendChild(unlocksHead);
+  const unlocksList = issues.filter((i) => (i.depends_on || []).some((d) => Number(d) === n));
+  if (!unlocksList.length) appendEmpty(unlocks, "No desbloquea ningún issue pendiente.", doc);
+  for (const i of unlocksList) {
+    const row = doc.createElement("div");
+    row.className = "dep-row";
+    const label = doc.createElement("span");
+    label.textContent = `#${Number(i.number)} ${String(i.title ?? "")}`;
+    row.appendChild(label);
+    row.appendChild(makePill(doc, `W${Number(i.wave ?? 0)}`, "wave"));
+    unlocks.appendChild(row);
+  }
+  cols.appendChild(unlocks);
+  detail.appendChild(cols);
+  if (issue.url) detail.appendChild(makeLink(doc, "Abrir en GitHub", issue.url, "btn btn-secondary mini"));
+}
+
+// Swimlanes por olas (pestaña Olas y merge): una fila por ola con sus issues.
+function renderWavesView(state, doc, closedNumbers = null) {
+  const host = doc.getElementById("waves");
+  if (!host) return;
+  host.replaceChildren();
+  const q = filterQuery(doc);
+  const blocks = mergeOrder(state || {})
+    .map((b) => ({ wave: b.wave, issues: q ? b.issues.filter((i) => issueMatches(i, q)) : b.issues }))
+    .filter((b) => b.issues.length);
+  if (!blocks.length) {
+    appendEmpty(host, "Sin olas todavía: el plan GSD las asigna en la fase issues.", doc);
+    return;
+  }
+  const closed = closedNumbers || new Set();
+  for (const { wave, issues } of blocks) {
+    const lane = doc.createElement("div");
+    lane.className = "wave-lane";
+    const head = doc.createElement("h4");
+    head.textContent = `Wave ${wave}`;
+    head.appendChild(makePill(doc, `${issues.length} en paralelo`, "wave"));
+    lane.appendChild(head);
+    const cards = doc.createElement("div");
+    cards.className = "wave-cards";
+    for (const issue of issues) {
+      const card = doc.createElement("div");
+      card.className = "wcard";
+      const num = doc.createElement("span");
+      num.className = "ir-num";
+      num.textContent = `#${Number(issue.number)}`;
+      card.appendChild(num);
+      const title = doc.createElement("span");
+      title.className = "ir-title";
+      title.textContent = String(issue.title ?? "");
+      card.appendChild(title);
+      card.appendChild(makePill(doc, COLUMN_LABELS[issueColumn(state || {}, issue, closed)] || "", `col-${issueColumn(state || {}, issue, closed)}`));
+      cards.appendChild(card);
+    }
+    lane.appendChild(cards);
+    host.appendChild(lane);
   }
 }
 
@@ -369,6 +672,15 @@ function renderGraphView(state, doc) {
   const host = doc.getElementById("graph");
   if (!host || typeof doc.createElementNS !== "function") return;
   const layout = graphLayout(state || {});
+  const stats = doc.getElementById("graphStats");
+  if (stats) {
+    stats.replaceChildren();
+    if (layout.nodes.length) {
+      stats.appendChild(makePill(doc, `${layout.waves} olas`, "wave"));
+      stats.appendChild(makePill(doc, `${layout.nodes.length} nodos`, "wave"));
+      stats.appendChild(makePill(doc, `${layout.edges.length} aristas`, "wave"));
+    }
+  }
   host.replaceChildren();
   if (!layout.nodes.length) {
     appendEmpty(host, "Sin issues con grafo de dependencias todavía (fase issues las normaliza).", doc);
@@ -395,7 +707,7 @@ function renderGraphView(state, doc) {
   }
   for (const node of layout.nodes) {
     const g = doc.createElementNS(SVG_NS, "g");
-    g.setAttribute("class", `dagNode wave${node.wave % 4}${matched.has(node.number) ? "" : " dim"}`);
+    g.setAttribute("class", `dagNode wave${node.wave % 4}${matched.has(node.number) ? "" : " dim"}${node.number === selectedNodeNumber ? " selected" : ""}`);
     g.setAttribute("transform", `translate(${node.x},${node.y})`);
     const rect = doc.createElementNS(SVG_NS, "rect");
     rect.setAttribute("width", String(layout.nodeW));
@@ -414,9 +726,69 @@ function renderGraphView(state, doc) {
     title.setAttribute("class", "dagTitle");
     title.textContent = node.title.length > 26 ? `${node.title.slice(0, 25)}…` : node.title;
     g.appendChild(title);
+    g.addEventListener?.("click", () => {
+      selectedNodeNumber = node.number;
+      renderNodeInspector(state || {}, doc);
+    });
     svg.appendChild(g);
   }
   host.appendChild(svg);
+  if (selectedNodeNumber && byNumber.has(selectedNodeNumber)) renderNodeInspector(state || {}, doc);
+}
+
+// Inspector del grafo: blockers/unlocks del nodo clicado, derivados del estado.
+function renderNodeInspector(state, doc) {
+  const host = doc.getElementById("nodeInspector");
+  if (!host) return;
+  if (!selectedNodeNumber) { host.hidden = true; return; }
+  host.hidden = false;
+  const issues = Array.isArray(state.issues) ? state.issues : [];
+  const issue = issues.find((i) => Number(i.number) === selectedNodeNumber);
+  const node = (graphLayout(state).nodes || []).find((n) => n.number === selectedNodeNumber);
+  if (!issue && !node) { host.hidden = true; return; }
+  const wave = node?.wave ?? Number(issue?.wave ?? 0);
+  host.replaceChildren();
+  const head = doc.createElement("div");
+  head.className = "detail-head";
+  const meta = doc.createElement("span");
+  meta.className = "mono";
+  meta.textContent = `#${selectedNodeNumber}`;
+  head.appendChild(meta);
+  head.appendChild(makePill(doc, `Wave ${wave}`, "wave"));
+  host.appendChild(head);
+  const title = doc.createElement("b");
+  title.className = "detail-title";
+  title.textContent = String(issue?.title ?? node?.title ?? "");
+  host.appendChild(title);
+  const deps = Array.isArray(issue?.depends_on) ? issue.depends_on : [];
+  const depsWrap = doc.createElement("div");
+  const depsHead = doc.createElement("h4");
+  depsHead.textContent = "Depende de (blockers)";
+  depsWrap.appendChild(depsHead);
+  if (!deps.length) appendEmpty(depsWrap, "Sin dependencias: es raíz de una ola.", doc);
+  for (const d of deps) {
+    const depIssue = issues.find((i) => Number(i.number) === Number(d));
+    const done = depSatisfied(state, d);
+    const chip = doc.createElement("span");
+    chip.className = `chip dep-chip${done ? " ok" : ""}`;
+    chip.textContent = `#${Number(d)} ${depIssue ? String(depIssue.title ?? "").slice(0, 24) : ""} · ${done ? "Hecha" : "Pendiente"}`;
+    depsWrap.appendChild(chip);
+  }
+  host.appendChild(depsWrap);
+  const unlocks = issues.filter((i) => (i.depends_on || []).some((d) => Number(d) === selectedNodeNumber));
+  const unlocksWrap = doc.createElement("div");
+  const unlocksHead = doc.createElement("h4");
+  unlocksHead.textContent = "Desbloquea a";
+  unlocksWrap.appendChild(unlocksHead);
+  if (!unlocks.length) appendEmpty(unlocksWrap, "No desbloquea ningún issue pendiente.", doc);
+  for (const i of unlocks) {
+    const chip = doc.createElement("span");
+    chip.className = "chip dep-chip";
+    chip.textContent = `#${Number(i.number)} ${String(i.title ?? "").slice(0, 24)}`;
+    unlocksWrap.appendChild(chip);
+  }
+  host.appendChild(unlocksWrap);
+  if (issue?.url) host.appendChild(makeLink(doc, "Abrir en GitHub", issue.url, "btn btn-secondary mini"));
 }
 
 function renderOrderView(state, doc) {
@@ -437,34 +809,32 @@ function renderOrderView(state, doc) {
     appendEmpty(host, `Ningún issue coincide con «${q}».`, doc);
     return;
   }
+  const train = doc.createElement("div");
+  train.className = "train";
+  let step = 0;
   for (const { wave: w, issues } of blocks) {
-    const block = doc.createElement("div");
-    block.className = "waveBlock";
-    const head = doc.createElement("h3");
-    head.textContent = `Ola ${w} — se implementa en paralelo (sin dependencias pendientes)`;
-    block.appendChild(head);
-    const list = doc.createElement("ol");
     for (const i of issues) {
-      const li = doc.createElement("li");
-      li.className = "issue";
-      const href = issueHref(i.url);
-      const link = doc.createElement(href ? "a" : "span");
-      if (href) {
-        link.href = href;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-      }
-      link.textContent = `#${String(i.number)} ${String(i.title ?? "")}`;
-      li.appendChild(link);
-      for (const d of Array.isArray(i.depends_on) ? i.depends_on : []) {
-        const chip = doc.createElement("span");
-        chip.className = "chip";
-        chip.textContent = `←#${Number(d)}`;
-        li.appendChild(chip);
-      }
-      list.appendChild(li);
+      step += 1;
+      const art = doc.createElement("article");
+      art.className = "train-step";
+      if (art.style) art.style.marginLeft = `${(Number(w) - 1) * 24}px`;
+      const numEl = doc.createElement("span");
+      numEl.className = "step-num";
+      numEl.textContent = String(step);
+      art.appendChild(numEl);
+      const body = doc.createElement("div");
+      body.className = "step-body";
+      body.appendChild(makeLink(doc, `#${String(i.number)} ${String(i.title ?? "")}`, i.url, "step-link"));
+      const meta = doc.createElement("span");
+      meta.className = "step-meta";
+      const deps = Array.isArray(i.depends_on) ? i.depends_on : [];
+      meta.textContent = deps.length
+        ? `Ola ${w} · bloqueado por ${deps.map((d) => `#${Number(d)}`).join(", ")}`
+        : `Ola ${w} · raíz de ola (paralelo)`;
+      body.appendChild(meta);
+      art.appendChild(body);
+      train.appendChild(art);
     }
-    block.appendChild(list);
-    host.appendChild(block);
   }
+  host.appendChild(train);
 }

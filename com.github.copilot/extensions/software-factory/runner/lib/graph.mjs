@@ -15,7 +15,7 @@ export function normTitle(title) {
 // se conserva.
 export function unclaimedIssues(state) {
   const latest = new Map();
-  for (const task of state.tasks.filter((t) => t.phase === "implement")) {
+  for (const task of (state.tasks || []).filter((t) => t.phase === "implement")) {
     const n = task.issue?.number || task.meta?.issue?.number;
     if (n) latest.set(Number(n), task);
   }
