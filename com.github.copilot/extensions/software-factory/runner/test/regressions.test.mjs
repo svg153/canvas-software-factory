@@ -1071,6 +1071,55 @@ test("loopback server validates Host/Origin, caps bodies and hides paths", async
     await res.arrayBuffer();
   }
 });
+
+// #188: CSP con nonce por request, sin 'unsafe-inline' en script-src y
+// frame-ancestors restringido a 'self'.
+test("CSP: per-request nonce for inline scripts, frame-ancestors 'self', documented style exception", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-csp-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  await writeFile(join(tempDir, "index.html"),
+    `<html><head><script>console.log("inline")</script><script src="/app.mjs"></script></head><body style="color:red"></body></html>`, "utf8");
+  const server = createFactoryServer({
+    extensionDir: tempDir,
+    defaultRepo: () => "C:\\repo",
+    readState: async () => null,
+    ensureWatch() {},
+    subscribe() {},
+    applyAction: async () => ({ status: "ok" }),
+  });
+  await listen(server);
+  t.after(() => closeServer(server));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const r1 = await fetch(`${base}/`);
+  const csp1 = r1.headers.get("content-security-policy") || "";
+  const html = await r1.text();
+  // script-src sin 'unsafe-inline'; solo 'self' + nonce.
+  assert.match(csp1, /script-src 'self' 'nonce-[^']+'/);
+  assert.doesNotMatch(csp1, /script-src[^;]*'unsafe-inline'/);
+  // style-src conserva 'unsafe-inline' JUSTIFICADO: index.html usa atributos style="".
+  assert.match(csp1, /style-src 'self' 'unsafe-inline'/);
+  // frame-ancestors restringido a 'self' (antes *).
+  assert.match(csp1, /frame-ancestors 'self'/);
+  assert.doesNotMatch(csp1, /frame-ancestors \*/);
+  // El script inline servido lleva el mismo nonce que declara la cabecera.
+  const m1 = csp1.match(/'nonce-([^']+)'/);
+  assert.ok(m1, "la CSP declara un nonce");
+  assert.ok(html.includes(`<script nonce="${m1[1]}">`), "el script inline recibe el nonce");
+  // Los scripts con src= no reciben nonce (cubiertos por 'self').
+  assert.ok(html.includes(`<script src="/app.mjs"></script>`), "los scripts con src quedan intactos");
+
+  // El nonce cambia en cada request.
+  const r2 = await fetch(`${base}/`);
+  const m2 = (r2.headers.get("content-security-policy") || "").match(/'nonce-([^']+)'/);
+  assert.ok(m2 && m2[1] !== m1[1], "nonce distinto por request");
+
+  // Las cabeceras de seguridad se aplican también a rutas no HTML.
+  const r3 = await fetch(`${base}/token`);
+  assert.match(r3.headers.get("content-security-policy") || "", /frame-ancestors 'self'/);
+  await r3.arrayBuffer();
+});
+
 test("startGuardError only blocks finished factories; canvas play uses it", () => {
   assert.match(startGuardError({ status: "done" }), /ya terminó/);
   assert.equal(startGuardError({ status: "running" }), null);
