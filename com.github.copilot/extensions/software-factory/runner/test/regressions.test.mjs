@@ -36,6 +36,7 @@ import {
   writeWorkOrder,
 } from "../lib/state.mjs";
 import { bootstrapPrompt, discoverPrompt, grillPrompt, planPrompt } from "../lib/prompts.mjs";
+import { redactSecrets } from "../lib/redact.mjs";
 import { createInitPayload, renderState, routeWithRepo } from "../../ui.mjs";
 import { buildCanvasManifest } from "../../../../../tools/make-canvas-manifest.mjs";
 import {
@@ -3062,4 +3063,42 @@ test("sin PRs registrados la fase implement avanza sin work orders de feedback (
     !st.tasks.some((task) => /Feedback PR/.test(task.title)),
     "no hay work orders de feedback",
   );
+});
+
+// #189: redacción de secretos antes de persistir seeds (y notes via sf-run, cubierto en sf-run.test.mjs)
+test("#189: redactSecrets cubre tokens GitHub, AWS, OpenAI, Slack, Bearer y PEM", () => {
+  assert.equal(redactSecrets("token ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"), "token [REDACTED]");
+  assert.equal(redactSecrets("github_pat_11ABCDEF0123456789abcdef"), "[REDACTED]");
+  assert.equal(redactSecrets("AKIAIOSFODNN7EXAMPLE"), "[REDACTED]");
+  assert.equal(redactSecrets("sk-proj-abcdef0123456789"), "[REDACTED]");
+  assert.equal(redactSecrets("xoxb-1234567890-abcdef"), "[REDACTED]");
+  assert.equal(redactSecrets("Authorization: Bearer abcdefghijklmnopqrst"), "Authorization: Bearer [REDACTED]");
+  const pem = "-----BEGIN RSA PRIVATE KEY-----\nZm9v\n-----END RSA PRIVATE KEY-----";
+  assert.equal(redactSecrets(pem), "[REDACTED]");
+  // texto inocente intacto; no-strings tolerados
+  assert.equal(redactSecrets("añadir OAuth con Google"), "añadir OAuth con Google");
+  assert.equal(redactSecrets(""), "");
+  assert.equal(redactSecrets(null), "");
+});
+
+test("#189: una idea con un token no se persiste en claro en state.json ni events.log", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-seed-secret-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  const repo = join(tempDir, "repo");
+  await mkdir(repo);
+  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
+  const secret = "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+
+  await run("init", repo, "--repo", "org/repo", "--rounds", "1");
+  await run("start", repo);
+  await run("idea", repo, `deploy con ${secret} y mas tarde`);
+
+  const state = await loadState(repo);
+  assert.equal(state.seeds.length, 1);
+  assert.equal(state.seeds[0].text.includes(secret), false, "el token no queda en claro en la semilla");
+  assert.match(state.seeds[0].text, /deploy con \[REDACTED\] y mas tarde/);
+  const raw = await readFile(paths(repo).state, "utf8");
+  assert.equal(raw.includes(secret), false, "el token no aparece en el state.json crudo");
+  const log = await readFile(paths(repo).log, "utf8");
+  assert.equal(log.includes(secret), false, "el token no aparece en claro en events.log");
 });

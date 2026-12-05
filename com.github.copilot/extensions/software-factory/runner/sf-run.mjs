@@ -10,6 +10,7 @@ import { loadState, saveState, logEvent, hasResult } from "./lib/state.mjs";
 import { resolve as resolveAdapter, DEFAULT_TIMEOUT_MS } from "./lib/adapters/index.mjs";
 import { killAllChildren } from "./lib/adapters/core.mjs";
 import { validateHarnessConfig } from "./lib/harnesses.mjs";
+import { redactSecrets } from "./lib/redact.mjs";
 
 const execFileAsync = promisify(execFile);
 const sfPath = join(dirname(fileURLToPath(import.meta.url)), "sf.mjs");
@@ -98,7 +99,7 @@ export async function runFactory({
       const s = await loadState(repo);
       const t = s.tasks.find((x) => x.id === task.id);
       if (t && t.status !== "failed") t.status = "failed";
-      s.notes = `${s.notes || ""}\n${task.id}: ${note}`;
+      s.notes = `${s.notes || ""}\n${task.id}: ${redactSecrets(note)}`;
       await saveState(repo, s);
       await logEvent(repo, `sf-run ${task.id} failed: ${note}`);
     } else summary.done++;

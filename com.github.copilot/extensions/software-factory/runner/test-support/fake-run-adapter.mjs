@@ -13,7 +13,7 @@ export default {
       writeFileSync(once, taskId);
       return { ok: false, output: "", exitCode: 1, error: "fail once" };
     }
-    if (mode === "fail") return { ok: false, output: "", exitCode: 3, error: "boom" };
+    if (mode === "fail") return { ok: false, output: "", exitCode: 3, error: process.env.FAKE_RUN_ERROR || "boom" };
     if (mode === "ok") writeFileSync(resultFile, `# result ${taskId}\nok\n`);
     return { ok: true, output: "", exitCode: 0 };
   },
