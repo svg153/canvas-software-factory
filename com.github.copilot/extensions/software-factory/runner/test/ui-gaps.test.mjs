@@ -338,7 +338,9 @@ test("extension.mjs: ramas github_status/import_issues (#90)", () => {
   }
   assert.match(svc, /getGithubStatus\(slug\)/);
   assert.match(svc, /importOpenIssues\(state, \{/);
-  assert.match(svc, /saveState\(repoDir, state\)/);
+  // #132: persistencia validada con updateState (no saveState ciego sobre la lectura previa).
+  assert.match(svc, /updateState\(repoDir,/);
+  assert.ok(!svc.includes("saveState(repoDir, state)"), "sin saveState ciego en el servicio");
   // El fallo de importación se traduce a mensaje fijo: nada del estado del run al exterior.
   assert.match(svc, /no se pudieron vincular las issues/);
 });
