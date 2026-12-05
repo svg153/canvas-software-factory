@@ -14,7 +14,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
-import { logEvent, saveState, updateState } from "../lib/state.mjs";
+import { logEvent, saveState, updateState, redactSecrets } from "../lib/state.mjs";
 
 const fill = (c, n) => c.repeat(n);
 
@@ -198,6 +198,49 @@ test("base64 pattern no false-positive en URLs largas sin + o =", async () => {
     assert.equal(log.includes("[REDACTED]"), false, "heurística base64 activó un falso positivo");
   } finally {
     await rm(repo, { recursive: true, force: true });
+  }
+});
+
+// #210: la issue pide explícitamente fijar el comportamiento del "token
+// alfanumérico corto" (límite documentado de la heurística base64: <64 chars
+// o sin +/= no se detecta). Verifica que un token corto puramente alfanumérico
+// no se redacta (no es kv porque no va en forma clave=valor).
+test("token alfanumérico corto sin separador no se redacta (límite base64 #210)", () => {
+  const cases = [
+    "AbCdEf1234567890", // 16 chars alfanumérico, sin +/=, sin clave
+    fill("x", 20), // 20 chars, <64
+  ];
+  for (const c of cases) {
+    assert.equal(redactSecrets(c), c, `token corto redactado falsamente: ${c}`);
+  }
+});
+
+// #210: la heurística base64 ahora exige + o = (no /), así que un blob >=64 cuyo
+// ÚNICO carácter distintivo es "/" queda intacto (trade-off documentado en
+// docs/logging.md). Test que FIJA ese límite para que un cambio futuro no lo
+// "arregle" reabriendo el FP de URLs largas.
+test("blob >=64 cuyo único char base64-específico es / no se redacta (límite #210)", () => {
+  const onlySlash = "Q".repeat(40) + "/" + "R".repeat(30); // 71 chars, solo /
+  assert.equal(onlySlash.length >= 64, true, "sanity: cadena < 64");
+  assert.equal(redactSecrets(onlySlash), onlySlash, "blob solo-/ se redactó (límite no fijado)");
+  // Un blob base64 real con padding = sí se redacta (cobertura positiva).
+  const withPad = "Q".repeat(64) + "=="; // 64 chars de cuerpo + padding =
+  assert.equal(redactSecrets(withPad).includes("[REDACTED]"), true, "blob con = no se redactó");
+});
+
+// #210: cobertura positiva — los ajustes de kv/base64 NO deben dejar de detectar
+// secretos reales. Fija la afirmación del CHANGELOG "secretos reales siguen
+// redactados" dentro del mismo archivo de regresión.
+test("secretos reales kv siguen redactados tras el anclaje (#210)", () => {
+  const real = [
+    "password=secret123",
+    "api_key=abc123def456",
+    "db_secret=hunter2xyz", // término tras _ (lookbehind lo permite)
+    "x_password=abcdef123",
+    "access_token=ghp_abc123def456",
+  ];
+  for (const c of real) {
+    assert.equal(redactSecrets(c).includes("[REDACTED]"), true, `secreto real NO redactado: ${c}`);
   }
 });
 
