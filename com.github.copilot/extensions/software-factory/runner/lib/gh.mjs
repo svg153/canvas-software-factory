@@ -285,13 +285,19 @@ export function isTransientIssueError(error) {
 // Ojo: redactSecrets no es inyectiva (cualquier PAT colapsa al mismo "[REDACTED]"), así que
 // dos títulos distintos podrían compartir registro y el fallo de uno se saltaría (o se
 // borraría por el éxito del otro). Cuando la redacción altera el título se le añade un digest
-// SHA-256 del crudo: títulos distintos => claves distintas, y el hex no lo tocan los patrones,
-// así que sobrevive el embudo de escritura intacto. Para títulos sin pinta de secreto es
-// identidad, por lo que registros previos (sin normalizar) siguen siendo compatibles.
+// SHA-256 del crudo: títulos distintos => claves distintas. El separador es " #" (no "#"):
+// el patrón kv de #190 retiene "clave=" y traga todo lo que no sea whitespace, así que un
+// título acabado en "token=..." consumiría el sufijo pegado. Se verifica además que la clave
+// sea punto fijo del embudo; si algún patrón aún la altera, se cae al digest a secas (hex
+// puro, estable). Para títulos sin pinta de secreto es identidad, por lo que registros
+// previos (sin normalizar) siguen siendo compatibles; los alterados por la redacción se
+// migran en createIssuesFromDraft antes de leer el registro.
 const digest = (s) => createHash("sha256").update(String(s)).digest("hex").slice(0, 32);
 export const failureKey = (title) => {
   const redacted = redactSecrets(title);
-  return redacted === title ? title : `${redacted}#${digest(title)}`;
+  if (redacted === title) return title;
+  const key = `${redacted} #${digest(title)}`;
+  return redactSecrets(key) === key ? key : `#${digest(title)}`;
 };
 
 // Intentos efectivos de un registro previo: 0 si es de otra firma o si caduco el TTL.
@@ -397,6 +403,15 @@ const known = [...state.issues];
     // persistir, no filtra el contenido del titulo y no colisiona entre items distintos.
     const signature = digest(JSON.stringify(args));
     const key = failureKey(it.title);
+    // #221: registros guardados antes del fix usaban el titulo crudo (o su redaccion sin
+    // digest) como clave. Si no coincide pero la forma antigua existe, se migra al nuevo
+    // key antes de leerlo: sin firma coincidente esto cuesta un unico reintento inofensivo
+    // y evita que la entrada antigua quede huerfana en state.json para siempre.
+    const legacyKey = redactSecrets(it.title);
+    if (legacyKey !== key && state.issue_failures[legacyKey] && !state.issue_failures[key]) {
+      state.issue_failures[key] = state.issue_failures[legacyKey];
+      delete state.issue_failures[legacyKey];
+    }
     const prev = state.issue_failures[key];
     if (prev && prev.signature === signature) {
       const attempts = effectiveAttempts(prev, signature);

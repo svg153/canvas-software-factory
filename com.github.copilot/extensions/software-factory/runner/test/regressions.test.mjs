@@ -2893,6 +2893,79 @@ test("#221: titulos que colisionan al redactar tienen registros independientes",
   assert.equal(calls, 1, "solo t2 vuelve a gh; t1 se salta por su propio registro");
 });
 
+test("#221: titulo acabado en clave=valor mantiene su clave estable tras reload", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-221-kv-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  await mkdir(join(tempDir, ".software-factory"));
+  // El patron kv de #190 retiene "clave=" y consume todo el valor sin whitespace:
+  // un sufijo "#digest" pegado a un titulo acabado en "token=..." se lo tragaba.
+  const title = "Rotate token=Abcdef123456"; // valor falso
+  const key = failureKey(title);
+  assert.notEqual(key, title, "precondicion: el patron kv altera el titulo al redactar");
+  assert.equal(redactSecrets(key), key, "precondicion: la clave es punto fijo del embudo");
+  await writeFile(
+    join(tempDir, ".software-factory", "issues-draft.json"),
+    JSON.stringify({ issues: [{ title }] }),
+  );
+  const state = { repo_path: tempDir, repo: "org/repo", project_id: "", issues: [] };
+  let calls = 0;
+  const runGh = async () => {
+    calls += 1;
+    throw new Error("error: gh auth could not complete"); // determinista
+  };
+  await createIssuesFromDraft(state, { runGh, persistState: () => saveState(tempDir, state) });
+  const onDisk = JSON.parse(await readFile(paths(tempDir).state, "utf8"));
+  assert.deepEqual(Object.keys(onDisk.issue_failures), [key], "la clave persistida conserva el digest");
+  const reloaded = await loadState(tempDir);
+  const second = await createIssuesFromDraft(reloaded, {
+    runGh,
+    persistState: () => saveState(tempDir, reloaded),
+  });
+  assert.equal(calls, 1, "el loop-guard sigue vivo tras reload con titulo kv");
+  assert.equal(second.failures[0].skipped, true);
+});
+
+test("#221: registros legacy con clave redactada se migran a la clave con digest", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-221-legacy-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  await mkdir(join(tempDir, ".software-factory"));
+  const title = "Fix ghp_" + "a".repeat(36) + " leak";
+  const legacyKey = redactSecrets(title); // forma pre-fix (y punto fijo del embudo)
+  const key = failureKey(title);
+  assert.notEqual(key, legacyKey, "precondicion: la forma nueva anade digest");
+  await writeFile(
+    join(tempDir, ".software-factory", "issues-draft.json"),
+    JSON.stringify({ issues: [{ title }] }),
+  );
+  // Estado como lo dejaria la version anterior: clave redactada, firma de JSON crudo.
+  const state = {
+    repo_path: tempDir, repo: "org/repo", project_id: "", issues: [],
+    issue_failures: {
+      [legacyKey]: { signature: JSON.stringify(["issue", "create", "--title", title]), error: "boom", transient: false, attempts: 3, last_at: new Date().toISOString() },
+    },
+  };
+  let calls = 0;
+  const runGh = async () => {
+    calls += 1;
+    throw new Error("error: gh auth could not complete");
+  };
+  const first = await createIssuesFromDraft(state, { runGh, persistState: () => saveState(tempDir, state) });
+  assert.equal(calls, 1, "la firma legacy descasada cuesta un unico reintento");
+  assert.equal(first.failures[0].skipped, undefined);
+  assert.equal(state.issue_failures[legacyKey], undefined, "la clave legacy no queda huerfana");
+  assert.ok(state.issue_failures[key], "el registro vive ahora bajo la clave con digest");
+  const onDisk = JSON.parse(await readFile(paths(tempDir).state, "utf8"));
+  assert.deepEqual(Object.keys(onDisk.issue_failures), [key], "la migracion llega a state.json");
+  // Pasada tras reload: con firma ya coincidente, el determinista se salta (no reintentos infinitos).
+  const reloaded = await loadState(tempDir);
+  const second = await createIssuesFromDraft(reloaded, {
+    runGh,
+    persistState: () => saveState(tempDir, reloaded),
+  });
+  assert.equal(calls, 1, "tras migrar, el loop-guard determinista vuelve a ser efectivo");
+  assert.equal(second.failures[0].skipped, true);
+});
+
 test("#27 e2e: la fase issues se bloquea con fallo transitorio y avanza al reintentar con exito", async (t) => {
   const tempDir = await mkdtemp(join(tmpdir(), "sf-27-e2e-flaky-"));
   t.after(() => rm(tempDir, { recursive: true, force: true }));
