@@ -2,7 +2,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readFile } from "node:fs/promises";
-import { sameIssue } from "./state.mjs";
+import { isClosedPr, loadState, nowIso, sameIssue, updateState } from "./state.mjs";
 import { rebuildGraph } from "./graph.mjs";
 
 const run = promisify(execFile);
@@ -197,6 +197,99 @@ export function repoSlug(state) {
     `El estado no tiene un repo GitHub válido (repo=${JSON.stringify(state.repo ?? null)}). ` +
     "Configúralo con: node sf.mjs init <repo> --repo owner/name",
   );
+}
+
+// #324: body del PR, usado para validar que "Closes #N" coincide con la issue de la
+// tarea. Best-effort: cualquier fallo (gh no disponible, PR inexistente, JSON raro)
+// devuelve null y el registro del PR sigue adelante sin validación.
+export async function getPrBody(slug, number, { runGh = gh } = {}) {
+  try {
+    const stdout = await runGh(["pr", "view", String(number), "--repo", slug, "--json", "body"]);
+    const parsed = JSON.parse(stdout);
+    return typeof parsed?.body === "string" ? parsed.body : null;
+  } catch {
+    return null;
+  }
+}
+
+// #266: estado real del PR (state, mergedAt, headRefName) para persistir la rama
+// y trackear open/merged/closed en state.prs. Best-effort como getPrBody: cualquier
+// fallo devuelve null y el llamador conserva lo que ya tenía (nunca bloquea).
+export async function getPrStatus(slug, number, { runGh = gh } = {}) {
+  try {
+    const stdout = await runGh(["pr", "view", String(number), "--repo", slug, "--json", "state,mergedAt,headRefName"]);
+    const parsed = JSON.parse(stdout);
+    if (!parsed || typeof parsed !== "object") return null;
+    return {
+      githubState: typeof parsed.state === "string" ? parsed.state.toUpperCase() : null,
+      mergedAt: typeof parsed.mergedAt === "string" && parsed.mergedAt ? parsed.mergedAt : null,
+      head: typeof parsed.headRefName === "string" && parsed.headRefName ? parsed.headRefName : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+// #266: gh emite OPEN/MERGED/CLOSED; el runner persiste minúsculas: open|merged|closed.
+// mergedAt gana sobre state por si gh informara estados intermedios. Sin info
+// (gh falló) se asume "open" para no perder un PR pendiente por un fallo puntual.
+export function prStatusFromGh(info) {
+  if (!info) return "open";
+  if (info.mergedAt || info.githubState === "MERGED") return "merged";
+  if (info.githubState === "CLOSED") return "closed";
+  return "open";
+}
+
+// #266: sincroniza el status de los PRs no terminales de state.prs contra GitHub
+// (gh pr view --json state,mergedAt). Corre al entrar a review y también durante
+// implement (antes de emitir feedback): un PR merged/closed deja de contar como
+// trabajo pendiente. Las consultas gh van fuera del lock; la escritura se aplica
+// bajo updateState para no pisar mutaciones concurrentes. Best-effort total:
+// un PR que falle la consulta conserva su status anterior.
+export async function syncPrStatuses(repoPath, { runGh = gh } = {}) {
+  const current = await loadState(repoPath);
+  if (!current) return { checked: 0, updated: 0 };
+  const pending = (current.prs || []).filter((p) => p && Number.isFinite(Number(p.number)) && !isClosedPr(p));
+  if (!pending.length) return { checked: 0, updated: 0 };
+  let slug;
+  try {
+    slug = repoSlug(current);
+  } catch {
+    return { checked: 0, updated: 0 };
+  }
+  const changes = [];
+  const seen = new Set();
+  for (const pr of pending) {
+    const number = Number(pr.number);
+    if (seen.has(number)) continue;
+    seen.add(number);
+    const info = await getPrStatus(slug, number, { runGh });
+    if (!info) continue;
+    const status = prStatusFromGh(info);
+    if (status !== (pr.status || "open") || (info.head && !pr.head)) {
+      changes.push({ number, status, head: info.head });
+    }
+  }
+  if (!changes.length) return { checked: seen.size, updated: 0 };
+  await updateState(repoPath, (state) => {
+    if (!state || !Array.isArray(state.prs)) return false;
+    let touched = false;
+    for (const c of changes) {
+      const pr = state.prs.find((p) => Number(p?.number) === c.number);
+      if (!pr) continue;
+      if (c.status !== (pr.status || "open")) {
+        pr.status = c.status;
+        pr.status_synced_at = nowIso();
+        touched = true;
+      }
+      if (c.head && !pr.head) {
+        pr.head = c.head;
+        touched = true;
+      }
+    }
+    return touched ? state : false;
+  });
+  return { checked: seen.size, updated: changes.length };
 }
 
 // gh --json emite un array; cualquier otra salida (objeto, basura, "") se lee como
@@ -481,17 +574,27 @@ export async function createProjectBoard(state, { runGh = gh, persistState = asy
 // Opciones del campo Status de un Project V2 (equivalente al tablero kanban).
 export const BOARD_STATUS_OPTIONS = ["Backlog", "Todo", "In Progress", "In Review", "Done"];
 
+// #266 (movido desde d4): statuses que "cierran" una tarjeta del board. Un sync
+// de tracking con allowClosingStatuses=false no los escribe: evita cierres
+// incidentales cuando solo se refresca el progreso de las tarjetas.
+export const CLOSING_BOARD_STATUSES = new Set(["Done"]);
+
 // Sincroniza el estado kanban de cada issue con el board. `edits` es una lista
 // {url, status}; item-edit resuelve el item por URL y el campo por nombre, así
 // que no necesitamos el pvt id del item. Los fallos se recogen, no lanzan.
-export async function syncProjectStatuses(state, edits, { runGh = gh } = {}) {
+export async function syncProjectStatuses(state, edits, { runGh = gh, allowClosingStatuses = true } = {}) {
   const owner = state.project_owner || state.repo?.split("/")[0];
-  if (!state.project_id || !owner) return { updated: 0, failures: [{ error: "no hay project_id/owner; crea el board primero" }] };
+  if (!state.project_id || !owner) return { updated: 0, failures: [{ error: "no hay project_id/owner; crea el board primero" }], skipped: 0 };
   const wanted = new Set(BOARD_STATUS_OPTIONS);
   let updated = 0;
+  let skipped = 0;
   const failures = [];
   for (const { url, status } of edits || []) {
     if (!url || url === "(dry-run)" || !wanted.has(status)) continue;
+    if (!allowClosingStatuses && CLOSING_BOARD_STATUSES.has(status)) {
+      skipped += 1;
+      continue;
+    }
     try {
       await runGh([
         "project", "item-edit", state.project_id,
@@ -505,5 +608,5 @@ export async function syncProjectStatuses(state, edits, { runGh = gh } = {}) {
       failures.push({ url, status, error: e.message });
     }
   }
-  return { updated, failures };
+  return { updated, failures, skipped };
 }
