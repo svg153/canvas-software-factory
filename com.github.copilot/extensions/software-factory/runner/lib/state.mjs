@@ -194,6 +194,22 @@ const SECRET_PATTERNS = [
   /(?<![A-Za-z0-9_])sk-ant-[A-Za-z0-9_-]{20,}/g, // Anthropic API key (va antes que el sk- genérico)
   /(?<![A-Za-z0-9_])sk-[A-Za-z0-9_-]{20,}/g, // OpenAI y derivados (sk-proj-...)
   /(?<![A-Za-z0-9_])npm_[A-Za-z0-9]{36,}/g, // npm automation tokens
+  // Issue #225: tokens con prefijo de proveedor fuera del listados clásico.
+  // Stripe (sk_live_/sk_test_/rk_*/pk_*), GitLab PAT (glpat-), HuggingFace
+  // (hf_), PyPI (pypi-), Slack app-level (xapp-), Linear (lin_api_), SendGrid
+  // (SG.), HashiCorp Vault (hvs.). Longitudes mínimas por formato oficial.
+  /(?<![A-Za-z0-9_])(?:sk_(?:live|test)_[A-Za-z0-9]{16,}|rk_(?:live|test)_[A-Za-z0-9]{16,}|pk_(?:live|test)_[A-Za-z0-9]{16,}|glpat-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9]{20,}|pypi-[A-Za-z0-9_-]{20,}|xapp-[A-Za-z0-9-]{10,}|lin_api_[A-Za-z0-9]{20,}|SG\.[A-Za-z0-9_-]{20,}|hvs\.[A-Za-z0-9_-]{20,})/g,
+  // Issue #225: Azure SAS token — firma en query string (sig=…), base64url con
+  // % encoding. El lookbehind evita casar dentro de otra palabra.
+  /(?<![A-Za-z0-9_])sig=[A-Za-z0-9%+/]{16,}={0,2}/gi,
+  // Issue #225: Authorization Basic header — credencial user:pass en base64.
+  // Conserva el nombre del header para legibilidad del log ($1[REDACTED]).
+  [/(Authorization:\s*Basic\s+)[A-Za-z0-9+/=]{8,}/gi, "$1[REDACTED]"],
+  // Issue #225: credenciales en DSN/URL de conexión (postgres://, mysql://,
+  // redis://, DATABASE_URL, …): scheme://user:password@host. El lookbehind
+  // conserva el scheme; user puede ser vacío (redis://:token@host); password
+  // mínimo 4 chars. URLs sin credenciales (https://host/path) NO casan.
+  /(?<=[a-z][a-z0-9+.-]*:\/\/)[^\s\/:@'"]*:[^\s@'"]{4,}@/g,
   // JWT: tres segmentos base64url con prefijo eyJ (= '{"'), lo bastante distintivo
   // como para no necesitar lookbehind.
   /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
@@ -212,7 +228,11 @@ const SECRET_PATTERNS = [
   // Entrada [regex, replacement]: conserva clave y separador ($1$2).
   // Fix #210: reestructurado para que la keyword aparezca al inicio del match,
   // no como substring en cualquier parte (evita que "bypass" case "pass").
-  [/(?<![A-Za-z0-9])((?:pass(?:word|wd)?|pwd|secret|token|api[-_]?key|apikey|access[-_]?key|accesskey|private[-_]?key|privatekey|client[-_]?secret|credential)[A-Za-z0-9_-]*)([ \t]*[=:][ \t]*)(?:"[^"\n]*"|'[^'\n]*'|[^\s"',;]{6,})/gi, "$1$2[REDACTED]"],
+  // Issue #225: la clave admite una comilla de cierre opcional antes del
+  // separador (["']? tras [A-Za-z0-9_-]*) para cubrir JSON kv {"password": "…"}
+  // — antes la comilla de cierre bloqueaba el match — y se añade api[-_]?secret
+  // a la alternancia (cubre claves pegadas como apisecret= / api_secret=).
+  [/(?<![A-Za-z0-9])((?:pass(?:word|wd)?|pwd|secret|token|api[-_]?key|apikey|api[-_]?secret|access[-_]?key|accesskey|private[-_]?key|privatekey|client[-_]?secret|credential)[A-Za-z0-9_-]*["']?)([ \t]*[=:][ \t]*)(?:"[^"\n]*"|'[^'\n]*'|[^\s"',;]{6,})/gi, "$1$2[REDACTED]"],
   // Par clave-valor genérico: "api_key=...", "access_token: ...", "password=..."
   // El lookahead evita re-redactar el valor "[REDACTED]" que ya produjo el kv
   // con prefijo de #190 cuando va seguido de >=12 chars sin espacio.
@@ -231,7 +251,19 @@ const SECRET_PATTERNS = [
   // URLs largas sin esos chars se redacten enteras. Consecuencia deliberada: un blob
   // base64 cuyo único char específico es "/" ya no se detecta (límite ampliado; ver
   // docs/logging.md). Los tokens base64 reales suelen llevar + o = (padding).
+  // El gap se volvió a cubrir en #225 con el patrón complementario de abajo
+  // (blobs cuyo único char distintivo es "/").
   /(?<![A-Za-z0-9+/])(?=[A-Za-z0-9+/]*[+=])[A-Za-z0-9+/]{64,}={0,2}(?![A-Za-z0-9+/=])/g,
+  // Issue #225: blobs base64 cuyo único carácter distintivo es "/" — el
+  // narrowing de #210 (lookahead [+=]) los dejaba fuera. Heurística
+  // complementaria: exige "/" dentro del blob, NINGÚN + o = delante (esos los
+  // cubre el patrón anterior) y excluye contexto URL en el borde izquierdo
+  // (precedido de ".", ":" o "/": scheme, host o continuación de path) para no
+  // reintroducir el falso positivo de URLs largas que motivó #210.
+  // Consecuencia aceptada y documentada en docs/logging.md: un path largo con
+  // ≥64 chars entre [A-Za-z0-9+/] (sin "." ni "-") y al menos un "/" también se
+  // redacta. Los hashes hex puros (sin +, = ni /) siguen excluidos por diseño.
+  /(?<![A-Za-z0-9+/.:])(?=[A-Za-z0-9+/]*\/)(?![A-Za-z0-9+/]*[+=])[A-Za-z0-9+/]{64,}={0,2}(?![A-Za-z0-9+/=])/g,
 ];
 
 export function redactSecrets(msg) {
