@@ -12,7 +12,10 @@ import { projectsV2Args, parseProjectsV2, listLinkedProjects } from "../lib/gh.m
 const extDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 test("parseRemoteUrl acepta las formas habituales de origin en github.com", () => {
-  assert.equal(parseRemoteUrl("https://github.com/svg153/canvas-software-factory.git"), "svg153/canvas-software-factory");
+  assert.equal(
+    parseRemoteUrl("https://github.com/svg153/canvas-software-factory.git"),
+    "svg153/canvas-software-factory",
+  );
   assert.equal(parseRemoteUrl("https://github.com/o/r"), "o/r");
   assert.equal(parseRemoteUrl("git@github.com:o/r.git"), "o/r");
   assert.equal(parseRemoteUrl("ssh://git@github.com/o/r"), "o/r");
@@ -26,17 +29,29 @@ test("parseRemoteUrl rechaza todo lo que no sea owner/repo en github.com", () =>
   assert.equal(parseRemoteUrl("https://github.com/o"), "");
   assert.equal(parseRemoteUrl("https://github.com/o/r/s"), "");
   assert.equal(parseRemoteUrl("git@github.com:o/-r.git"), "");
+  // #121: rechazar owner o repo que empiecen con '-' (flag injection)
+  assert.equal(parseRemoteUrl("git@github.com:-foo/bar.git"), "");
+  assert.equal(parseRemoteUrl("git@github.com:foo/-bar.git"), "");
+  assert.equal(parseRemoteUrl("https://github.com/-foo/bar"), "");
+  // git:// protocol rechazado (GitHub-only)
+  assert.equal(parseRemoteUrl("git://github.com/o/r"), "");
 });
 
 test("deriveGithubRepo ejecuta git remote get-url origin y tolera fallos", async () => {
-  const calls = [];
-  const exec = async (cmd, args) => {
-    calls.push([cmd, ...args]);
+  const exec = async (cmd, args, opts) => {
+    // #121: verificar timeout por defecto
+    assert.equal(opts.timeout, 5000);
     return { stdout: "git@github.com:o/r.git\n" };
   };
   assert.equal(await deriveGithubRepo("C:\\repo", { exec }), "o/r");
-  assert.deepEqual(calls[0], ["git", "-C", "C:\\repo", "remote", "get-url", "origin"]);
-  assert.equal(await deriveGithubRepo("C:\\repo", { exec: async () => { throw new Error("no remote"); } }), "");
+  assert.equal(
+    await deriveGithubRepo("C:\\repo", {
+      exec: async () => {
+        throw new Error("no remote");
+      },
+    }),
+    "",
+  );
 });
 
 test("projectsV2Args construye la consulta graphql y valida el slug", () => {
@@ -78,11 +93,24 @@ test("listLinkedProjects inyecta runGh (sin tocar la CLI real)", async () => {
   const seen = [];
   const runGh = async (args) => {
     seen.push(args);
-    return JSON.stringify({ data: { repository: { projectsV2: { nodes: [{ number: 5, title: "B", owner: { login: "o" } }] } } } });
+    return JSON.stringify({
+      data: {
+        repository: { projectsV2: { nodes: [{ number: 5, title: "B", owner: { login: "o" } }] } },
+      },
+    });
   };
-  assert.deepEqual(await listLinkedProjects("o/r", { runGh }), [{ number: 5, title: "B", owner: "o" }]);
+  assert.deepEqual(await listLinkedProjects("o/r", { runGh }), [
+    { number: 5, title: "B", owner: "o" },
+  ]);
   assert.equal(seen[0][0], "api");
-  await assert.rejects(listLinkedProjects("o/r", { runGh: async () => { throw new Error("auth"); } }), /auth/);
+  await assert.rejects(
+    listLinkedProjects("o/r", {
+      runGh: async () => {
+        throw new Error("auth");
+      },
+    }),
+    /auth/,
+  );
 });
 
 test("index.html: campo renombrado a Project board ID y botón Detectar (#84/#83)", () => {

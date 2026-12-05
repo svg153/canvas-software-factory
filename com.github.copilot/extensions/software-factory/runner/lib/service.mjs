@@ -1,6 +1,7 @@
 // Lógica compartida (estado, SSE, acciones) usada por el canvas de Copilot y por server.mjs.
 // Sin dependencia del SDK de Copilot: el ejecutor de "play" se inyecta con onPlay.
 import { readFile } from "node:fs/promises";
+import { statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
@@ -9,7 +10,13 @@ import { promisify } from "node:util";
 import { createFactoryServer } from "./http.mjs";
 import { initRunnerArgs, ideaRunnerArgs, intakeRunnerArgs, startGuardError } from "./actions.mjs";
 import { deriveGithubRepo } from "./git.mjs";
-import { listLinkedProjects, getGithubStatus, importOpenIssues, createProjectBoard, syncProjectStatuses } from "./gh.mjs";
+import {
+  listLinkedProjects,
+  getGithubStatus,
+  importOpenIssues,
+  createProjectBoard,
+  syncProjectStatuses,
+} from "./gh.mjs";
 import { deriveBoard } from "./graph.mjs";
 import { updateState, sameIssue } from "./state.mjs";
 
@@ -25,7 +32,14 @@ export class ActionError extends Error {
   }
 }
 
-export function createFactoryService({ defaultRepo, onPlay, resolveRepo, playMessage, allowHosts, runGh } = {}) {
+export function createFactoryService({
+  defaultRepo,
+  onPlay,
+  resolveRepo,
+  playMessage,
+  allowHosts,
+  runGh,
+} = {}) {
   const subscribers = new Map();
   const watchers = new Map();
   const statePath = (repoDir) => join(repoDir, ".software-factory", "state.json");
@@ -62,7 +76,11 @@ export function createFactoryService({ defaultRepo, onPlay, resolveRepo, playMes
   }
 
   async function writeStatus(repoDir, status) {
-    if (!(await readState(repoDir))) throw new ActionError("sf_no_state", "Ejecuta primero: node <runner>/sf.mjs init <repo> --repo owner/repo");
+    if (!(await readState(repoDir)))
+      throw new ActionError(
+        "sf_no_state",
+        "Ejecuta primero: node <runner>/sf.mjs init <repo> --repo owner/repo",
+      );
     // Escritura bajo lock: paneles/runner concurrentes no se pisan (main #writeStatus).
     const state = await updateState(repoDir, (s) => {
       s.status = status;
@@ -76,14 +94,24 @@ export function createFactoryService({ defaultRepo, onPlay, resolveRepo, playMes
   async function applyAction(repoDir, actionName, input = {}) {
     if (actionName === "get_state") {
       const state = await readState(repoDir);
-      return { status: state ? `${state.phase} (round ${state.round})` : "sin estado", state, notes: state?.notes || "", runner: RUNNER };
+      return {
+        status: state ? `${state.phase} (round ${state.round})` : "sin estado",
+        state,
+        notes: state?.notes || "",
+        runner: RUNNER,
+      };
     }
     if (actionName === "play") {
       const guard = startGuardError(await readState(repoDir));
       if (guard) throw new ActionError("sf_done", guard);
       const state = await writeStatus(repoDir, "running");
       const launched = onPlay ? await onPlay(repoDir, state) : false;
-      return { status: launched ? "Fábrica lanzada — el agente recibió el prompt de arranque" : playMessage, state };
+      return {
+        status: launched
+          ? "Fábrica lanzada — el agente recibió el prompt de arranque"
+          : playMessage,
+        state,
+      };
     }
     if (actionName === "pause") {
       return { status: "Fábrica en pausa", state: await writeStatus(repoDir, "paused") };
@@ -95,7 +123,12 @@ export function createFactoryService({ defaultRepo, onPlay, resolveRepo, playMes
       } catch (e) {
         // #88: el runner aborta exit 1 con un mensaje accionable (p. ej. estado existente
         // sin --force). Sin este catch el usuario solo veía el código genérico.
-        const detail = String(e.stderr || e.stdout || e.message || "").trim().split("\n").filter(Boolean).join(" ").slice(0, 300);
+        const detail = String(e.stderr || e.stdout || e.message || "")
+          .trim()
+          .split("\n")
+          .filter(Boolean)
+          .join(" ")
+          .slice(0, 300);
         if (/--force/.test(detail)) return { status: "aviso", needs_force: true, message: detail };
         throw new ActionError("sf_init_fallo", detail);
       }
@@ -112,12 +145,20 @@ export function createFactoryService({ defaultRepo, onPlay, resolveRepo, playMes
           out.note = `gh api falló: ${String(e.message).slice(0, 160)}`;
         }
       } else {
-        out.note = "el repo no tiene remote origin en github.com";
+        // Diferenciar entre "no es git repo" y "es git repo pero sin remote github.com"
+        try {
+          statSync(join(repoDir, ".git"));
+          out.note = "el repo no tiene remote origin en github.com";
+        } catch {
+          out.note = "el directorio no es un repositorio git";
+        }
       }
       return out;
     }
     if (actionName === "idea" || actionName === "add_idea") {
-      const out = await run("node", [RUNNER, ...ideaRunnerArgs(repoDir, input)], { windowsHide: true });
+      const out = await run("node", [RUNNER, ...ideaRunnerArgs(repoDir, input)], {
+        windowsHide: true,
+      });
       return JSON.parse(out.stdout.trim());
     }
     if (actionName === "intake" || actionName === "run_intake") {
@@ -133,7 +174,12 @@ export function createFactoryService({ defaultRepo, onPlay, resolveRepo, playMes
       // state.repo puede ser basura (o faltar en un run sin Init): fallback al remote.
       const slug = /^[\w.-]+\/[\w.-]+$/.test(rawRepo) ? rawRepo : await deriveGithubRepo(repoDir);
       if (!slug) {
-        return { status: "github_status", issues: [], pulls: [], note: "sin owner/repo: pulsa «Detectar» o completa Init" };
+        return {
+          status: "github_status",
+          issues: [],
+          pulls: [],
+          note: "sin owner/repo: pulsa «Detectar» o completa Init",
+        };
       }
       // getGithubStatus es blando: nunca lanza, devuelve listas + nota parcial.
       const out = await getGithubStatus(slug);
@@ -142,7 +188,11 @@ export function createFactoryService({ defaultRepo, onPlay, resolveRepo, playMes
     if (actionName === "import_issues") {
       // #90: vincula las issues abiertas al run para que la fase issues no las duplique.
       const state = await readState(repoDir);
-      if (!state) throw new ActionError("sf_no_state", "Ejecuta primero: node <runner>/sf.mjs init <repo> --repo owner/repo");
+      if (!state)
+        throw new ActionError(
+          "sf_no_state",
+          "Ejecuta primero: node <runner>/sf.mjs init <repo> --repo owner/repo",
+        );
       let out;
       try {
         out = await importOpenIssues(state, {
@@ -155,11 +205,16 @@ export function createFactoryService({ defaultRepo, onPlay, resolveRepo, playMes
               if (!current) return false;
               if (!Array.isArray(current.issues)) current.issues = [];
               for (const issue of state.issues || []) {
-                if (!current.issues.some((known) => sameIssue(known, issue))) current.issues.push(issue);
+                if (!current.issues.some((known) => sameIssue(known, issue)))
+                  current.issues.push(issue);
               }
               return current;
             });
-            if (!merged) throw new ActionError("sf_no_state", "state.json desapareció o no es legible: mutación rechazada");
+            if (!merged)
+              throw new ActionError(
+                "sf_no_state",
+                "state.json desapareció o no es legible: mutación rechazada",
+              );
             broadcast(repoDir, merged);
           },
         });
@@ -167,7 +222,10 @@ export function createFactoryService({ defaultRepo, onPlay, resolveRepo, playMes
         // #132: el rechazo explícito de mutación inválida se propaga tal cual.
         if (e instanceof ActionError) throw e;
         // Mensaje fijo: los errores de repoSlug/gh pueden citar valores del estado.
-        throw new ActionError("sf_import_fallo", "no se pudieron vincular las issues: revisa owner/repo con «Detectar»");
+        throw new ActionError(
+          "sf_import_fallo",
+          "no se pudieron vincular las issues: revisa owner/repo con «Detectar»",
+        );
       }
       return { status: "import_issues", ...out };
     }
@@ -180,7 +238,11 @@ export function createFactoryService({ defaultRepo, onPlay, resolveRepo, playMes
       // (estados por defecto = kanban) y se enlaza al repo. Idempotente: si ya hay
       // project_id no crea nada, solo informa.
       const state = await readState(repoDir);
-      if (!state) throw new ActionError("sf_no_state", "Ejecuta primero: node <runner>/sf.mjs init <repo> --repo owner/repo");
+      if (!state)
+        throw new ActionError(
+          "sf_no_state",
+          "Ejecuta primero: node <runner>/sf.mjs init <repo> --repo owner/repo",
+        );
       let out;
       try {
         out = await createProjectBoard(state, {
@@ -197,13 +259,20 @@ export function createFactoryService({ defaultRepo, onPlay, resolveRepo, playMes
               current.project_owner = state.project_owner;
               return current;
             });
-            if (!merged) throw new ActionError("sf_no_state", "state.json desapareció o no es legible: mutación rechazada");
+            if (!merged)
+              throw new ActionError(
+                "sf_no_state",
+                "state.json desapareció o no es legible: mutación rechazada",
+              );
             broadcast(repoDir, merged);
           },
         });
       } catch (e) {
         if (e instanceof ActionError) throw e;
-        throw new ActionError("sf_project_fallo", `no se pudo crear el board: ${String(e.message).slice(0, 200)}`);
+        throw new ActionError(
+          "sf_project_fallo",
+          `no se pudo crear el board: ${String(e.message).slice(0, 200)}`,
+        );
       }
       return { status: "create_project", ...out };
     }
@@ -211,47 +280,76 @@ export function createFactoryService({ defaultRepo, onPlay, resolveRepo, playMes
       // Empuja el estado kanban derivado del state al campo Status del Project.
       // Blando: los items que fallan (no están en el board, sin permiso) se listan.
       const state = await readState(repoDir);
-      if (!state) throw new ActionError("sf_no_state", "Ejecuta primero: node <runner>/sf.mjs init <repo> --repo owner/repo");
-      if (!state.project_id) throw new ActionError("sf_no_project", "no hay Project vinculado; pulsa «Crear board GitHub» primero");
+      if (!state)
+        throw new ActionError(
+          "sf_no_state",
+          "Ejecuta primero: node <runner>/sf.mjs init <repo> --repo owner/repo",
+        );
+      if (!state.project_id)
+        throw new ActionError(
+          "sf_no_project",
+          "no hay Project vinculado; pulsa «Crear board GitHub» primero",
+        );
       let closedNumbers;
       try {
         const ghStatus = await getGithubStatus(state.repo);
         const open = new Set((ghStatus.issues || []).map((i) => Number(i.number)));
         closedNumbers = new Set(
-          (state.issues || []).map((i) => Number(i.number)).filter((n) => Number.isFinite(n) && !open.has(n)),
+          (state.issues || [])
+            .map((i) => Number(i.number))
+            .filter((n) => Number.isFinite(n) && !open.has(n)),
         );
-      } catch { /* sin info de GitHub: se sincroniza solo con el state */ }
+      } catch {
+        /* sin info de GitHub: se sincroniza solo con el state */
+      }
       const board = deriveBoard(state, closedNumbers);
-      const toStatus = { backlog: "Backlog", ready: "Todo", in_progress: "In Progress", in_review: "In Review", done: "Done" };
+      const toStatus = {
+        backlog: "Backlog",
+        ready: "Todo",
+        in_progress: "In Progress",
+        in_review: "In Review",
+        done: "Done",
+      };
       const edits = [];
       for (const col of board.columns) {
         for (const card of col.cards) {
-          if (card.url && card.url !== "(dry-run)") edits.push({ url: card.url, status: toStatus[col.key] });
+          if (card.url && card.url !== "(dry-run)")
+            edits.push({ url: card.url, status: toStatus[col.key] });
         }
       }
       // #170: syncProjectStatuses filtra escrituras terminales (Done) a través de
-            // planProjectStatusWrites. Como el board se deriva del estado real de
-            // GitHub, las transiciones Done son intencionales y no incidentales.
+      // planProjectStatusWrites. Como el board se deriva del estado real de
+      // GitHub, las transiciones Done son intencionales y no incidentales.
       const out = await syncProjectStatuses(state, edits, {
-              allowClosingStatuses: true,
+        allowClosingStatuses: true,
       });
       if (out.skipped?.length) {
         await updateState(repoDir, (s) => {
           s.notes =
             (s.notes || "") +
-                  `\nsync project: ${out.skipped.length} escritura(s) de Status omitida(s): ${out.skipped
+            `\nsync project: ${out.skipped.length} escritura(s) de Status omitida(s): ${out.skipped
               .slice(0, 3)
               .map((f) => f.reason)
               .join(" | ")
               .slice(0, 200)}`;
           return s;
-        }).then((s) => broadcast(repoDir, s)).catch(() => {});
+        })
+          .then((s) => broadcast(repoDir, s))
+          .catch(() => {});
       }
       if (out.failures.length) {
         await updateState(repoDir, (s) => {
-          s.notes = (s.notes || "") + `\nsync project: ${out.failures.length} fallo(s): ${out.failures.slice(0, 3).map((f) => f.error).join(" | ").slice(0, 200)}`;
+          s.notes =
+            (s.notes || "") +
+            `\nsync project: ${out.failures.length} fallo(s): ${out.failures
+              .slice(0, 3)
+              .map((f) => f.error)
+              .join(" | ")
+              .slice(0, 200)}`;
           return s;
-        }).then((s) => broadcast(repoDir, s)).catch(() => {});
+        })
+          .then((s) => broadcast(repoDir, s))
+          .catch(() => {});
       }
       return {
         status: "sync_project",
