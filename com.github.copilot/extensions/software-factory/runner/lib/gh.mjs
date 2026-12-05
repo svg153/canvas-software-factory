@@ -7,7 +7,9 @@ import { rebuildGraph } from "./graph.mjs";
 
 const run = promisify(execFile);
 
-async function gh(args) {
+// Se exporta para que otros adaptadores (capabilities, #168) reutilicen el MISMO
+// criterio de error (solo exit code) y el mismo maxBuffer, en vez de duplicar execFile.
+export async function gh(args) {
   // El criterio de error es SOLO el exit code: execFile rechaza si != 0 (stderr
   // incluido en el error). Scannear stderr con /error|could not|failed/ falsaba
   // con avisos legítimos de gh (p. ej. "warning: ... failed to check for updates").
@@ -234,6 +236,9 @@ export async function readRepoInventory(state, { runGh = gh } = {}) {
     notes: "",
   };
   try {
+    // Se construyen los args inline (no openIssuesArgs) para preservar el comportamiento
+    // exacto del inventario: openIssuesArgs añade assertRepoSlug y degradaría a [] slugs
+    // que gh sí acepta (p. ej. nombre con "-" inicial), asimetría con la lista de PRs.
     inv.issues = parseJsonArray(await runGh([
       "issue", "list", "--repo", slug, "--state", "open", "--limit", "200",
       "--json", "number,title,url,labels",
@@ -251,12 +256,19 @@ export async function readRepoInventory(state, { runGh = gh } = {}) {
   }
   if (state.project_id) {
     const owner = state.project_owner || slug.split("/")[0];
-    try {
-      inv.project = parseProjectItems(await runGh([
-        "project", "item-list", String(state.project_id), "--owner", owner, "--format", "json",
-      ]));
-    } catch (e) {
-      inv.notes += `project item-list: ${e.message}\n`;
+    // #168: solo se omite cuando la sonda CONFIRMÓ "unsupported" (p. ej. 404). Un error
+    // transitorio de gh queda como "unknown" y se intenta igualmente (sin regresión).
+    const projectsUnsupported = state.capabilities?.byName?.projectsV2 === "unsupported";
+    if (projectsUnsupported) {
+      inv.notes += "project item-list: omitido (projectsV2 no soportado)\n";
+    } else {
+      try {
+        inv.project = parseProjectItems(await runGh([
+          "project", "item-list", String(state.project_id), "--owner", owner, "--format", "json",
+        ]));
+      } catch (e) {
+        inv.notes += `project item-list: ${e.message}\n`;
+      }
     }
   }
   return inv;
@@ -440,6 +452,15 @@ const known = [...state.issues];
 
 async function logAndAdd(state, url, runGh = gh) {
   if (!state.project_id || !url || url === "(dry-run)") return;
+  // #168: solo se omite si la sonda CONFIRMÓ projectsV2="unsupported" (p. ej. 404).
+  // Un error transitorio de gh queda como "unknown" y se intenta igualmente (sin
+  // regresión). Sin detección previa (capabilities ausente) se intenta como siempre.
+  if (state.capabilities?.byName?.projectsV2 === "unsupported") {
+    if (!state.notes?.includes("project add omitido")) {
+      state.notes = (state.notes || "") + "\nproject add omitido: projectsV2 no soportado";
+    }
+    return;
+  }
   const num = url.split("/").pop();
   try {
     await runGh(projectItemAddArgs(state, url));
