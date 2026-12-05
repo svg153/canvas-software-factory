@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import {
-  loadState, saveState, defaultState, logEvent, paths, nowIso,
+  loadState, saveState, defaultState, logEvent, redactSecrets, paths, nowIso,
   newTask, writeWorkOrder, openTasks, failedTasks, hasResult, PHASES,
   HARNESSES,
 } from "./lib/state.mjs";
@@ -168,7 +168,9 @@ async function cmdIdea() {
     created_at: nowIso(),
   };
   state.seeds.push(seed);
-  await logEvent(repoPath, `idea seed ${seed.id} (round ${state.round}): ${text.slice(0, 80)}`);
+  // Redactar ANTES de truncar: si no, un token cortado por el slice(0,80) deja
+  // fragmentos en claro que ya no casan ningún patrón de longitud fija.
+  await logEvent(repoPath, `idea seed ${seed.id} (round ${state.round}): ${redactSecrets(text).slice(0, 80)}`);
   await saveState(repoPath, state);
   console.log(JSON.stringify(
     { ok: true, seed, note: "la próxima fase plan la materializará en 1 o más issues" },
