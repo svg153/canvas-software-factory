@@ -120,8 +120,8 @@ export function createFactoryService({ defaultRepo, onPlay, resolveRepo, playMes
       const out = await run("node", [RUNNER, ...ideaRunnerArgs(repoDir, input)], { windowsHide: true });
       return JSON.parse(out.stdout.trim());
     }
-    if (actionName === "intake") {
-      // Ingesta del repo (#56): issues/PRs/Project ya abiertos → state.inventory.
+    if (actionName === "intake" || actionName === "run_intake") {
+      // Ingesta del repo (#56) → state.inventory. "run_intake" es el nombre que expone el canvas.
       const out = await run("node", [RUNNER, ...intakeRunnerArgs(repoDir)], { windowsHide: true });
       return JSON.parse(out.stdout.trim());
     }
