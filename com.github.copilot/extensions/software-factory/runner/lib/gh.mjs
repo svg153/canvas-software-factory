@@ -2,6 +2,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { isClosedPr, loadState, nowIso, redactSecrets, sameIssue, updateState } from "./state.mjs";
 import { rebuildGraph } from "./graph.mjs";
 import { planProjectStatusWrites } from "./issue-status.mjs";
@@ -455,10 +456,17 @@ export function isTransientIssueError(error) {
 // #221: writeStateUnlocked redacta TAMBIÉN las claves de state.json (out[redactSecrets(k)]),
 // así que una clave de issue_failures indexada por título crudo puede cambiar al persistir:
 // tras un reload la lookup fallaba, el loop-guard se reseteaba y el delete era noop.
-// Las claves se normalizan con la misma función del embudo de escritura, de modo que
-// in-memory y en-disco coinciden siempre. Para títulos sin pinta de secreto es identidad,
-// por lo que registros previos (sin normalizar) siguen siendo compatibles.
-const failureKey = (title) => redactSecrets(title);
+// Ojo: redactSecrets no es inyectiva (cualquier PAT colapsa al mismo "[REDACTED]"), así que
+// dos títulos distintos podrían compartir registro y el fallo de uno se saltaría (o se
+// borraría por el éxito del otro). Cuando la redacción altera el título se le añade un digest
+// SHA-256 del crudo: títulos distintos => claves distintas, y el hex no lo tocan los patrones,
+// así que sobrevive el embudo de escritura intacto. Para títulos sin pinta de secreto es
+// identidad, por lo que registros previos (sin normalizar) siguen siendo compatibles.
+const digest = (s) => createHash("sha256").update(String(s)).digest("hex").slice(0, 32);
+export const failureKey = (title) => {
+  const redacted = redactSecrets(title);
+  return redacted === title ? title : `${redacted}#${digest(title)}`;
+};
 
 // Intentos efectivos de un registro previo: 0 si es de otra firma o si caduco el TTL.
 function effectiveAttempts(rec, signature) {
@@ -673,10 +681,10 @@ export async function createIssuesFromDraft(
     }
     // Un fallo determinista (o un transitorio ya agotado) con los mismos args no se
     // repite; un transitorio con intentos pendientes se reintenta en esta pasada (#27).
-    // #221: la firma se normaliza igual que las claves: args incluye el titulo crudo
-    // y writeStateUnlocked redacta tambien los VALORES, asi que sin esto la firma
-    // guardada no sobrevivía el reload y el loop-guard se saltaba.
-    const signature = redactSecrets(JSON.stringify(args));
+    // #221: args incluye el titulo crudo y writeStateUnlocked redacta tambien los VALORES,
+    // asi que la firma cruda no sobrevivía el reload. Se usa un digest del JSON: estable al
+    // persistir, no filtra el contenido del titulo y no colisiona entre items distintos.
+    const signature = digest(JSON.stringify(args));
     const key = failureKey(it.title);
     const prev = state.issue_failures[key];
     if (prev && prev.signature === signature) {
