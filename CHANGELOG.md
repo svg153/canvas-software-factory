@@ -61,6 +61,23 @@
   matriz de patrones, los límites de detección y mitigaciones. Tests kv multilínea y
   falsos positivos en `regressions.test.mjs`.
 
+- **Huecos de cobertura de secretos (#225)**: matriz empírica de 31 casos sobre
+  `redactSecrets()` detectó y corrigió huecos: (1) prefijos de proveedor fuera del
+  listado clásico — Stripe `sk_live_/rk_*/pk_*`, GitLab `glpat-`, HuggingFace `hf_`,
+  PyPI `pypi-`, Slack app-level `xapp-`, Linear `lin_api_`, SendGrid `SG.`, Vault
+  `hvs.`; (2) firma Azure SAS `sig=…`; (3) cabecera `Authorization: Basic <b64>`
+  (conserva el nombre del header); (4) credenciales en DSNs de conexión
+  (`scheme://user:password@host`, postgres/mysql/redis/`DATABASE_URL`; scheme y host
+  sobreviven, password mínimo 4 chars, user vacío permitido); (5) kv JSON con comillas
+  dobles (`{"password": "…"` — la clave admite comilla de cierre opcional) y claves
+  pegadas `apisecret=`/`api_secret=` (alternancia `api[-_]?secret`); (6) blobs base64
+  cuyo único char distintivo es `/` — el narrowing de #210 los dejaba fuera; patrón
+  complementario que excluye contexto URL en el borde izquierdo. Huecos justificados
+  documentados en `docs/logging.md`: block scalars YAML, hashes hex puros, passwords
+  DSN <4 chars. Nueva matriz de regresión de 31 casos en
+  `runner/test/credential-leak.test.mjs` (controles preexistentes + huecos de #225 +
+  passthroughs deliberados).
+
 ### Added
 - Documentación de usuario y operador (#117): `docs/api.md` (comandos del runner CLI,
   servidor HTTP, autenticación, endpoints y acciones), `docs/architecture.md` (diagrama de
