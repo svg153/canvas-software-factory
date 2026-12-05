@@ -209,7 +209,7 @@ const SECRET_PATTERNS = [
   // redis://, DATABASE_URL, …): scheme://user:password@host. El lookbehind
   // conserva el scheme; user puede ser vacío (redis://:token@host); password
   // mínimo 4 chars. URLs sin credenciales (https://host/path) NO casan.
-  /(?<=[a-z][a-z0-9+.-]*:\/\/)[^\s\/:@'"]*:[^\s@'"]{4,}@/g,
+  /(?<=[a-z][a-z0-9+.-]*:\/\/)[^\s/@:'"]*:[^\s@'"]{4,}@/g,
   // JWT: tres segmentos base64url con prefijo eyJ (= '{"'), lo bastante distintivo
   // como para no necesitar lookbehind.
   /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
@@ -232,7 +232,10 @@ const SECRET_PATTERNS = [
   // separador (["']? tras [A-Za-z0-9_-]*) para cubrir JSON kv {"password": "…"}
   // — antes la comilla de cierre bloqueaba el match — y se añade api[-_]?secret
   // a la alternancia (cubre claves pegadas como apisecret= / api_secret=).
-  [/(?<![A-Za-z0-9])((?:pass(?:word|wd)?|pwd|secret|token|api[-_]?key|apikey|api[-_]?secret|access[-_]?key|accesskey|private[-_]?key|privatekey|client[-_]?secret|credential)[A-Za-z0-9_-]*["']?)([ \t]*[=:][ \t]*)(?:"[^"\n]*"|'[^'\n]*'|[^\s"',;]{6,})/gi, "$1$2[REDACTED]"],
+  [
+    /(?<![A-Za-z0-9])((?:pass(?:word|wd)?|pwd|secret|token|api[-_]?key|apikey|api[-_]?secret|access[-_]?key|accesskey|private[-_]?key|privatekey|client[-_]?secret|credential)[A-Za-z0-9_-]*["']?)([ \t]*[=:][ \t]*)(?:"[^"\n]*"|'[^'\n]*'|[^\s"',;]{6,})/gi,
+    "$1$2[REDACTED]",
+  ],
   // Par clave-valor genérico: "api_key=...", "access_token: ...", "password=..."
   // El lookahead evita re-redactar el valor "[REDACTED]" que ya produjo el kv
   // con prefijo de #190 cuando va seguido de >=12 chars sin espacio.
@@ -332,7 +335,10 @@ export function newTask(state, phase, title) {
 
 export async function writeWorkOrder(task, prompt) {
   await mkdir(join(task.prompt_file, ".."), { recursive: true });
-  await atomicWrite(task.prompt_file, prompt);
+  // #220: el prompt de la work order es texto libre generado del round (incluye
+  // cuerpos de issue/PR inyectados) y se persiste en pending/*.md. Igual que
+  // state.json y events.log, pasa por redactSecrets antes de escribir a disco.
+  await atomicWrite(task.prompt_file, redactSecrets(prompt));
   task.status = "awaiting_agent";
 }
 
