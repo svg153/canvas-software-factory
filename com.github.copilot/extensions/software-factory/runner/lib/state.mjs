@@ -9,8 +9,9 @@ import {
   rename,
   unlink,
   stat,
+  chmod,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { normTitle } from "./graph.mjs";
 
 export const SF_DIR = ".software-factory";
@@ -77,17 +78,87 @@ export async function loadState(repoPath) {
   }
 }
 
+// #223: nombre del temporal de atomicWrite -> `${file}.${pid}.${rand}.tmp`.
+// Extrae el pid embebido; null si no es reconocible (tmp ajeno o con formato distinto).
+function parseTmpPid(name) {
+  if (!name.endsWith(".tmp")) return null;
+  const parts = name.slice(0, -".tmp".length).split(".");
+  if (parts.length < 2) return null;
+  const pid = Number(parts[parts.length - 2]);
+  return Number.isInteger(pid) && pid > 0 ? pid : null;
+}
+
+// Un pid está vivo si process.kill(pid, 0) no lanza ESRCH; EPERM significa que existe
+// pero no tenemos permiso para señalizarlo (lo tratamos como vivo para no borrar su tmp).
+function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === "EPERM";
+  }
+}
+
+// #223: limpia los .tmp huérfanos de atomicWrite en un directorio. Son restos de un crash
+// entre writeFile y rename que conservan contenido pre-rename (en prompt_file puede estar
+// sin redactar). Reglas:
+//  - Se conserva SIEMPRE el tmp cuyo pid embebido está vivo (otra escritura en curso) y el
+//    del propio proceso.
+//  - Se borra el tmp cuyo pid ya no existe (crash confirmado).
+//  - Un tmp sin pid reconocible se borra solo si es claramente viejo (maxAgeMs), para no
+//    competir con una escritura concurrente por otro medio.
+// Nunca lanza: la limpieza es heurística y best-effort.
+export async function cleanupStaleTmp(dir, maxAgeMs = 60_000) {
+  let entries;
+  try {
+    entries = await readdir(dir);
+  } catch {
+    return;
+  }
+  const now = Date.now();
+  await Promise.all(
+    entries
+      .filter((f) => f.endsWith(".tmp"))
+      .map(async (f) => {
+        const full = join(dir, f);
+        const pid = parseTmpPid(f);
+        if (pid === process.pid) return;
+        if (pid !== null) {
+          if (isPidAlive(pid)) return;
+        } else {
+          try {
+            const st = await stat(full);
+            if (now - st.mtimeMs <= maxAgeMs) return;
+          } catch {
+            return;
+          }
+        }
+        await unlink(full).catch(() => {});
+      }),
+  );
+}
+
 // Escritura atómica compartida: tmp único (pid+aleatorio) + rename. Un crash a mitad
 // deja el fichero anterior íntegro, nunca a medias.
+// #223: el tmp se crea con modo 0o600 (sin permisos de grupo/otros) y se refuerza con
+// chmod explícito, porque state.json/events.log/pending/*.md pueden contener datos
+// sensibles (prompt_file incluso sin redactar si el crash es previo al rename). En POSIX
+// el chmod deja el fichero definitivo en 0600 tras el rename. En Windows los bits de modo
+// POSIX no son vinculantes (los permisos los manda el ACL de NTFS) y chmod solo puede
+// marcar/desmarcar lectura: ahí el modo es una cortesía, no una garantía; el límite está
+// documentado en docs/logging.md. También se limpian los .tmp huérfanos del directorio.
 async function atomicWrite(file, data) {
   const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
   try {
-    await writeFile(tmp, data);
+    await writeFile(tmp, data, { mode: 0o600 });
+    await chmod(tmp, 0o600).catch(() => {});
     await rename(tmp, file);
   } catch (e) {
     await unlink(tmp).catch(() => {});
     throw e;
   }
+  await cleanupStaleTmp(dirname(file));
 }
 
 const LOCK_STALE_MS = 30_000;
@@ -99,11 +170,14 @@ export async function withStateLock(repoPath, fn) {
   const p = paths(repoPath);
   await mkdir(p.pending, { recursive: true });
   await mkdir(p.results, { recursive: true });
+  // #223: al abrir el estado también se barrerán los .tmp huérfanos del directorio raíz
+  // (restos de un crash previo), además de la limpieza que hace cada atomicWrite.
+  await cleanupStaleTmp(p.root).catch(() => {});
   const lock = `${p.state}.lock`;
   const deadline = Date.now() + LOCK_TIMEOUT_MS;
   for (let wait = 5; ; wait = Math.min(wait * 2, 100)) {
     try {
-      await writeFile(lock, String(process.pid), { flag: "wx" });
+      await writeFile(lock, String(process.pid), { flag: "wx", mode: 0o600 });
       break;
     } catch (e) {
       if (e.code !== "EEXIST" && e.code !== "EPERM" && e.code !== "EACCES") throw e;
@@ -280,7 +354,8 @@ export function redactSecrets(msg) {
 export async function logEvent(repoPath, msg) {
   const p = paths(repoPath);
   await mkdir(p.root, { recursive: true });
-  await appendFile(p.log, `[${nowIso()}] ${redactSecrets(msg)}\n`);
+  // #223: events.log se crea con modo restrictivo (0600) para no exponer el log.
+  await appendFile(p.log, `[${nowIso()}] ${redactSecrets(msg)}\n`, { mode: 0o600 });
 }
 
 export function taskById(state, id) {

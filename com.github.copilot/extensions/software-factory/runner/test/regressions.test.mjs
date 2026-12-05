@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { exec, execFile } from "node:child_process";
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile, stat, unlink } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
@@ -35,6 +35,7 @@ import {
   newTask,
   writeWorkOrder,
   redactSecrets,
+  cleanupStaleTmp,
 } from "../lib/state.mjs";
 import { bootstrapPrompt, discoverPrompt, grillPrompt, planPrompt } from "../lib/prompts.mjs";
 import { createInitPayload, renderState, routeWithRepo } from "../../ui.mjs";
@@ -2344,6 +2345,65 @@ test("crash mid-write leaves state.json parseable and writeWorkOrder is atomic",
   assert.equal(await readFile(task.prompt_file, "utf8"), "# orden\n");
   const src = await readFile(join(extensionDir, "runner", "lib", "state.mjs"), "utf8");
   assert.match(src, /atomicWrite\(task\.prompt_file/);
+});
+
+// ---------- #223: atomicWrite endurecido (modo 0o600 + limpieza de .tmp huérfanos) ----------
+
+test("#223 atomicWrite deja state.json sin permisos de grupo/otros en POSIX", async (t) => {
+  const repo = await mkdtemp(join(tmpdir(), "sf-mode-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  await saveState(repo, { status: "idle", repo_path: repo, round: 1, tasks: [] });
+  // En Windows los bits de modo POSIX no son vinculantes (manda el ACL de NTFS); el
+  // endurecimiento real ahí es una cortesía, así que solo verificamos el código.
+  if (process.platform === "win32") {
+    const src = await readFile(join(extensionDir, "runner", "lib", "state.mjs"), "utf8");
+    assert.match(src, /writeFile\(tmp, data, \{ mode: 0o600 \}\)/);
+    assert.match(src, /chmod\(tmp, 0o600\)/);
+    return;
+  }
+  const st = await stat(paths(repo).state);
+  assert.equal(st.mode & 0o077, 0, "state.json no debe dar permisos a grupo/otros");
+  assert.equal(st.mode & 0o700, 0o600, "state.json debe quedar en 0600 para el owner");
+});
+
+test("#223 atomicWrite limpia .tmp huérfanos de procesos muertos sin tocar los vivos", async (t) => {
+  const repo = await mkdtemp(join(tmpdir(), "sf-orphan-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const sfDir = join(repo, ".software-factory");
+  await mkdir(sfDir, { recursive: true });
+  await saveState(repo, { status: "idle", repo_path: repo, round: 1, tasks: [] });
+  // Huérfano: pid imposible (proceso muerto) -> debe borrarse en la próxima escritura.
+  const deadPid = 2_000_000_000;
+  const orphan = `${paths(repo).state}.${deadPid}.dead.tmp`;
+  await writeFile(orphan, '{"status":"run');
+  // tmp de un proceso vivo (este mismo) -> NO debe borrarse.
+  const live = `${paths(repo).state}.${process.pid}.alive.tmp`;
+  await writeFile(live, "escritura en curso");
+  await saveState(repo, { status: "running", repo_path: repo, round: 1, tasks: [] });
+  const names = await readdir(sfDir);
+  assert.ok(
+    !names.includes(basename(orphan)),
+    "el .tmp huérfano (proceso muerto) se limpia",
+  );
+  assert.ok(
+    names.includes(basename(live)),
+    "el .tmp de un proceso vivo se conserva (no interfiere con escrituras concurrentes)",
+  );
+  await unlink(live).catch(() => {});
+});
+
+test("#223 cleanupStaleTmp borra tmp sin pid reconocible solo si es viejo", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "sf-tmpage-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const fresh = join(dir, "weirdfile.tmp");
+  await writeFile(fresh, "x");
+  await cleanupStaleTmp(dir, 60_000);
+  assert.ok(existsSync(fresh), "un tmp reciente sin pid reconocible NO se borra");
+  const old = new Date(Date.now() - 5 * 60_000);
+  const { utimes } = await import("node:fs/promises");
+  await utimes(fresh, old, old);
+  await cleanupStaleTmp(dir, 60_000);
+  assert.ok(!existsSync(fresh), "un tmp viejo sin pid reconocible SÍ se limpia");
 });
 
 // ---------- Ingesta del repo (continuar un repo "a medias") ----------
