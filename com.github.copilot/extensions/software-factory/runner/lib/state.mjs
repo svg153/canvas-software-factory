@@ -140,14 +140,28 @@ export function updateState(repoPath, mutate) {
 // entrada reciben texto libre: semillas de ideas (sf.mjs idea) y notas de fallo del
 // adaptador (sf-run.mjs). logEvent es el único embudo de escritura de events.log, así
 // que redacta ahí los patrones conocidos antes de appendear.
+// Los delimitadores usan lookbehind en vez de \b: \b pierde el token cuando va
+// pegado a caracteres como < o "token=xyz", y el lookbehind solo excluye
+// caracteres de palabra (verdadera concatenación) para no dar falsos positivos.
 const SECRET_PATTERNS = [
-  /\bgh[posru]_[A-Za-z0-9]{36}\b/g, // GitHub PAT clásico / OAuth / user-to-server / server-to-server / refresh
-  /\bgithub_pat_[A-Za-z0-9]{22,}_[A-Za-z0-9]{22,}\b/g, // GitHub fine-grained PAT
-  /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g, // Slack tokens
-  /\bAKIA[0-9A-Z]{16}\b/g, // AWS access key ID
-  /\bAIza[0-9A-Za-z_-]{35}\b/g, // Google API key
-  /\bBearer\s+[A-Za-z0-9._~+/-]{16,}={0,2}\b/gi, // Authorization Bearer header
-  /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY(?: BLOCK)?-----/g, // claves privadas PEM
+  /(?<![A-Za-z0-9_])gh[posru]_[A-Za-z0-9]{36,}/g, // GitHub PAT clásico / OAuth / user-to-server / server-to-server / refresh
+  /(?<![A-Za-z0-9_])github_pat_[A-Za-z0-9]{22,}_[A-Za-z0-9]{22,}/g, // GitHub fine-grained PAT
+  /(?<![A-Za-z0-9_])xox[a-z]-[A-Za-z0-9-]{10,}/g, // Slack tokens (xoxb/xoxp/xoxa/xoxr/xoxs/xoxe...)
+  /(?<![A-Za-z0-9_])AKIA[0-9A-Z]{16,}/g, // AWS access key ID
+  /(?<![A-Za-z0-9_])AIza[0-9A-Za-z_-]{35,}/g, // Google API key
+  /(?<![A-Za-z0-9_])sk-ant-[A-Za-z0-9_-]{20,}/g, // Anthropic API key (va antes que el sk- genérico)
+  /(?<![A-Za-z0-9_])sk-[A-Za-z0-9_-]{20,}/g, // OpenAI y derivados (sk-proj-...)
+  /(?<![A-Za-z0-9_])npm_[A-Za-z0-9]{36,}/g, // npm automation tokens
+  // JWT: tres segmentos base64url con prefijo eyJ (= '{"'), lo bastante distintivo
+  // como para no necesitar lookbehind.
+  /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
+  /(?<![A-Za-z0-9_])Bearer\s+[A-Za-z0-9._~+/-]{16,}={0,2}/gi, // Authorization Bearer header
+  // Clave privada PEM: bloque completo BEGIN..END (el header solo no redacta
+  // nada: el secreto está en el cuerpo). Si el END se truncó, se redacta hasta
+  // el final del mensaje para no dejar el cuerpo en claro.
+  /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|$)/g,
+  // Par clave-valor genérico: "api_key=...", "access_token: ...", "password=..."
+  /\b(api[_-]?key|access[_-]?token|auth[_-]?token|secret|password|passwd|pwd)\s*[=:]\s*\S{12,}/gi,
 ];
 
 export function redactSecrets(msg) {

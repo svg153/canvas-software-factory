@@ -18,6 +18,7 @@ Todas las llamadas a `logEvent` (fuente: `runner/sf.mjs`, `runner/sf-run.mjs`):
 | `sf.mjs complete` | id de task y status (`done`/`failed`) | no |
 | `sf.mjs pr` | número de PR, id de task, round | no |
 | `sf.mjs status` | nuevo status (`running`/`paused`/`done`) | no |
+| `sf.mjs advance` | transiciones de fase, round iniciado, factory done, cantidad de issues creadas | no |
 | `sf.mjs issues` (manual) | cantidad de issues creadas | no |
 | `sf-run.mjs` | notas de fallo del adaptador (`adapter error: ...`) | **sí** |
 
@@ -38,16 +39,32 @@ Todas las llamadas a `logEvent` (fuente: `runner/sf.mjs`, `runner/sf-run.mjs`):
 `runner/test/logging-redaction.test.mjs`) sustituye por `[REDACTED]` los patrones:
 
 - GitHub: `ghp_/gho_/ghu_/ghs_/ghr_` + 36 chars; fine-grained `github_pat_..._...`
-- Slack: `xox[baprs]-...`
+- Slack: `xox[a-z]-...` (todas las variantes: app, bot, user, etc.)
 - AWS: `AKIA` + 16 mayúsculas
 - Google: `AIza` + 35 chars
+- Anthropic: `sk-ant-...` (y `sk-...` genérico, que cubre claves de tipo `sk-proj-`)
+- npm: `npm_...`
+- JWT: tres segmentos `eyJ...` separados por puntos
 - Cabecera `Bearer <token>`
-- Bloques de clave privada PEM (`BEGIN ... PRIVATE KEY`)
+- Par clave-valor genérico: `api_key=`/`access_token=`/`secret=`/`password=`/`pwd=` + valor de 12+ chars
+- Bloques de clave privada PEM completos (`BEGIN ... PRIVATE KEY` hasta su `END`; un PEM
+  truncado sin `END` se redacta hasta el final del mensaje)
 
-La redacción es defensa en profundidad: los únicos puntos que reciben texto libre son
-la idea del usuario (truncada) y las notas de fallo del adaptador de `sf-run`; ningún
-código del runner genera tokens, pero si una credencial se filtrara por cualquiera de
-esos dos caminos, no llegaría a disco en claro.
+Los patrones de token usan delimitadores con lookbehind (`(?<![A-Za-z0-9_])`) en lugar de
+`\b`, de modo que un token pegado a separadores (`<ghp_...`, `token=ghp_...`) sigue
+detectándose sin falsos positivos dentro de palabras (p. ej. "risk-management").
+
+La redacción es defensa en profundidad, no una garantía absoluta: no puede prometerse que
+todo stderr de terceros esté cubierto (los patrones son heurísticos). Los puntos que
+reciben texto libre son la idea del usuario (redactada ANTES de truncar a 80 chars, en
+`sf.mjs`) y las notas de fallo del adaptador de `sf-run`; si una credencial se filtrara
+por cualquiera de esos caminos, no llegaría a events.log en claro.
+
+**Exposición residual conocida (fuera del alcance de #119)**: `state.json` persiste las
+notas del adaptador (`sf-run.mjs:101`) y el texto de las semillas de ideas (`sf.mjs`,
+comando `idea`) SIN redactar. Un secret que llegue por esos caminos quedaría en disco
+dentro de `state.json` (aunque no en events.log). Seguirá en un issue de seguimiento
+(`deferred-feedback` en `issues-draft.json`).
 
 ## Regla para cambios futuros
 
