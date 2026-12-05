@@ -14,6 +14,7 @@ import { createRepoAllowlist } from "../lib/allowlist.mjs";
 import { symlink } from "node:fs/promises";
 import {
   createIssuesFromDraft,
+  failureKey,
   isTransientIssueError,
   projectItemAddArgs,
   readRepoInventory,
@@ -2777,7 +2778,7 @@ test("#221: el loop-guard determinista sigue activo tras reload con titulo redac
   // Titulo con PAT falso: writeStateUnlocked redacta la CLAVE al persistir
   // (out[redactSecrets(k)]), asi que la lookup por titulo crudo fallaba post-reload.
   const title = `Fix ghp_${"a".repeat(36)} leak`;
-  const key = redactSecrets(title);
+  const key = failureKey(title);
   assert.notEqual(key, title, "precondicion: el patron cambia el titulo al redactar");
   await writeFile(
     join(tempDir, ".software-factory", "issues-draft.json"),
@@ -2810,7 +2811,7 @@ test("#221: el delete post-exito de issue_failures es efectivo tras reload", asy
   t.after(() => rm(tempDir, { recursive: true, force: true }));
   await mkdir(join(tempDir, ".software-factory"));
   const title = `Rotate ghp_${"b".repeat(36)} token`;
-  const key = redactSecrets(title);
+  const key = failureKey(title);
   await writeFile(
     join(tempDir, ".software-factory", "issues-draft.json"),
     JSON.stringify({ issues: [{ title }] }),
@@ -2838,6 +2839,58 @@ test("#221: el delete post-exito de issue_failures es efectivo tras reload", asy
   assert.equal(reloaded.issue_failures[key], undefined, "el registro se limpia al tener exito");
   const onDisk = JSON.parse(await readFile(paths(tempDir).state, "utf8"));
   assert.equal(onDisk.issue_failures[key], undefined, "la limpieza llega a state.json tras reload");
+});
+
+test("#221: titulos que colisionan al redactar tienen registros independientes", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-221-collide-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  await mkdir(join(tempDir, ".software-factory"));
+  // redactSecrets no es inyectiva: ambos titulos colapsan a "Fix [REDACTED] leak".
+  // Cada item debe tener su propio registro en issue_failures: el exito de t2 no
+  // borra el fallo de t1, y el loop-guard de t1 no se salta a t2.
+  const t1 = `Fix ghp_${"a".repeat(36)} leak`;
+  const t2 = `Fix ghp_${"b".repeat(36)} leak`;
+  assert.equal(redactSecrets(t1), redactSecrets(t2), "precondicion: colisionan al redactar");
+  const k1 = failureKey(t1);
+  const k2 = failureKey(t2);
+  assert.notEqual(k1, k2, "failureKey desambigua con el digest del titulo crudo");
+  await writeFile(
+    join(tempDir, ".software-factory", "issues-draft.json"),
+    JSON.stringify({ issues: [{ title: t1 }, { title: t2 }] }),
+  );
+  const state = { repo_path: tempDir, repo: "org/repo", project_id: "", issues: [] };
+  const failFirstOnly = async (args) => {
+    if (args.includes(t1)) throw new Error("error: gh auth could not complete"); // determinista
+    return "https://github.com/org/repo/issues/9";
+  };
+  const first = await createIssuesFromDraft(state, {
+    runGh: failFirstOnly,
+    persistState: () => saveState(tempDir, state),
+  });
+  assert.equal(first.failures.length, 1);
+  assert.equal(first.failures[0].title, t1);
+  const reloaded = await loadState(tempDir);
+  assert.ok(reloaded.issue_failures[k1], "el registro de t1 sobrevive el reload");
+  assert.equal(reloaded.issue_failures[k2], undefined, "t2 tuvo exito y no dejo registro");
+
+  // Segunda pasada tras reload: t1 se sigue saltando (loop-guard intacto) y t2 no
+  // se ve afectado por el registro de t1 (volveria a crearse si se reintentara).
+  let calls = 0;
+  const okSecond = async (args) => {
+    calls += 1;
+    if (args.includes(t1)) throw new Error("no deberia llamarse para t1");
+    return "https://github.com/org/repo/issues/10";
+  };
+  const second = await createIssuesFromDraft(reloaded, {
+    runGh: okSecond,
+    persistState: () => saveState(tempDir, reloaded),
+  });
+  assert.equal(second.failures.length, 1, "t1 sigue en loop-guard");
+  assert.equal(second.failures[0].skipped, true);
+  assert.equal(second.failures[0].title, t1);
+  // El exito de t2 no debe borrar el registro de t1 (colision habria hecho noop cruzado).
+  assert.ok(reloaded.issue_failures[k1], "el exito de t2 no borra el registro de t1");
+  assert.equal(calls, 1, "solo t2 vuelve a gh; t1 se salta por su propio registro");
 });
 
 test("#27 e2e: la fase issues se bloquea con fallo transitorio y avanza al reintentar con exito", async (t) => {

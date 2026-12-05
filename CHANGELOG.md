@@ -18,11 +18,16 @@
   pero `runner/lib/gh.mjs` indexaba y consultaba `issue_failures` por el título crudo:
   tras un reload, una clave alterada al persistir rompía la lookup (el loop-guard se
   reseteaba y el `delete` post-éxito era noop). Ahora las claves se normalizan con la
-  misma función del embudo (`failureKey = redactSecrets(title)`) y la `signature` se
-  guarda también normalizada, porque el título crudo embebido en `args` se redactaba en
-  el valor persistido. Para títulos sin pinta de secreto la normalización es identidad,
-  así que registros previos siguen siendo compatibles. Tests de regresión en
-  `runner/test/regressions.test.mjs` (loop-guard determinista y delete post-reload).
+  misma función del embudo y, como `redactSecrets` no es inyectiva (dos títulos con
+  secretos distintos colapsan al mismo valor), `failureKey` añade un digest SHA-256 del
+  título crudo cuando la redacción lo altera: cada item tiene su propio registro y el
+  hex sobrevive el embudo intacto. La `signature` pasa a ser un digest del JSON de
+  `args` (el título crudo embebido se redactaba en el valor persistido y rompía la
+  comparación post-reload). Para títulos sin pinta de secreto la normalización es
+  identidad, así que registros previos siguen siendo compatibles (una firma antigua
+  descasada provoca un único reintento inofensivo). Tests de regresión en
+  `runner/test/regressions.test.mjs` (loop-guard determinista, delete post-reload y
+  no-colisión entre títulos que redactan igual).
 
 ### Security
 - **Falsos positivos de redacción kv/base64 (#210)**: `SECRET_PATTERNS` en
