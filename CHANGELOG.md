@@ -12,6 +12,13 @@
 - **Validación**: 197/197 tests verdes (`node --test runner/test/`), preview verificado con Playwright (carga OK, sin errores de consola).
 ## Unreleased
 
+### Added
+- Documentación de usuario y operador (#117): `docs/api.md` (comandos del runner CLI,
+  servidor HTTP, autenticación, endpoints y acciones), `docs/architecture.md` (diagrama de
+  componentes, flujo de datos y layout del estado `.software-factory/`) y
+  `docs/troubleshooting.md` (fallos comunes del runner, HTTP y tests). El README enlaza
+  ahora los cinco documentos de `docs/` en una nueva sección "Documentation".
+
 ### Fixed
 - Fallos de creación de issues reintentables (#27): `createIssuesFromDraft` clasifica cada
   error como transitorio (rate limit, 5xx, red) o determinista y guarda `transient`,
