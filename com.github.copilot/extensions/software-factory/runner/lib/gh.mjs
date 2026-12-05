@@ -2,7 +2,8 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readFile } from "node:fs/promises";
-import { sameIssue } from "./state.mjs";
+import { createHash } from "node:crypto";
+import { sameIssue, redactSecrets } from "./state.mjs";
 import { rebuildGraph } from "./graph.mjs";
 
 const run = promisify(execFile);
@@ -278,6 +279,27 @@ export function isTransientIssueError(error) {
   return TRANSIENT_ISSUE_ERROR.test(msg);
 }
 
+// #221: writeStateUnlocked redacta TAMBIÉN las claves de state.json (out[redactSecrets(k)]),
+// así que una clave de issue_failures indexada por título crudo puede cambiar al persistir:
+// tras un reload la lookup fallaba, el loop-guard se reseteaba y el delete era noop.
+// Ojo: redactSecrets no es inyectiva (cualquier PAT colapsa al mismo "[REDACTED]"), así que
+// dos títulos distintos podrían compartir registro y el fallo de uno se saltaría (o se
+// borraría por el éxito del otro). Cuando la redacción altera el título se le añade un digest
+// SHA-256 del crudo: títulos distintos => claves distintas. El separador es " #" (no "#"):
+// el patrón kv de #190 retiene "clave=" y traga todo lo que no sea whitespace, así que un
+// título acabado en "token=..." consumiría el sufijo pegado. Se verifica además que la clave
+// sea punto fijo del embudo; si algún patrón aún la altera, se cae al digest a secas (hex
+// puro, estable). Para títulos sin pinta de secreto es identidad, por lo que registros
+// previos (sin normalizar) siguen siendo compatibles; los alterados por la redacción se
+// migran en createIssuesFromDraft antes de leer el registro.
+const digest = (s) => createHash("sha256").update(String(s)).digest("hex").slice(0, 32);
+export const failureKey = (title) => {
+  const redacted = redactSecrets(title);
+  if (redacted === title) return title;
+  const key = `${redacted} #${digest(title)}`;
+  return redactSecrets(key) === key ? key : `#${digest(title)}`;
+};
+
 // Intentos efectivos de un registro previo: 0 si es de otra firma o si caduco el TTL.
 function effectiveAttempts(rec, signature) {
   if (!rec || rec.signature !== signature) return 0;
@@ -376,8 +398,21 @@ const known = [...state.issues];
     }
     // Un fallo determinista (o un transitorio ya agotado) con los mismos args no se
     // repite; un transitorio con intentos pendientes se reintenta en esta pasada (#27).
-    const signature = JSON.stringify(args);
-    const prev = state.issue_failures[it.title];
+    // #221: args incluye el titulo crudo y writeStateUnlocked redacta tambien los VALORES,
+    // asi que la firma cruda no sobrevivía el reload. Se usa un digest del JSON: estable al
+    // persistir, no filtra el contenido del titulo y no colisiona entre items distintos.
+    const signature = digest(JSON.stringify(args));
+    const key = failureKey(it.title);
+    // #221: registros guardados antes del fix usaban el titulo crudo (o su redaccion sin
+    // digest) como clave. Si no coincide pero la forma antigua existe, se migra al nuevo
+    // key antes de leerlo: sin firma coincidente esto cuesta un unico reintento inofensivo
+    // y evita que la entrada antigua quede huerfana en state.json para siempre.
+    const legacyKey = redactSecrets(it.title);
+    if (legacyKey !== key && state.issue_failures[legacyKey] && !state.issue_failures[key]) {
+      state.issue_failures[key] = state.issue_failures[legacyKey];
+      delete state.issue_failures[legacyKey];
+    }
+    const prev = state.issue_failures[key];
     if (prev && prev.signature === signature) {
       const attempts = effectiveAttempts(prev, signature);
       if (!prev.transient || attempts >= MAX_TRANSIENT_ATTEMPTS) {
@@ -400,8 +435,8 @@ const known = [...state.issues];
       }
     } catch (e) {
       const transient = isTransientIssueError(e);
-      const attempts = effectiveAttempts(state.issue_failures[it.title], signature) + 1;
-      state.issue_failures[it.title] = {
+      const attempts = effectiveAttempts(state.issue_failures[key], signature) + 1;
+      state.issue_failures[key] = {
         signature, error: e.message, transient, attempts,
         last_at: new Date().toISOString(),
       };
@@ -410,7 +445,7 @@ const known = [...state.issues];
       await persistState();
       continue;
     }
-    delete state.issue_failures[it.title];
+    delete state.issue_failures[key];
     created.push({ title: it.title, url, number });
     state.issues.push({
       title: it.title,

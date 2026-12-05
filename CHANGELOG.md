@@ -12,6 +12,24 @@
 - **Validación**: 197/197 tests verdes (`node --test runner/test/`), preview verificado con Playwright (carga OK, sin errores de consola).
 ## Unreleased
 
+### Fixed
+- **`issue_failures` sobrevive la redacción de claves en state.json (#221)**:
+  `writeStateUnlocked` redacta claves y valores (`out[redactSecrets(k)] = walk(v)`),
+  pero `runner/lib/gh.mjs` indexaba y consultaba `issue_failures` por el título crudo:
+  tras un reload, una clave alterada al persistir rompía la lookup (el loop-guard se
+  reseteaba y el `delete` post-éxito era noop). Ahora las claves se normalizan con la
+  misma función del embudo y, como `redactSecrets` no es inyectiva (dos títulos con
+  secretos distintos colapsan al mismo valor), `failureKey` añade un digest SHA-256 del
+  título crudo cuando la redacción lo altera (separado por " #" y validado como punto
+  fijo del embudo, con fallback al digest a secas). La `signature` pasa a ser un digest
+  del JSON de `args` (el título crudo embebido se redactaba en el valor persistido y
+  rompía la comparación post-reload). Para títulos sin pinta de secreto la normalización
+  es identidad, así que registros previos siguen siendo compatibles; los que quedaron
+  bajo la clave redactada antigua se migran a la nueva (un único reintento inofensivo,
+  sin entradas huérfanas). Tests de regresión en `runner/test/regressions.test.mjs`
+  (loop-guard determinista, delete post-reload, no-colisión entre títulos que redactan
+  igual, títulos acabados en `clave=valor` y migración de registros legacy).
+
 ### Security
 - **Falsos positivos de redacción kv/base64 (#210)**: `SECRET_PATTERNS` en
   `runner/lib/state.mjs` dejaba redactar valores que no son secretos. El patrón kv con
