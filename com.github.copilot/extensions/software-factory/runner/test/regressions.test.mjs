@@ -1078,7 +1078,7 @@ test("CSP: per-request nonce for inline scripts, frame-ancestors 'self', documen
   const tempDir = await mkdtemp(join(tmpdir(), "sf-csp-"));
   t.after(() => rm(tempDir, { recursive: true, force: true }));
   await writeFile(join(tempDir, "index.html"),
-    `<html><head><script>console.log("inline")</script><script src="/app.mjs"></script></head><body style="color:red"></body></html>`, "utf8");
+    `<html><head><script>console.log("inline")</script><script type="module" data-x="a>b">import("/app.mjs")</script><script data-src="/y.js">noop()</script><script src="/app.mjs"></script><script/></head><body style="color:red"></body></html>`, "utf8");
   const server = createFactoryServer({
     extensionDir: tempDir,
     defaultRepo: () => "C:\\repo",
@@ -1106,8 +1106,13 @@ test("CSP: per-request nonce for inline scripts, frame-ancestors 'self', documen
   const m1 = csp1.match(/'nonce-([^']+)'/);
   assert.ok(m1, "la CSP declara un nonce");
   assert.ok(html.includes(`<script nonce="${m1[1]}">`), "el script inline recibe el nonce");
-  // Los scripts con src= no reciben nonce (cubiertos por 'self').
+  assert.equal(html.split(`nonce="${m1[1]}"`).length - 1, 3, "los 3 scripts inline reciben el nonce");
+  // Casos edge (#188 review): data-src no confunde con src, '>' entrecomillado
+  // no corta el tag, scripts con src y autocerrados quedan intactos.
+  assert.ok(html.includes(`<script data-src="/y.js" nonce="${m1[1]}">`), "data-src no confunde con src");
+  assert.ok(html.includes(`data-x="a>b" nonce="${m1[1]}">`), "'>' entrecomillado no corta el tag");
   assert.ok(html.includes(`<script src="/app.mjs"></script>`), "los scripts con src quedan intactos");
+  assert.ok(html.includes("<script/>"), "script autocerrado intacto");
 
   // El nonce cambia en cada request.
   const r2 = await fetch(`${base}/`);
@@ -1118,6 +1123,23 @@ test("CSP: per-request nonce for inline scripts, frame-ancestors 'self', documen
   const r3 = await fetch(`${base}/token`);
   assert.match(r3.headers.get("content-security-policy") || "", /frame-ancestors 'self'/);
   await r3.arrayBuffer();
+
+  // El index.html real servido no deja scripts inline huérfanos: todo <script>
+  // del archivo que se distribuye lleva src= o nonce=.
+  const realServer = createFactoryServer({
+    extensionDir,
+    defaultRepo: () => "C:\\repo",
+    readState: async () => null,
+    ensureWatch() {},
+    subscribe() {},
+    applyAction: async () => ({ status: "ok" }),
+  });
+  await listen(realServer);
+  t.after(() => closeServer(realServer));
+  const realHtml = await (await fetch(`http://127.0.0.1:${realServer.address().port}/`)).text();
+  const orphanScripts = [...realHtml.matchAll(/<script\b((?:"[^"]*"|'[^']*'|[^>'"])*)>/gi)]
+    .filter(([, attrs]) => !attrs.trimEnd().endsWith("/") && !/(?:^|\s)(?:src|nonce)\s*=/i.test(attrs));
+  assert.equal(orphanScripts.length, 0, "index.html real no debe tener scripts inline sin nonce/src");
 });
 
 test("startGuardError only blocks finished factories; canvas play uses it", () => {

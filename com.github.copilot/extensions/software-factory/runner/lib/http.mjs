@@ -55,10 +55,14 @@ const buildCsp = (nonce) =>
 
 // #188: asigna el nonce del request a los scripts inline (sin src). Los
 // externos (src=...) quedan cubiertos por 'self'; los que ya traen nonce
-// explícito no se tocan.
+// explícito no se tocan. La regex tolera '>' dentro de valores entrecomillados
+// y no toca <script/> autocerrados; el salto por atributo ancla el nombre real
+// (data-src=... NO cuenta como src=).
 const nonceInlineScripts = (html, nonce) =>
-  html.replace(/<script\b([^>]*)>/gi, (m, attrs) =>
-    /\b(?:src|nonce)\s*=/i.test(attrs) ? m : `<script${attrs} nonce="${nonce}">`);
+  html.replace(/<script\b((?:"[^"]*"|'[^']*'|[^>'"])*)>/gi, (m, attrs) =>
+    attrs.trimEnd().endsWith("/") || /(?:^|\s)(?:src|nonce)\s*=/i.test(attrs)
+      ? m
+      : `<script${attrs} nonce="${nonce}">`);
 
 export function createFactoryServer({
   extensionDir,
