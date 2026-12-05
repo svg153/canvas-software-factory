@@ -481,7 +481,7 @@ async function cmdPr() {
   let mapping = { ok: true, warning: null, closes: [], expected: null };
   try {
     const slug = /^[\w.-]+\/[\w.-]+$/.test(state.repo || "") ? state.repo : null;
-    if (slug) mapping = validateTaskPrMapping(t, await getPrBody(slug, number));
+    if (slug) mapping = validateTaskPrMapping(t, await getPrBody(slug, number), slug);
   } catch {
     /* sin body utilizable: se omite la validación */
   }
