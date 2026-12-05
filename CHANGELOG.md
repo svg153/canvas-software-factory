@@ -12,6 +12,18 @@
 - **Validación**: 197/197 tests verdes (`node --test runner/test/`), preview verificado con Playwright (carga OK, sin errores de consola).
 ## Unreleased
 
+### Fixed
+- **`issue_failures` sobrevive la redacción de claves en state.json (#221)**:
+  `writeStateUnlocked` redacta claves y valores (`out[redactSecrets(k)] = walk(v)`),
+  pero `runner/lib/gh.mjs` indexaba y consultaba `issue_failures` por el título crudo:
+  tras un reload, una clave alterada al persistir rompía la lookup (el loop-guard se
+  reseteaba y el `delete` post-éxito era noop). Ahora las claves se normalizan con la
+  misma función del embudo (`failureKey = redactSecrets(title)`) y la `signature` se
+  guarda también normalizada, porque el título crudo embebido en `args` se redactaba en
+  el valor persistido. Para títulos sin pinta de secreto la normalización es identidad,
+  así que registros previos siguen siendo compatibles. Tests de regresión en
+  `runner/test/regressions.test.mjs` (loop-guard determinista y delete post-reload).
+
 ### Security
 - **Falsos positivos de redacción kv/base64 (#210)**: `SECRET_PATTERNS` en
   `runner/lib/state.mjs` dejaba redactar valores que no son secretos. El patrón kv con
