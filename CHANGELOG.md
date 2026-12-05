@@ -32,7 +32,8 @@
 - **Ampliación de patrones de redacción (#190)**: `redactSecrets()` cubre ahora pares
   clave=valor con prefijos (`x_password=`, `db_secret:`, `API_KEY=`) — valores entre
   comillas siempre, sin comillas si tienen 6+ chars — y blobs base64 largos (64+ chars
-  con `+`, `/` o `=`; heurística, no decodifica). Nuevo `docs/logging.md` con la
+  con `+`, `/` o `=`; heurística, no decodifica). Documentación ampliada en
+  `docs/logging.md` (preexistente desde #119) con la
   matriz de patrones, los límites de detección y mitigaciones. Tests kv multilínea y
   falsos positivos en `regressions.test.mjs`.
 
