@@ -57,7 +57,8 @@ export function defaultState(repoPath, opts = {}) {
     seeds: [],
     // Ingesta del repo: snapshot mecánico (gh) del trabajo YA abierto — issues y PRs
     // abiertas y items del Project — para que un repo "a medias" continúe de forma
-    // autónoma. Lo rellena `sf.mjs intake`; null = aún sin ingesta.
+    // autónoma. Lo rellena `sf.mjs intake` y también se refresca automáticamente al
+    // entrar en cada fase (#267, con --no-intake para omitirlo); null = aún sin ingesta.
     inventory: null,
     updated_at: nowIso(),
   };

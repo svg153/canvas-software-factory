@@ -1349,7 +1349,13 @@ test("dry-run never advances nor touches production state; the real run afterwar
     "issues",
     "la fábrica debe quedar plantada en la fase issues",
   );
-  assert.deepEqual(await ghCalls(logPath), [], "llegar a issues no invoca gh");
+  // #267: al avanzar a una fase se refresca el inventory (gh issue/pr list), pero
+  // nunca se crean issues: la prueba anterior ya las creó en el loop hasta grill.
+  const callsAtIssues = await ghCalls(logPath);
+  assert.ok(
+    callsAtIssues.every((c) => c[1] !== "create"),
+    "llegar a issues no crea issues",
+  );
 
   const stateFile = join(repo, ".software-factory", "state.json");
   const eventsFile = join(repo, ".software-factory", "events.log");
@@ -1397,7 +1403,11 @@ test("dry-run never advances nor touches production state; the real run afterwar
     stateBefore,
     "advance --dry no escribe state.json",
   );
-  assert.deepEqual(await ghCalls(logPath), [], "la simulación no invoca gh nunca");
+  assert.equal(
+    (await ghCalls(logPath)).length,
+    callsAtIssues.length,
+    "la simulación no invoca gh nunca",
+  );
   assert.deepEqual((await loadState(repo)).issues, [], "la simulación no contamina state.issues");
 
   // Continuación en modo real: cada issue se crea exactamente una vez y la fase avanza.
@@ -2531,6 +2541,73 @@ test("intake command stores inventory in state (fake gh yields empty arrays)", a
   await assert.rejects(
     execFileAsync(process.execPath, [runnerPath, "intake", repo, "--dry"], { env: ghEnv(tempDir) }),
     (e) => e.code === 2,
+  );
+});
+
+test("#267: entering each phase refreshes the inventory (fake gh), --no-intake and dry-run skip it", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-intake-phase-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  const repo = join(tempDir, "repo");
+  await mkdir(repo);
+  const logPath = join(tempDir, "gh-calls.log");
+  const eventsFile = join(repo, ".software-factory", "events.log");
+  const run = (...args) =>
+    execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
+
+  await run("init", repo, "--repo", "org/repo", "--rounds", "3");
+  await run("start", repo);
+  assert.equal((await loadState(repo)).inventory, null, "start por sí solo no ingesta nada");
+  assert.equal((await ghCalls(logPath)).length, 0, "init/start no invoca gh");
+
+  // discover -> plan: el advance refresca el inventory.
+  const a1 = JSON.parse((await run("advance", repo)).stdout);
+  assert.equal(a1.to, "plan");
+  assert.ok(a1.advanced);
+  assert.ok((await loadState(repo)).inventory, "entrar en plan refresca el inventory");
+  let calls = await ghCalls(logPath);
+  assert.ok(
+    calls.some((c) => c[0] === "issue" && c[1] === "list") &&
+      calls.some((c) => c[0] === "pr" && c[1] === "list"),
+  );
+  assert.match(await readFile(eventsFile, "utf8"), /intake fase plan \(round 1\)/);
+
+  // plan -> grill: refresco normal.
+  const a2 = JSON.parse((await run("advance", repo)).stdout);
+  assert.equal(a2.to, "grill");
+  const callsAfterGrill = (await ghCalls(logPath)).length;
+  assert.ok(callsAfterGrill > calls.length, "plan→grill refresca");
+
+  // grill -> issues con --no-intake: el refresh se omite.
+  const a3 = JSON.parse((await run("advance", repo, "--no-intake")).stdout);
+  assert.equal(a3.to, "issues");
+  assert.equal(
+    (await ghCalls(logPath)).length,
+    callsAfterGrill,
+    "--no-intake omite el refresh al entrar en issues",
+  );
+
+  // issues -> implement sin flag: refresca (crea issues del draft y avanza).
+  const a4 = JSON.parse((await run("advance", repo)).stdout);
+  assert.equal(a4.to, "implement");
+  assert.ok(
+    (await ghCalls(logPath)).length > callsAfterGrill,
+    "issues→implement refresca el inventory",
+  );
+  assert.match(await readFile(eventsFile, "utf8"), /intake fase implement/);
+
+  // implement -> review: refresca de nuevo.
+  const a5 = JSON.parse((await run("advance", repo)).stdout);
+  assert.equal(a5.to, "review");
+  assert.match(await readFile(eventsFile, "utf8"), /intake fase review/);
+
+  // dry-run: no invoca gh.
+  const callsBeforeDry = (await ghCalls(logPath)).length;
+  const dryOut = JSON.parse((await run("advance", repo, "--dry-run")).stdout);
+  assert.equal(dryOut.dryRun, true);
+  assert.equal(
+    (await ghCalls(logPath)).length,
+    callsBeforeDry,
+    "el dry-run no invoca gh",
   );
 });
 
