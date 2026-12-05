@@ -20,6 +20,12 @@
   CI con `npx playwright test` (paso "Run canvas E2E tests" de `validate.yml`), con
   screenshots subidos como artefacto. Root `package.json` nuevo (solo
   `@playwright/test`, sin lockfile por política del repo).
+- **Skills instalables por skills.sh y APM**: `skills/software-factory/` y
+  `skills/software-factory-ops/` ahora incluyen `apm.yml`, por lo que ambas skills
+  pueden instalarse sin el canvas vía `npx skills add svg153/canvas-software-factory`
+  o `apm install <repo>/skills/<nombre> --target agent-skills`. El README documenta
+  la nueva Opción D (solo skills). `tools/bump-version.mjs` aún no reescribe las
+  versiones de `apm.yml`; mantenerlas sincronizadas a mano al liberar.
 
 ### Fixed
 - **Acción `run_intake` en el servidor HTTP autónomo (#116)**: el UI del canvas envía
