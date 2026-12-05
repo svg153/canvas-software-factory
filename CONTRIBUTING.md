@@ -76,12 +76,25 @@ catalog copy is a byte-identical mirror (LF line endings).
 4. Safety net: the catalog also runs `canvas-skill-sync` weekly, so any drift the
    trigger misses is still detected within a week.
 
+## Changelog
+
+`CHANGELOG.md` follows the Keep a Changelog convention with a canonical anchor:
+
+- All in-development entries go under the `## [Unreleased]` anchor at the top of the
+  file — never directly under a released version. This is what keeps stacked PRs from
+  producing cascading merge conflicts in the CHANGELOG.
+- Inside `## [Unreleased]`, use the canonical subsections, one of each, in this order:
+  `### Added`, `### Changed`, `### Fixed`, `### Security`, `### Tests`.
+- The convention is documented in an HTML comment at the top of `CHANGELOG.md`.
+
 ## Release process
 
 Releases are automatic once a version bump lands on `main`:
 
 1. In a PR run `node tools/bump-version.mjs patch|minor|major` (updates `plugin.json`
-   and the extension `package.json`, adds a CHANGELOG stub), then fill in the CHANGELOG.
+   and the extension `package.json`, renames the `## [Unreleased]` anchor to
+   `## vX.Y.Z` and leaves a fresh empty `## [Unreleased]` above it), then fill in the
+   CHANGELOG.
 2. Merge the PR. `.github/workflows/release.yml` runs `tools/check-release.mjs`
    (versions agree, CHANGELOG section exists, skill present), the tests, then creates
    the tag `vX.Y.Z` and the GitHub release (with a SHA-256 of the released `SKILL.md`).
