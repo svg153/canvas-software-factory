@@ -619,6 +619,85 @@ test("#130: cambiar de repo resetea lastGithub y Done no arrastra issues del rep
   assert.match(doneText(), /#9 Otra/);
 });
 
+test("#130 review: lectura GitHub en vuelo al cambiar de repo no se pinta (race)", async () => {
+  const state = {
+    status: "running", phase: "plan",
+    issues: [
+      { number: 5, title: "Algo", url: "https://github.com/o/r/issues/5" },
+      { number: 9, title: "Otra", url: "https://github.com/o/r/issues/9" },
+    ],
+  };
+  // La lectura github_status queda bloqueada hasta que el test la libere:
+  // simula una respuesta lenta mientras el usuario ya cambió de carpeta.
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const { els } = await runApp({
+    search: "?repo=A%3A%5Cx",
+    state,
+    fetchImpl: async (url, opts) => {
+      if (url.startsWith("/action")) {
+        const body = JSON.parse(opts.body);
+        if (body.actionName === "github_status") {
+          await gate;
+          return { json: async () => ({ status: "github_status", slug: "o/r", issues: [{ number: 5, title: "Algo" }], pulls: [] }) };
+        }
+        return { json: async () => ({ status: "ok" }) };
+      }
+      return { json: async () => state };
+    },
+  });
+  const doneText = () => els.board.children.find((c) => c.className === "col col-done").textContent;
+  // Arranca la lectura GitHub del repo A y no la espera: queda en vuelo.
+  const gh = els.ghBtn.onclick();
+  // El usuario cambia de carpeta mientras la lectura sigue colgada.
+  els.repoInput.value = "C:\\y";
+  await els.setRepo.onclick();
+  // Responde la lectura vieja (del repo A): pertenece a un repo ya descartado.
+  release();
+  await gh;
+  // #130: el resultado en vuelo no debe repintar Done con #9 del repo anterior.
+  assert.doesNotMatch(doneText(), /#9/);
+});
+
+test("#130 review: revert tras fallo de carga recupera lastGithub y el panel GitHub", async () => {
+  const state = {
+    status: "running", phase: "plan",
+    issues: [
+      { number: 5, title: "Algo", url: "https://github.com/o/r/issues/5" },
+      { number: 9, title: "Otra", url: "https://github.com/o/r/issues/9" },
+    ],
+  };
+  const { els, sources } = await runApp({
+    search: "?repo=A%3A%5Cx",
+    state,
+    fetchImpl: async (url, opts) => {
+      if (url.startsWith("/action")) {
+        const body = JSON.parse(opts.body);
+        if (body.actionName === "github_status") {
+          return { json: async () => ({ status: "github_status", slug: "o/r", issues: [{ number: 5, title: "Algo" }], pulls: [] }) };
+        }
+        return { json: async () => ({ status: "ok" }) };
+      }
+      // La ruta inválida hace que loadRepo lance y applyRepoPath revierta.
+      if (url.includes("%5Cbad")) return { json: async () => ({ error: "ruta inválida" }) };
+      return { json: async () => state };
+    },
+  });
+  const doneText = () => els.board.children.find((c) => c.className === "col col-done").textContent;
+  // Lectura GitHub válida del repo A: #9 (no abierta) a Done, panel con #5.
+  await els.ghBtn.onclick();
+  assert.match(doneText(), /#9 Otra/);
+  assert.match(els.ghIssues.textContent, /#5 Algo/);
+  // Cambio a una ruta inválida: loadRepo falla y el catch revierte repo y lastGithub.
+  els.repoInput.value = "C:\\bad";
+  await els.setRepo.onclick();
+  // El catch restaura el panel GitHub con la lectura previa del repo original.
+  assert.match(els.ghIssues.textContent, /#5 Algo/);
+  // Un render posterior (SSE) repinta Done: lastGithub sigue vivo tras el revert.
+  sources[0].onmessage({ data: JSON.stringify(state) });
+  assert.match(doneText(), /#9 Otra/);
+});
+
 // --- #32: PHASES con fuente de verdad única ----------------------------------
 
 test("#32: la copia local de PHASES en ui.mjs coincide con la canónica de state.mjs", () => {
