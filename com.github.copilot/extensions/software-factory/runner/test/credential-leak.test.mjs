@@ -8,11 +8,18 @@
 // cualquier coincidencia en claro tras saveState/updateState.
 //
 // Cobertura por patrón: cada SECRET_PATTERN de state.mjs es ejercitado por al
-// menos un FAKES construido para casar SOLO con ese patrón (ver comentarios en
-// FAKE). El kv con prefijo de #190 conserva la clave ($1$2[REDACTED]), por lo que
-// su salida (clave=[REDACTED]) volvería a casar su propio patrón: NO se incluye
-// en la matriz de detección SECRET_REGEXES (que exige "no casar" sobre la salida
-// redactada); su cobertura se verifica con raw.includes + el test dedicado.
+// menos un FAKES (ver comentarios en FAKE). Dos matices deliberados:
+//  - El sk-ant de Anthropic NO puede tener un token exclusivo: cualquier cadena
+//    que casa sk-ant-[A-Za-z0-9_-]{20,} casa también el sk- genérico (mismo
+//    charset, longitud mayor). Por eso anthropicKey cubre ambos a la vez; la
+//    premisa "casa SOLO con ese patrón" aplica al resto de la matriz.
+//  - El kv con prefijo de #190 conserva la clave ($1$2[REDACTED]), así que su
+//    salida (clave=[REDACTED]) volvería a casar su propio patrón: NO se incluye
+//    en SECRET_REGEXES (que exige "no casar" sobre la salida redactada); su
+//    cobertura se verifica con raw.includes + el test dedicado.
+// Ramas de #190 cubiertas por tokens específicos: valor entrecomillado en comilla
+// simple (kvSingleQuoted), sufijo tras la clave [A-Za-z0-9_-]* (kvSuffixedKey) y
+// PEM sin END (pemTruncated, rama $ del patrón PEM).
 //
 // Tokens sintéticos (no reales), construidos por patrón para no emitir
 // secretos con forma de credenciales verdaderas.
@@ -58,6 +65,16 @@ const FAKE = {
   // sin comillas: ambos lo catchan (prelimina la guarda del genérico).
   kvSecret: `password=${fill("z", 20)}`,
   kvApiKey: `api_key=${fill("u", 24)}`,
+  // #190 rama comilla simple: valor corto entrecomillado con ' que solo casa el
+  // kv de prefijo (el genérico exige \S{12,}); sin la rama '[^'\n]*' se filtraría.
+  kvSingleQuoted: `client_secret: '${fill("w", 8)}'`,
+  // #190 sufijo de clave [A-Za-z0-9_-]*: la clave api_key_v2= solo casa el kv de
+  // prefijo gracias al sufijo; ni el genérico (api[_-]?key seguido de [=:]) lo pilla.
+  kvSuffixedKey: `api_key_v2=${fill("x", 24)}`,
+  // PEM truncado: BEGIN + cuerpo SIN END, la forma real de un stderr recortado en
+  // issue_failures[*].error. Ejercita la rama $ del patrón PEM (redacta hasta el
+  // final); con END completo esa rama queda sin probar.
+  pemTruncated: `-----BEGIN OPENSSH PRIVATE KEY-----\n${fill("C", 64)}`,
 };
 
 // Matriz de detección: espejo de los SECRET_PATTERNS de state.mjs que NO preservan
@@ -123,9 +140,10 @@ test("#211: ningún token de la matriz sobrevive en state.json tras saveState", 
     // Verificar: ningún token en claro (en su forma cruda Y en su forma
     // JSON-escapada para los que llevan saltos de línea, p. ej. el PEM).
     for (const [name, token] of Object.entries(FAKE)) {
-      const forms = token.includes("\n")
-        ? [token, token.replace(/\n/g, "\\n")]
-        : [token];
+      // state.json se escribe con JSON.stringify, así que un token con " o \
+      // aparece escapado (\" \\). Derivamos la forma escapada de forma genérica
+      // (no solo \n) para que raw.includes observe la fuga real en disco.
+      const forms = [...new Set([token, JSON.stringify(token).slice(1, -1)])];
       for (const form of forms) {
         assert.equal(raw.includes(form), false, `${name} en claro en state.json`);
       }
@@ -169,9 +187,7 @@ test("#211: updateState también redacta todos los campos de texto libre", async
     const raw = await readFile(join(repo, ".software-factory", "state.json"), "utf8");
 
     for (const [name, token] of Object.entries(FAKE)) {
-      const forms = token.includes("\n")
-        ? [token, token.replace(/\n/g, "\\n")]
-        : [token];
+      const forms = [...new Set([token, JSON.stringify(token).slice(1, -1)])];
       for (const form of forms) {
         assert.equal(raw.includes(form), false, `${name} en claro en state.json`);
       }
