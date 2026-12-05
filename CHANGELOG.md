@@ -12,6 +12,17 @@
 - **Validación**: 197/197 tests verdes (`node --test runner/test/`), preview verificado con Playwright (carga OK, sin errores de consola).
 ## Unreleased
 
+### Security
+- **events.log sin secretos (#119)**: auditoría de todos los puntos de escritura
+  (único embudo `logEvent()` en `runner/lib/state.mjs`); `gh.mjs` y `service.mjs` no
+  loggean y el runner no maneja tokens (auth gestionada por el `gh` CLI). Nueva
+  redacción `redactSecrets()` aplicada en `logEvent` y antes de truncar la idea en
+  `sf.mjs` (tokens GitHub clásico/fine-grained, Slack, AWS, Google, Anthropic, npm,
+  JWT, Bearer, pares clave-valor genéricos como `api_key=`/`password=`, y bloques PEM
+  completos incl. truncados), con delimitadores de lookbehind para tokens pegados a
+  separadores; test en `runner/test/logging-redaction.test.mjs` y documentación en
+  `docs/logging.md` (incl. exposición residual conocida en `state.json`).
+
 ### Added
 - Documentación de usuario y operador (#117): `docs/api.md` (comandos del runner CLI,
   servidor HTTP, autenticación, endpoints y acciones), `docs/architecture.md` (diagrama de
