@@ -13,6 +13,26 @@
 3. Do not version `canvas.json` in the extension tree (it is generated on install).
 4. The `Validate` workflow must pass before merge.
 
+## Skill catalog sync
+
+`skills/software-factory-ops/SKILL.md` is distributed through the public catalog
+[svg153/skills](https://github.com/svg153/skills), where it is registered as
+`CURATED_UPSTREAM` (`origin_path: skills/software-factory-ops`, pinned by
+`origin_ref`, manual sync strategy). This repo is its single source of truth; the
+catalog copy is a byte-identical mirror (LF line endings).
+
+**When a merged change touches `skills/software-factory-ops/SKILL.md`:**
+
+1. Note the `main` commit SHA that changed the playbook.
+2. Sync the catalog copy in [svg153/skills](https://github.com/svg153/skills):
+   update `skills/software-factory-ops/SKILL.md` (the catalog enforces **LF** line
+   endings — normalize before copying) and set `origin_ref` in
+   `skills/software-factory-ops/metadata.yaml` to that SHA, run the catalog
+   validations, and open a PR there.
+3. Safety net: the catalog runs a weekly `canvas-skill-sync` workflow that detects
+   this kind of drift and opens the sync PR automatically. Syncing manually keeps
+   the two repos consistent without waiting for the weekly cadence.
+
 ## Release process
 
 Releases are automatic once a version bump lands on `main`:
