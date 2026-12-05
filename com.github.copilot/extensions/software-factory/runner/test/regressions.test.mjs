@@ -3039,6 +3039,78 @@ test("#27: clasificacion transitorio vs determinista", () => {
   assert.ok(!isTransientIssueError("salida de gh issue create no utilizable para Alpha"));
 });
 
+// ---------- #221: issue_failures sobrevive la redaccion de claves en state.json ----------
+
+test("#221: el loop-guard determinista sigue activo tras reload con titulo redactable", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-221-guard-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  await mkdir(join(tempDir, ".software-factory"));
+  // Titulo con PAT falso: writeStateUnlocked redacta la CLAVE al persistir
+  // (out[redactSecrets(k)]), asi que la lookup por titulo crudo fallaba post-reload.
+  const title = `Fix ghp_${"a".repeat(36)} leak`;
+  const key = redactSecrets(title);
+  assert.notEqual(key, title, "precondicion: el patron cambia el titulo al redactar");
+  await writeFile(
+    join(tempDir, ".software-factory", "issues-draft.json"),
+    JSON.stringify({ issues: [{ title }] }),
+  );
+  const state = { repo_path: tempDir, repo: "org/repo", project_id: "", issues: [] };
+  let calls = 0;
+  const runGh = async () => {
+    calls += 1;
+    throw new Error("error: gh auth could not complete"); // determinista
+  };
+  const first = await createIssuesFromDraft(state, { runGh, persistState: () => saveState(tempDir, state) });
+  assert.equal(first.failures[0].skipped, undefined);
+  const onDisk = JSON.parse(await readFile(paths(tempDir).state, "utf8"));
+  assert.deepEqual(Object.keys(onDisk.issue_failures), [key], "la clave persistida es la normalizada");
+
+  // Reload desde disco y segunda pasada: el loop-guard debe seguir saltandose el item.
+  const reloaded = await loadState(tempDir);
+  const second = await createIssuesFromDraft(reloaded, {
+    runGh,
+    persistState: () => saveState(tempDir, reloaded),
+  });
+  assert.equal(calls, 1, "el determinista no vuelve a llamar a gh tras el reload");
+  assert.equal(second.failures[0].skipped, true);
+  assert.equal(second.failures[0].attempts, 1);
+});
+
+test("#221: el delete post-exito de issue_failures es efectivo tras reload", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-221-delete-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  await mkdir(join(tempDir, ".software-factory"));
+  const title = `Rotate ghp_${"b".repeat(36)} token`;
+  const key = redactSecrets(title);
+  await writeFile(
+    join(tempDir, ".software-factory", "issues-draft.json"),
+    JSON.stringify({ issues: [{ title }] }),
+  );
+  const state = { repo_path: tempDir, repo: "org/repo", project_id: "", issues: [] };
+  const transientGh = async () => {
+    throw new Error("429 Too Many Requests: secondary rate limit");
+  };
+  const first = await createIssuesFromDraft(state, {
+    runGh: transientGh,
+    persistState: () => saveState(tempDir, state),
+  });
+  assert.equal(first.failures[0].transient, true);
+  assert.equal(first.failures[0].attempts, 1);
+
+  // Reload y pasada con exito: el registro debe borrarse tambien EN DISCO
+  // (antes del fix el delete por titulo crudo era noop y la entrada sobrevivía).
+  const reloaded = await loadState(tempDir);
+  const okGh = async () => "https://github.com/org/repo/issues/7";
+  const second = await createIssuesFromDraft(reloaded, {
+    runGh: okGh,
+    persistState: () => saveState(tempDir, reloaded),
+  });
+  assert.equal(second.failures.length, 0, "el transitorio pendiente se reintenta y tiene exito");
+  assert.equal(reloaded.issue_failures[key], undefined, "el registro se limpia al tener exito");
+  const onDisk = JSON.parse(await readFile(paths(tempDir).state, "utf8"));
+  assert.equal(onDisk.issue_failures[key], undefined, "la limpieza llega a state.json tras reload");
+});
+
 test("#27 e2e: la fase issues se bloquea con fallo transitorio y avanza al reintentar con exito", async (t) => {
   const tempDir = await mkdtemp(join(tmpdir(), "sf-27-e2e-flaky-"));
   t.after(() => rm(tempDir, { recursive: true, force: true }));

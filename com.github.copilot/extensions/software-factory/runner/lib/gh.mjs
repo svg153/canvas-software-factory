@@ -2,7 +2,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readFile } from "node:fs/promises";
-import { isClosedPr, loadState, nowIso, sameIssue, updateState } from "./state.mjs";
+import { isClosedPr, loadState, nowIso, redactSecrets, sameIssue, updateState } from "./state.mjs";
 import { rebuildGraph } from "./graph.mjs";
 import { planProjectStatusWrites } from "./issue-status.mjs";
 import { normalizeDraftItems, orderForMaterialization, linkSubIssue } from "./sub-issues.mjs";
@@ -452,6 +452,14 @@ export function isTransientIssueError(error) {
   return TRANSIENT_ISSUE_ERROR.test(msg);
 }
 
+// #221: writeStateUnlocked redacta TAMBIÉN las claves de state.json (out[redactSecrets(k)]),
+// así que una clave de issue_failures indexada por título crudo puede cambiar al persistir:
+// tras un reload la lookup fallaba, el loop-guard se reseteaba y el delete era noop.
+// Las claves se normalizan con la misma función del embudo de escritura, de modo que
+// in-memory y en-disco coinciden siempre. Para títulos sin pinta de secreto es identidad,
+// por lo que registros previos (sin normalizar) siguen siendo compatibles.
+const failureKey = (title) => redactSecrets(title);
+
 // Intentos efectivos de un registro previo: 0 si es de otra firma o si caduco el TTL.
 function effectiveAttempts(rec, signature) {
   if (!rec || rec.signature !== signature) return 0;
@@ -665,8 +673,12 @@ export async function createIssuesFromDraft(
     }
     // Un fallo determinista (o un transitorio ya agotado) con los mismos args no se
     // repite; un transitorio con intentos pendientes se reintenta en esta pasada (#27).
-    const signature = JSON.stringify(args);
-    const prev = state.issue_failures[it.title];
+    // #221: la firma se normaliza igual que las claves: args incluye el titulo crudo
+    // y writeStateUnlocked redacta tambien los VALORES, asi que sin esto la firma
+    // guardada no sobrevivía el reload y el loop-guard se saltaba.
+    const signature = redactSecrets(JSON.stringify(args));
+    const key = failureKey(it.title);
+    const prev = state.issue_failures[key];
     if (prev && prev.signature === signature) {
       const attempts = effectiveAttempts(prev, signature);
       if (!prev.transient || attempts >= MAX_TRANSIENT_ATTEMPTS) {
@@ -694,8 +706,8 @@ export async function createIssuesFromDraft(
       }
     } catch (e) {
       const transient = isTransientIssueError(e);
-      const attempts = effectiveAttempts(state.issue_failures[it.title], signature) + 1;
-      state.issue_failures[it.title] = {
+      const attempts = effectiveAttempts(state.issue_failures[key], signature) + 1;
+      state.issue_failures[key] = {
         signature,
         error: e.message,
         transient,
@@ -709,7 +721,7 @@ export async function createIssuesFromDraft(
       await persistState();
       continue;
     }
-    delete state.issue_failures[it.title];
+    delete state.issue_failures[key];
     created.push({ title: it.title, url, number, type: rec.type });
     hierarchy.created += 1;
     if (rec.id) draftToNumber.set(rec.key, number);
