@@ -10,6 +10,7 @@ import { promisify } from "node:util";
 import { request as httpRequest } from "node:http";
 
 import { createFactoryServer } from "../lib/http.mjs";
+import { createFactoryService } from "../lib/service.mjs";
 import { createRepoAllowlist } from "../lib/allowlist.mjs";
 import { symlink } from "node:fs/promises";
 import { createIssuesFromDraft, isTransientIssueError, projectItemAddArgs, readRepoInventory, repoSlug } from "../lib/gh.mjs";
@@ -1462,8 +1463,21 @@ test("?repo= allowlist rejects traversal, siblings and symlink escapes; accepts 
   assert.equal((await (await get("/state", sub)).json()).repo, allowlist.resolve(sub));
   assert.equal((await post(sub)).status, 200);
 
-  allowlist.authorize(external);
-  assert.equal((await (await get("/state", external)).json()).repo, allowlist.resolve(external));
+  // #132: authorize se acota a la sesión: sin scope rechaza rutas externas
+  // (antes recordaba cualquier ruta absoluta existente).
+  assert.throws(() => allowlist.authorize(external), /sf_repo_no_permitido/);
+  assert.equal((await get("/state", external)).status, 400, "authorize sin scope no abre external");
+
+  // Con el scope de la sesión (directorio propio): se acepta dentro y se recuerda.
+  const scoped = join(base, "scoped");
+  await mkdir(join(scoped, "pkg"), { recursive: true });
+  assert.equal(allowlist.authorize(scoped, scoped), allowlist.resolve(scoped));
+  assert.equal((await (await get("/state", scoped)).json()).repo, allowlist.resolve(scoped));
+  assert.equal(allowlist.authorize(join(scoped, "pkg"), scoped), allowlist.resolve(join(scoped, "pkg")));
+  assert.equal((await (await get("/state", join(scoped, "pkg"))).json()).repo, allowlist.resolve(join(scoped, "pkg")));
+  // El scope no es llave maestra: fuera de él sigue rechazado.
+  assert.throws(() => allowlist.authorize(sibling, scoped), /sf_repo_no_permitido/);
+  assert.throws(() => allowlist.authorize(external, workspace), /sf_repo_no_permitido/);
   assert.equal((await get("/state", sibling)).status, 400, "autorizar una raíz no abre las demás");
 });
 
@@ -1477,6 +1491,65 @@ test("SF_ALLOWED_ROOTS authorizes extra roots at startup", async (t) => {
   const allowlist = createRepoAllowlist({ defaultRepo: () => workspace, env: { SF_ALLOWED_ROOTS: extra } });
   assert.equal(allowlist.resolve(extra), allowlist.resolve(join(extra, ".")));
   assert.throws(() => createRepoAllowlist({ defaultRepo: () => workspace, env: {} }).resolve(extra), /sf_repo_no_permitido/);
+});
+
+test("import_issues/create_project persisten bajo lock sin pisar escrituras concurrentes (#132)", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-persist-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  await mkdir(join(tempDir, ".software-factory"), { recursive: true });
+  await saveState(tempDir, { repo: "o/r", issues: [] });
+
+  // import_issues: mientras la importación está en vuelo ocurre una escritura
+  // concurrente en state.json; el persist bajo lock debe conservarla.
+  const svcImport = createFactoryService({
+    defaultRepo: () => tempDir,
+    ghRun: async () => {
+      await updateState(tempDir, (s) => { s.notes = "cambio concurrente"; return s; });
+      return JSON.stringify([{ number: 9, title: "Nueva", url: "https://github.com/o/r/issues/9", labels: [] }]);
+    },
+  });
+  const out = await svcImport.applyAction(tempDir, "import_issues");
+  assert.equal(out.imported, 1);
+  const afterImport = await loadState(tempDir);
+  assert.equal(afterImport.notes, "cambio concurrente", "la escritura concurrente sobrevive a la importación");
+  assert.equal(afterImport.issues.length, 1);
+  assert.equal(afterImport.issues[0].number, 9);
+
+  // create_project: los campos del board se persisten y la escritura concurrente sobrevive.
+  const svcProject = createFactoryService({
+    defaultRepo: () => tempDir,
+    ghRun: async (args) => {
+      if (args[0] === "project" && args[1] === "create") {
+        await updateState(tempDir, (s) => { s.harness = "claude"; return s; });
+        return JSON.stringify({ number: 7, id: "PVT_7", url: "https://github.com/users/o/projects/7" });
+      }
+      return "";
+    },
+  });
+  const outP = await svcProject.applyAction(tempDir, "create_project");
+  assert.equal(outP.created, true);
+  const afterProject = await loadState(tempDir);
+  assert.equal(afterProject.harness, "claude", "la escritura concurrente sobrevive a create_project");
+  assert.equal(afterProject.project_id, "7");
+  assert.equal(afterProject.project_pvt_id, "PVT_7");
+  assert.equal(afterProject.project_url, "https://github.com/users/o/projects/7");
+
+  // Guarda idempotente: un snapshot rancio (sin project_id) no pisa un board
+  // creado en paralelo (project_id ya en disco).
+  await updateState(tempDir, (s) => { s.project_id = null; s.project_pvt_id = null; s.project_url = null; return s; });
+  const svcRace = createFactoryService({
+    defaultRepo: () => tempDir,
+    ghRun: async (args) => {
+      if (args[0] === "project" && args[1] === "create") {
+        await updateState(tempDir, (s) => { s.project_id = "99"; return s; });
+        return JSON.stringify({ number: 7, id: "PVT_7", url: "https://github.com/users/o/projects/7" });
+      }
+      return "";
+    },
+  });
+  await svcRace.applyAction(tempDir, "create_project");
+  const afterRace = await loadState(tempDir);
+  assert.equal(afterRace.project_id, "99", "el project_id concurrente no se pisa");
 });
 
 test("issue identity: number/url canonical, normalized title fallback, failed implement re-claimable", async (t) => {

@@ -1,5 +1,5 @@
 // Software Factory canvas — cliente fino del SDK; la lógica vive en runner/lib/service.mjs.
-import { statSync, realpathSync } from "node:fs";
+import { statSync } from "node:fs";
 import { join } from "node:path";
 import { CanvasError, createCanvas, joinSession } from "@github/copilot-sdk/extension";
 import { createFactoryService, ActionError } from "./runner/lib/service.mjs";
@@ -25,24 +25,14 @@ const repoIsGitWorkspace = (dir) => {
 const repoFrom = (input) => allowlist.resolve(input?.repo);
 
 // El input de open_canvas no siempre es utilizable (limitación de la app al serializar),
-// así que el panel permite escribir la ruta del repo en su propia UI. Aceptamos cualquier
-// ruta absoluta que sea un workspace git; el servidor solo escucha en 127.0.0.1 y exige
-// Host+CSRF, y applyAction sigue rechazando todo lo que no sea git.
+// así que el panel permite escribir la ruta del repo en su propia UI.
+// #132: la entrada del panel pasa SOLO por el allowlist (workspace de la sesión,
+// subdirectorios, roots autorizadas en open() por scope o SF_ALLOWED_ROOTS). Se eliminó
+// el fallback «cualquier ruta absoluta que sea workspace git»: hacía del allowlist un
+// boundary decorativo. El servidor solo escucha en 127.0.0.1 y exige Host+CSRF.
 function resolveRepoInput(requested) {
   if (requested === undefined || requested === null || requested === "") return "";
-  try {
-    return allowlist.resolve(requested);
-  } catch {
-    /* fuera de raíces autorizadas; probamos el criterio de workspace git */
-  }
-  let real;
-  try {
-    real = realpathSync.native(requested);
-  } catch {
-    throw new Error("sf_repo_no_permitido");
-  }
-  if (!repoIsGitWorkspace(real)) throw new Error("sf_repo_no_permitido");
-  return real;
+  return allowlist.resolve(requested);
 }
 
 const service = createFactoryService({
@@ -72,7 +62,7 @@ const applyAction = (repoDir, name, input) =>
     // El host de extensiones no es una sesión de chat: sin repo válido no hay fábrica.
     if (name !== "get_state" && !repoIsGitWorkspace(repoDir)) {
       throw new CanvasError("sf_repo_no_permitido",
-        "El panel no tiene un repo de trabajo. Escribe la ruta absoluta de tu workspace (git) en el campo «Repo» y pulsa «Usar repo».");
+        "El panel no tiene un repo de trabajo. Usa la ruta del workspace de la sesión (o añade roots con SF_ALLOWED_ROOTS) en el campo «Repo» y pulsa «Usar repo».");
     }
     throw e;
   });
@@ -205,9 +195,13 @@ const factoryCanvas = createCanvas({
   async open({ instanceId, input, session: sessionCtx }) {
     // El host de extensiones puede estar en una sesión de chat con un repo asociado.
     // Usar input.repo (previo) o sessionCtx.workingDirectory (fallback del runtime).
+    // #132: authorize() se acota a la sesión/instancia — el scope es el
+    // workingDirectory del runtime (o el workspacePath de la sesión): input.repo solo
+    // se acepta dentro del scope o de roots ya autorizadas, nunca una ruta arbitraria.
+    const scopeDir = sessionCtx?.workingDirectory || session?.workspacePath || "";
     let repoDir = "";
     try {
-      repoDir = input?.repo ? allowlist.authorize(input.repo) : "";
+      repoDir = input?.repo ? allowlist.authorize(input.repo, scopeDir) : "";
     } catch {
       /* no es allowlist: seguir */
     }
@@ -219,7 +213,8 @@ const factoryCanvas = createCanvas({
         session.log(`workingDirectory fuera de workspace: ${wd}`, { level: "warning" });
       } else {
         try {
-          repoDir = allowlist.authorize(wd);
+          // wd es el directorio propio de la sesión: es el scope por definición.
+          repoDir = allowlist.authorize(wd, scopeDir);
         } catch {
           // fuera de allowlist + no workspace git → seguir vacío (UI muestra aviso)
         }

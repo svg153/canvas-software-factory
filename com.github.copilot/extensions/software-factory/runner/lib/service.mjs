@@ -11,7 +11,7 @@ import { initRunnerArgs, ideaRunnerArgs, intakeRunnerArgs, startGuardError } fro
 import { deriveGithubRepo } from "./git.mjs";
 import { listLinkedProjects, getGithubStatus, importOpenIssues, createProjectBoard, syncProjectStatuses } from "./gh.mjs";
 import { deriveBoard } from "./graph.mjs";
-import { saveState, updateState } from "./state.mjs";
+import { updateState, sameIssue } from "./state.mjs";
 
 const RUNNER_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const RUNNER = join(RUNNER_DIR, "sf.mjs");
@@ -25,7 +25,8 @@ export class ActionError extends Error {
   }
 }
 
-export function createFactoryService({ defaultRepo, onPlay, resolveRepo, playMessage, allowHosts }) {
+// ghRun: inyección de runGh para tests de import_issues/create_project (por defecto, gh real).
+export function createFactoryService({ defaultRepo, onPlay, resolveRepo, playMessage, allowHosts, ghRun }) {
   const subscribers = new Map();
   const watchers = new Map();
   const statePath = (repoDir) => join(repoDir, ".software-factory", "state.json");
@@ -146,9 +147,19 @@ export function createFactoryService({ defaultRepo, onPlay, resolveRepo, playMes
       let out;
       try {
         out = await importOpenIssues(state, {
+          runGh: ghRun,
           persistState: async () => {
-            await saveState(repoDir, state);
-            broadcast(repoDir, state);
+            // #132: persistencia bajo lock fusionando solo las issues que la
+            // importación añadió (dedupe por identidad canónica). El snapshot
+            // leído arriba puede estar rancio: nunca pisar cambios concurrentes.
+            const merged = await updateState(repoDir, (s) => {
+              const known = s.issues || [];
+              const fresh = (state.issues || []).filter((it) => !known.some((k) => sameIssue(k, it)));
+              if (!fresh.length) return false;
+              s.issues = [...known, ...fresh];
+              return s;
+            });
+            broadcast(repoDir, merged);
           },
         });
       } catch {
@@ -170,9 +181,19 @@ export function createFactoryService({ defaultRepo, onPlay, resolveRepo, playMes
       let out;
       try {
         out = await createProjectBoard(state, {
+          runGh: ghRun,
           persistState: async () => {
-            await saveState(repoDir, state);
-            broadcast(repoDir, state);
+            // #132: idempotente bajo lock: solo copia los campos del Project si en
+            // disco todavía no hay project_id (no pisar un board creado en paralelo).
+            const merged = await updateState(repoDir, (s) => {
+              if (s.project_id || !state.project_id) return false;
+              s.project_id = state.project_id;
+              s.project_pvt_id = state.project_pvt_id ?? null;
+              s.project_url = state.project_url ?? null;
+              s.project_owner = state.project_owner;
+              return s;
+            });
+            broadcast(repoDir, merged);
           },
         });
       } catch (e) {
