@@ -246,3 +246,29 @@ test("syncProjectStatuses aplica la guardia: Done no se empuja incidentalmente",
   const none = await syncProjectStatuses({ repo: "acme/app" }, edits, { runGh });
   assert.deepEqual(none.skipped, []);
 });
+
+  // Regresión #240: el service.mjs de sync_project ahora pasa allowClosingStatuses
+  // (ver fix r2-implement-16). Esto restaura la sincronización de Done con el Project,
+  // que se había roto en #170 cuando el guardián de cierres incidentales se aplicaba
+  // sin permitir cierre explícito desde el caller de producción.
+  test("regresión #240: sync_project restaura Done-sync (allowClosingStatuses: true)", async () => {
+    const calls = [];
+    const runGh = async (args) => {
+      calls.push(args);
+      return "";
+    };
+    const state = { project_id: "42", project_owner: "acme", repo: "acme/app" };
+
+    // Llamada idéntica a la que hace service.mjs tras el fix: sin statusSyncEnabled,
+    // pero con allowClosingStatuses: true.
+    const out = await syncProjectStatuses(state, [
+      { url: "https://x/1", status: "Backlog" },
+      { url: "https://x/2", status: "Done" },
+      { url: "https://x/3", status: "In Progress" },
+    ], { runGh, allowClosingStatuses: true });
+
+    assert.equal(out.updated, 3, "Backlog, Done e In Progress se escriben");
+    assert.equal(out.skipped.length, 0, "cero omisiones cuando allowClosingStatuses está activa");
+    assert.equal(calls.length, 3, "los 3 item-edit llegan a gh");
+    assert.ok(calls.some((a) => a.includes("Done")), "Done está entre las escrituras");
+  });
