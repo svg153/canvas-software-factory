@@ -30,6 +30,12 @@
   `docs/troubleshooting.md` (fallos comunes del runner, HTTP y tests). El README enlaza
   ahora los cinco documentos de `docs/` en una nueva sección "Documentation".
 
+- **Estado del tren round 3 documentado (#204)**: `docs/merge-order.md` añade la sección del
+  tren rebasado sobre `main` (#187/#188/#189/#190/#191/#193 → PRs #195/#197/#198/#201/#199/#200,
+  todos MERGEABLE tras rebase con `git merge-tree` verificado y suite verde), con el orden de
+  merge recomendado por issue/PR (#189→#190 primero; #188 y #191 no son independientes en
+  CHANGELOG y requieren rebase entre merges).
+
 ### Fixed
 
 - **Suite E2E de auto-detección sin repo explícito (#122)**: 5 tests Playwright
