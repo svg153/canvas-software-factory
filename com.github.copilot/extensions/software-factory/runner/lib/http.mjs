@@ -148,6 +148,13 @@ export function createFactoryServer({
         res.end(await readFile(join(extensionDir, "runner", "lib", "graph.mjs"), "utf8"));
         return;
       }
+      // #169: graph.mjs importa sub-issues.mjs (isContainerType) como módulo puro. Se
+      // sirve con la misma ruta fija y criterio de mínimo privilegio que graph.mjs.
+      if (req.method === "GET" && path === "/runner/lib/sub-issues.mjs") {
+        res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(await readFile(join(extensionDir, "runner", "lib", "sub-issues.mjs"), "utf8"));
+        return;
+      }
       // R1: hoja de estilos externa (antes CSS inline en index.html). Solo este archivo:
       // ninguna otra ruta de assets se sirve (mismo criterio de mínimo privilegio que /ui.mjs).
       if (req.method === "GET" && path === "/styles.css") {

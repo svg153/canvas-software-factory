@@ -5,17 +5,43 @@ import { resolve } from "node:path";
 import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import {
-  loadState, saveState, defaultState, logEvent, redactSecrets, paths, nowIso,
-  newTask, writeWorkOrder, openTasks, failedTasks, hasResult, PHASES,
+  loadState,
+  saveState,
+  defaultState,
+  logEvent,
+  redactSecrets,
+  paths,
+  nowIso,
+  newTask,
+  writeWorkOrder,
+  openTasks,
+  failedTasks,
+  hasResult,
+  PHASES,
   HARNESSES,
 } from "./lib/state.mjs";
 import {
-  discoverPrompt, planPrompt, grillPrompt, implementPrompt, feedbackPrompt, reviewPrompt, flattenIssueText,
+  discoverPrompt,
+  planPrompt,
+  grillPrompt,
+  implementPrompt,
+  feedbackPrompt,
+  reviewPrompt,
+  flattenIssueText,
 } from "./lib/prompts.mjs";
 import { createIssuesFromDraft, readRepoInventory, validateInitInputs } from "./lib/gh.mjs";
 import { detectCapabilities } from "./lib/capabilities.mjs";
 import { claimableIssues, blockedIssues } from "./lib/graph.mjs";
 import { startGuardError } from "./lib/actions.mjs";
+import {
+  acquireClaim,
+  renewClaim,
+  releaseClaim,
+  listClaims,
+  assertClaimCurrent,
+  claimKeyForTask,
+  DEFAULT_CLAIM_TTL_MS,
+} from "./lib/claim.mjs";
 
 const [, , cmd, repoArg = ".", ...rest] = process.argv;
 const repoPath = resolve(repoArg);
@@ -28,7 +54,7 @@ const isDryRun = () => flags("dry") !== undefined || flags("dry-run") !== undefi
 // La simulación SOLO existe donde está implementada (clon aislado). init/start/
 // pause/complete/status no la implementan: deben rechazar la bandera en vez de
 // ignorarla en silencio y mutar el estado igualmente.
-const DRY_COMMANDS = new Set(["next", "advance", "issues"]);
+const DRY_COMMANDS = new Set(["next", "advance", "issues", "claim", "claims"]);
 
 function need(state) {
   if (!state) {
@@ -46,11 +72,16 @@ function pendingPrs(state) {
   // así que la tarea implement original no confunde al loop guard.
   const seen = new Set(
     state.tasks
-      .filter((t) => t.phase === "implement" && t.round === state.round && t.pr?.number && t.source_task)
+      .filter(
+        (t) => t.phase === "implement" && t.round === state.round && t.pr?.number && t.source_task,
+      )
       .map((t) => Number(t.pr.number)),
   );
   return (state.prs || []).filter(
-    (pr) => pr.number && !seen.has(Number(pr.number)) && Number(pr.round ?? state.round) === Number(state.round),
+    (pr) =>
+      pr.number &&
+      !seen.has(Number(pr.number)) &&
+      Number(pr.round ?? state.round) === Number(state.round),
   );
 }
 
@@ -110,7 +141,9 @@ async function emitTasks(state, { dryRun = false } = {}) {
 
 async function cmdInit() {
   if (!existsSync(repoPath) || !statSync(repoPath).isDirectory()) {
-    console.error(`El directorio ${repoPath} no existe. Clona antes el repo y pasa su ruta absoluta.`);
+    console.error(
+      `El directorio ${repoPath} no existe. Clona antes el repo y pasa su ruta absoluta.`,
+    );
     process.exit(1);
   }
   // Re-init sin --force destruiría el progreso (tasks, issues, fase actual).
@@ -124,7 +157,7 @@ async function cmdInit() {
       : "state.json ilegible (¿JSON corrupto?)";
     console.error(
       `Ya existe estado en ${paths(repoPath).root}: ${detail}. ` +
-      `Usa init <repo> ... --force para reiniciar de verdad (perderás el progreso).`,
+        `Usa init <repo> ... --force para reiniciar de verdad (perderás el progreso).`,
     );
     process.exit(1);
   }
@@ -140,7 +173,9 @@ async function cmdInit() {
   const harness = flags("harness") || "";
   const model = flags("model") || "";
   if (harness && !HARNESSES.includes(harness)) {
-    console.error(`--harness "${harness}" no es válido. Valores permitidos: ${HARNESSES.join(", ")}.`);
+    console.error(
+      `--harness "${harness}" no es válido. Valores permitidos: ${HARNESSES.join(", ")}.`,
+    );
     process.exit(1);
   }
   const state = defaultState(repoPath, { repo, project, projectOwner, rounds, harness, model });
@@ -171,12 +206,18 @@ async function cmdIdea() {
   state.seeds.push(seed);
   // Redactar ANTES de truncar: si no, un token cortado por el slice(0,80) deja
   // fragmentos en claro que ya no casan ningún patrón de longitud fija.
-  await logEvent(repoPath, `idea seed ${seed.id} (round ${state.round}): ${redactSecrets(text).slice(0, 80)}`);
+  await logEvent(
+    repoPath,
+    `idea seed ${seed.id} (round ${state.round}): ${redactSecrets(text).slice(0, 80)}`,
+  );
   await saveState(repoPath, state);
-  console.log(JSON.stringify(
-    { ok: true, seed, note: "la próxima fase plan la materializará en 1 o más issues" },
-    null, 2,
-  ));
+  console.log(
+    JSON.stringify(
+      { ok: true, seed, note: "la próxima fase plan la materializará en 1 o más issues" },
+      null,
+      2,
+    ),
+  );
 }
 
 async function cmdIntake() {
@@ -198,7 +239,10 @@ async function cmdIntake() {
     inventory = await readRepoInventory(state);
   } catch (e) {
     inventory = {
-      fetched_at: nowIso(), issues: [], prs: [], project: [],
+      fetched_at: nowIso(),
+      issues: [],
+      prs: [],
+      project: [],
       notes: `ingesta fallida: ${e.message}`,
     };
   }
@@ -211,31 +255,40 @@ async function cmdIntake() {
       `${inventory.project.length} items de Project; capacidades: ${capList}`,
   );
   await saveState(repoPath, state);
-  console.log(JSON.stringify(
-    {
-      ok: true,
-      capabilities: { supported: caps.capabilities, notes: (caps.notes || "").trim() },
-      inventory: {
-        issues: inventory.issues.length,
-        prs: inventory.prs.length,
-        project: inventory.project.length,
-        notes: (inventory.notes || "").trim(),
+  console.log(
+    JSON.stringify(
+      {
+        ok: true,
+        capabilities: { supported: caps.capabilities, notes: (caps.notes || "").trim() },
+        inventory: {
+          issues: inventory.issues.length,
+          prs: inventory.prs.length,
+          project: inventory.project.length,
+          notes: (inventory.notes || "").trim(),
+        },
+        note: "discover/plan (round 1) usarán el inventario; adopta issues abiertas poniendo su number en el draft",
       },
-      note: "discover/plan (round 1) usarán el inventario; adopta issues abiertas poniendo su number en el draft",
-    },
-    null, 2,
-  ));
+      null,
+      2,
+    ),
+  );
 }
 
 async function cmdStatus() {
   const state = need(await loadState(repoPath));
   const summary = {
-    harness: state.harness || "", model: state.model || "",
-    status: state.status, round: state.round, max_rounds: state.max_rounds,
-    phase: state.phase, phase_index: `${PHASES.indexOf(state.phase) + 1}/${PHASES.length}`,
-    tasks_open: openTasks(state).length, tasks_done: state.tasks.filter((t) => t.status === "done").length,
+    harness: state.harness || "",
+    model: state.model || "",
+    status: state.status,
+    round: state.round,
+    max_rounds: state.max_rounds,
+    phase: state.phase,
+    phase_index: `${PHASES.indexOf(state.phase) + 1}/${PHASES.length}`,
+    tasks_open: openTasks(state).length,
+    tasks_done: state.tasks.filter((t) => t.status === "done").length,
     tasks_failed: state.tasks.filter((t) => t.status === "failed").length,
-    issues_created: state.issues.length, updated_at: state.updated_at,
+    issues_created: state.issues.length,
+    updated_at: state.updated_at,
     notes: (state.notes || "").trim(),
   };
   console.log(JSON.stringify(summary, null, 2));
@@ -248,13 +301,29 @@ async function cmdNext() {
   const state0 = need(await loadState(repoPath));
   const pp = flags("print-prompt");
   const printPrompt = pp !== undefined;
-  const wantedId = flags("task") !== undefined && flags("task") !== true ? flags("task") : (typeof pp === "string" ? pp : null);
+  const wantedId =
+    flags("task") !== undefined && flags("task") !== true
+      ? flags("task")
+      : typeof pp === "string"
+        ? pp
+        : null;
   if (state0.status !== "running") {
-    const hint = state0.status === "done"
-      ? "Fábrica terminada. Ejecuta init <repo> --repo owner/repo para una nueva ejecución."
-      : "Ejecuta: node sf.mjs start <repo>";
-    if (printPrompt) { console.error(`status=${state0.status}. ${hint}`); process.exitCode = 3; return; }
-    console.log(JSON.stringify({ status: state0.status, round: state0.round, phase: state0.phase, tasks: [], hint }, null, 2));
+    const hint =
+      state0.status === "done"
+        ? "Fábrica terminada. Ejecuta init <repo> --repo owner/repo para una nueva ejecución."
+        : "Ejecuta: node sf.mjs start <repo>";
+    if (printPrompt) {
+      console.error(`status=${state0.status}. ${hint}`);
+      process.exitCode = 3;
+      return;
+    }
+    console.log(
+      JSON.stringify(
+        { status: state0.status, round: state0.round, phase: state0.phase, tasks: [], hint },
+        null,
+        2,
+      ),
+    );
     return;
   }
   const dry = isDryRun();
@@ -262,33 +331,46 @@ async function cmdNext() {
   const persist = () => (dry ? Promise.resolve() : saveState(repoPath, state));
   const log = (msg) => (dry ? Promise.resolve() : logEvent(repoPath, msg));
   // Si la fase no tiene tareas: si ya tuvo y están done, avanza; si no tuvo, se generan.
-  const hasPhaseTasks = () => state.tasks.some((t) => t.phase === state.phase && t.round === state.round);
+  const hasPhaseTasks = () =>
+    state.tasks.some((t) => t.phase === state.phase && t.round === state.round);
   const noteBlocked = async () => {
     if (state.phase !== "implement") return;
     const blocked = blockedIssues(state);
     if (!blocked.length) return;
-    state.notes = (state.notes || "") +
+    state.notes =
+      (state.notes || "") +
       `\nround ${state.round} implement: ${blocked.length} issue(s) bloqueada(s) por dependencias: ` +
       blocked.map((b) => `#${b.number}←[${(b.depends_on || []).join(",")}]`).join(" ");
-    await log(`implement round ${state.round}: bloqueadas ${blocked.map((b) => `#${b.number}`).join(",")}`);
+    await log(
+      `implement round ${state.round}: bloqueadas ${blocked.map((b) => `#${b.number}`).join(",")}`,
+    );
   };
   let advancePreview = null;
   if (openTasks(state).length === 0) {
     // En implement, antes de avanzar: si hay issues newly reclamables (ola
     // desbloqueada al completarse una dependencia) o PRs del round sin pase de
     // feedback (#33), se emiten y NO se avanza.
-    if (state.phase === "implement" && (claimableIssues(state).length > 0 || pendingPrs(state).length > 0)) {
+    if (
+      state.phase === "implement" &&
+      (claimableIssues(state).length > 0 || pendingPrs(state).length > 0)
+    ) {
       const n = await emitTasks(state, { dryRun: dry });
-      if (n > 0) await log(`implement round ${state.round}: emitidas ${n} tarea(s) (olas desbloqueadas / feedback PR)`);
+      if (n > 0)
+        await log(
+          `implement round ${state.round}: emitidas ${n} tarea(s) (olas desbloqueadas / feedback PR)`,
+        );
     }
     if (state.status === "running" && openTasks(state).length === 0) {
       if (hasPhaseTasks()) {
         // Tareas fallidas no se re-claman, pero el avance no puede ser silencioso.
         const failed = failedTasks(state);
         if (failed.length) {
-          state.notes = (state.notes || "") +
+          state.notes =
+            (state.notes || "") +
             `\nround ${state.round} ${state.phase}: ${failed.length} tarea(s) fallida(s): ${failed.map((f) => f.id).join(", ")}`;
-          await log(`fase ${state.phase} (round ${state.round}) avanza con fallidas: ${failed.map((f) => f.id).join(", ")}`);
+          await log(
+            `fase ${state.phase} (round ${state.round}) avanza con fallidas: ${failed.map((f) => f.id).join(", ")}`,
+          );
         }
         await noteBlocked();
         advancePreview = await advance(state, { dryRun: dry });
@@ -308,32 +390,78 @@ async function cmdNext() {
   const base = { dry_run: dry, ...(advancePreview ? { advance: advancePreview } : {}) };
   if (state.phase === "implement" && state.status === "running") {
     const blockedNow = blockedIssues(state).map((b) => ({
-      number: b.number, title: b.title, wave: b.wave ?? 0, depends_on: b.depends_on || [],
+      number: b.number,
+      title: b.title,
+      wave: b.wave ?? 0,
+      depends_on: b.depends_on || [],
     }));
     if (blockedNow.length) base.blocked = blockedNow;
   }
   if (printPrompt) {
     const t = wantedId ? open.find((x) => x.id === wantedId) : open[0];
-    if (!t) { console.error(wantedId ? `Tarea abierta no encontrada: ${wantedId}` : `Sin tareas abiertas (fase ${state.phase}).`); process.exitCode = 3; return; }
+    if (!t) {
+      console.error(
+        wantedId
+          ? `Tarea abierta no encontrada: ${wantedId}`
+          : `Sin tareas abiertas (fase ${state.phase}).`,
+      );
+      process.exitCode = 3;
+      return;
+    }
     let prompt = t.prompt_preview ?? null;
-    if (prompt === null) { try { prompt = await readFile(t.prompt_file, "utf8"); } catch { /* pending */ } }
-    if (prompt === null) { console.error(`Sin prompt disponible para ${t.id}`); process.exitCode = 3; return; }
+    if (prompt === null) {
+      try {
+        prompt = await readFile(t.prompt_file, "utf8");
+      } catch {
+        /* pending */
+      }
+    }
+    if (prompt === null) {
+      console.error(`Sin prompt disponible para ${t.id}`);
+      process.exitCode = 3;
+      return;
+    }
     await persist();
     process.stdout.write(prompt);
     return;
   }
   if (open.length === 0) {
-    console.log(JSON.stringify({ status: state.status, phase: state.phase, tasks: [], failed: failedNow, ...base }, null, 2));
+    console.log(
+      JSON.stringify(
+        { status: state.status, phase: state.phase, tasks: [], failed: failedNow, ...base },
+        null,
+        2,
+      ),
+    );
     return;
   }
   const out = [];
   for (const t of open) {
     let prompt = t.prompt_preview ?? null;
-    if (prompt === null) { try { prompt = await readFile(t.prompt_file, "utf8"); } catch { /* pending */ } }
+    if (prompt === null) {
+      try {
+        prompt = await readFile(t.prompt_file, "utf8");
+      } catch {
+        /* pending */
+      }
+    }
     out.push({ id: t.id, phase: t.phase, title: t.title, status: t.status, prompt });
   }
   await persist();
-  console.log(JSON.stringify({ status: state.status, round: state.round, phase: state.phase, tasks: out, failed: failedNow, ...base }, null, 2));
+  console.log(
+    JSON.stringify(
+      {
+        status: state.status,
+        round: state.round,
+        phase: state.phase,
+        tasks: out,
+        failed: failedNow,
+        ...base,
+      },
+      null,
+      2,
+    ),
+  );
 }
 
 // Avanza la máquina de fases. Con dryRun NO muta el state recibido, NO guarda en
@@ -343,8 +471,13 @@ async function cmdNext() {
 async function advance(state, { dryRun = isDryRun() } = {}) {
   const work = dryRun ? structuredClone(state) : state;
   const preview = {
-    dryRun, from: work.phase, to: work.phase, advanced: false,
-    status: work.status, round: work.round, issues: [],
+    dryRun,
+    from: work.phase,
+    to: work.phase,
+    advanced: false,
+    status: work.status,
+    round: work.round,
+    issues: [],
   };
   if (work.status === "done") return preview; // fábrica terminada: no avanza ni crea rondas extra
   if (work.phase === "issues") {
@@ -365,7 +498,8 @@ async function advance(state, { dryRun = isDryRun() } = {}) {
     if (!dryRun && retryable.length > 0) {
       preview.to = "issues";
       preview.blocked = { reason: "issue_creation_retry", retryable: retryable.length };
-      work.notes = (work.notes || "") +
+      work.notes =
+        (work.notes || "") +
         `\nissues phase: ${retryable.length} fallo(s) transitorio(s) pendiente(s) de reintento (fase sin avanzar)`;
       await saveState(work.repo_path, work);
       return preview;
@@ -376,7 +510,8 @@ async function advance(state, { dryRun = isDryRun() } = {}) {
       // round se queda en max_rounds: done no debe dejar una ronda extra visible.
       work.status = "done";
       work.phase = "review";
-      preview.to = "review"; preview.status = "done";
+      preview.to = "review";
+      preview.status = "done";
       if (!dryRun) {
         await logEvent(work.repo_path, `factory done tras ${work.max_rounds} rounds`);
         await saveState(work.repo_path, work);
@@ -385,7 +520,9 @@ async function advance(state, { dryRun = isDryRun() } = {}) {
     }
     work.round += 1;
     work.phase = "discover";
-    preview.to = "discover"; preview.round = work.round; preview.advanced = true;
+    preview.to = "discover";
+    preview.round = work.round;
+    preview.advanced = true;
     if (!dryRun) {
       await logEvent(work.repo_path, `round ${work.round} iniciado`);
       await saveState(work.repo_path, work);
@@ -409,7 +546,8 @@ async function advance(state, { dryRun = isDryRun() } = {}) {
   }
   const idx = PHASES.indexOf(work.phase);
   work.phase = PHASES[idx + 1] || PHASES[0];
-  preview.to = work.phase; preview.advanced = true;
+  preview.to = work.phase;
+  preview.advanced = true;
   if (!dryRun) {
     await logEvent(work.repo_path, `fase -> ${work.phase} (round ${work.round})`);
     await saveState(work.repo_path, work);
@@ -421,14 +559,32 @@ async function cmdComplete() {
   const [taskId, ...extra] = rest;
   const state = need(await loadState(repoPath));
   const t = state.tasks.find((x) => x.id === taskId);
-  if (!t) { console.error(`task ${taskId} no existe`); process.exit(1); }
+  if (!t) {
+    console.error(`task ${taskId} no existe`);
+    process.exit(1);
+  }
   const fail = extra.includes("--fail");
+  // #171 (GF-15): si el llamador declara su claim (--attempt <token>), el cierre
+  // solo es válido mientras siga siendo el dueño actual. Un trabajador obsoleto
+  // (claim sustituido por un intento nuevo o caducado) NO puede completar.
+  const attemptToken = flags("attempt");
+  let claimKey = null;
+  if (typeof attemptToken === "string") {
+    const ck = flags("claim-key");
+    claimKey = typeof ck === "string" ? ck : claimKeyForTask(t);
+    try {
+      await assertClaimCurrent(repoPath, claimKey, attemptToken);
+    } catch (e) {
+      console.error(`complete rechazado: ${e.message}`);
+      process.exit(1);
+    }
+  }
   // Contract de la skill y de los work orders: cerrar "done" exige el informe
   // escrito en result_file. --force es la alternativa explícita y documentada.
   if (!fail && !extra.includes("--force") && !(await hasResult(t))) {
     console.error(
       `Sin informe utilizable en ${t.result_file} (no existe o esta vacio). Escribe el resultado de la tarea antes de cerrarla ` +
-      `(o usa complete <repo> <taskId> --force como alternativa explícita).`,
+        `(o usa complete <repo> <taskId> --force como alternativa explícita).`,
     );
     process.exit(1);
   }
@@ -436,8 +592,24 @@ async function cmdComplete() {
   t.completed_at = new Date().toISOString();
   await logEvent(repoPath, `task ${taskId} -> ${t.status}`);
   await saveState(repoPath, state);
+  if (claimKey) {
+    // Completar es el punto natural de liberación: el claim deja de excluir.
+    await releaseClaim(repoPath, claimKey, attemptToken).catch(() => {});
+  }
   const remaining = openTasks(state);
-  console.log(JSON.stringify({ ok: true, task: taskId, status: t.status, open_in_phase: remaining.length }, null, 2));
+  console.log(
+    JSON.stringify(
+      {
+        ok: true,
+        task: taskId,
+        status: t.status,
+        open_in_phase: remaining.length,
+        ...(claimKey ? { claim_released: claimKey } : {}),
+      },
+      null,
+      2,
+    ),
+  );
 }
 
 // #131: solo se registran URLs de PR en github.com con forma canónica; cualquier otra
@@ -452,13 +624,21 @@ async function cmdPr() {
   }
   const state = need(await loadState(repoPath));
   const t = state.tasks.find((x) => x.id === taskId);
-  if (!t) { console.error(`task ${taskId} no existe`); process.exit(1); }
+  if (!t) {
+    console.error(`task ${taskId} no existe`);
+    process.exit(1);
+  }
   const m = /\/pull\/(\d+)/.exec(String(urlArg)) || /^(\d+)$/.exec(String(urlArg).trim());
-  if (!m) { console.error(`No puedo extraer el número de PR de: ${urlArg}`); process.exit(1); }
+  if (!m) {
+    console.error(`No puedo extraer el número de PR de: ${urlArg}`);
+    process.exit(1);
+  }
   const number = Number(m[1]);
   let url;
   if (/^https?:\/\//i.test(urlArg)) {
-    url = String(urlArg).trim().replace(/[?#].*$/, "");
+    url = String(urlArg)
+      .trim()
+      .replace(/[?#].*$/, "");
     if (!PR_URL_RE.test(url)) {
       console.error(
         `URL de PR no válida: ${urlArg}. Esperada https://github.com/<owner>/<repo>/pull/<número> (sin rutas ni parámetros extra).`,
@@ -481,20 +661,39 @@ async function cmdPr() {
   // durante implement; registrar uno en otra fase no tiene sentido y no cerrara la issue.
   let notice;
   if (state.phase !== "implement") {
-    notice = `Aviso: 'sf pr' se ejecuto en fase '${state.phase}', no en 'implement'. ` +
+    notice =
+      `Aviso: 'sf pr' se ejecuto en fase '${state.phase}', no en 'implement'. ` +
       "El bucle solo cierra la issue asociada cuando el PR se registra durante implement; " +
       "este PR queda registrado pero no producira feedback ni cierre automatico. " +
       "Ejecuta 'sf pr' desde la fase implement del round actual.";
-    await logEvent(repoPath, `AVISO: PR #${number} registrado fuera de implement (fase ${state.phase})`);
+    await logEvent(
+      repoPath,
+      `AVISO: PR #${number} registrado fuera de implement (fase ${state.phase})`,
+    );
   }
-  console.log(JSON.stringify({ ok: true, task: taskId, pr: existing || entry, prs: state.prs.length, ...(notice ? { notice } : {}) }, null, 2));
+  console.log(
+    JSON.stringify(
+      {
+        ok: true,
+        task: taskId,
+        pr: existing || entry,
+        prs: state.prs.length,
+        ...(notice ? { notice } : {}),
+      },
+      null,
+      2,
+    ),
+  );
 }
 
 async function cmdSetStatus(next) {
   const state = need(await loadState(repoPath));
   if (next === "running") {
     const guard = startGuardError(state);
-    if (guard) { console.error(guard); process.exit(1); }
+    if (guard) {
+      console.error(guard);
+      process.exit(1);
+    }
   }
   state.status = next;
   // No re-emitir si la fase actual ya tuvo tareas (aunque estén todas done): next las cierra.
@@ -518,10 +717,103 @@ async function cmdIssues() {
     await logEvent(repoPath, `issues manual: ${created.length}`);
     await saveState(repoPath, state);
   }
-  console.log(JSON.stringify({
-    ok: true, dry_run: dry,
-    created: created.length, urls: created, failures: created.failures,
-  }, null, 2));
+  console.log(
+    JSON.stringify(
+      {
+        ok: true,
+        dry_run: dry,
+        created: created.length,
+        urls: created,
+        failures: created.failures,
+      },
+      null,
+      2,
+    ),
+  );
+}
+
+// ---- Claims locales exclusivas (#171, GF-15) -------------------------------------
+// Canvas, runner CLI y headless comparten estos comandos: la exclusión es por
+// issue/tarea y vive en <repo>/.software-factory/claims/. Nunca se mantiene el
+// lock durante trabajo lento: claim -> (actuar fuera) -> release.
+
+// claim sin --dry: acquire real (o takeover de huérfana). Con --dry: solo
+// informa de si se puede adquirir, SIN escribir nada.
+async function cmdClaim() {
+  const key = rest.find((a) => !a.startsWith("--"));
+  if (!key) {
+    console.error("uso: node sf.mjs claim <repo> <key> [--owner X] [--ttl SEG] [--dry]");
+    process.exit(2);
+  }
+  const dry = isDryRun();
+  const owner = typeof flags("owner") === "string" ? flags("owner") : `cli:${process.pid}`;
+  const ttlSec = flags("ttl");
+  const ttlMs = typeof ttlSec === "string" ? Number(ttlSec) * 1000 : DEFAULT_CLAIM_TTL_MS;
+  if (!Number.isFinite(ttlMs) || ttlMs < 1) {
+    console.error("--ttl debe ser un número de segundos > 0");
+    process.exit(2);
+  }
+  if (dry) {
+    const cur = await listClaims(repoPath).then((l) => l.find((c) => c.key === key) || null);
+    console.log(
+      JSON.stringify(
+        {
+          ok: true,
+          dry_run: true,
+          key,
+          would_acquire: !cur || cur.stale,
+          current: cur,
+        },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
+  const r = await acquireClaim(repoPath, key, { owner, ttlMs });
+  await logEvent(
+    repoPath,
+    r.acquired
+      ? `claim ${key}: intento ${r.attempt} por ${owner}${r.took_over_stale ? " (tomó claim huérfano)" : ""}`
+      : `claim ${key} denegado: en poder de ${r.holder?.owner ?? "?"} (intento ${r.holder?.attempt})`,
+  );
+  console.log(JSON.stringify({ ok: true, ...r }, null, 2));
+  if (!r.acquired) process.exitCode = 3;
+}
+
+async function cmdRenew() {
+  const key = rest.find((a) => !a.startsWith("--"));
+  const token = flags("attempt");
+  if (!key || typeof token !== "string") {
+    console.error("uso: node sf.mjs renew <repo> <key> --attempt <token> [--ttl SEG]");
+    process.exit(2);
+  }
+  const ttlSec = flags("ttl");
+  const r = await renewClaim(
+    repoPath,
+    key,
+    token,
+    ttlSec !== undefined ? { ttlMs: Number(ttlSec) * 1000 } : {},
+  );
+  console.log(JSON.stringify({ ok: r.renewed === true, ...r }, null, 2));
+  if (!r.renewed) process.exitCode = 3;
+}
+
+async function cmdRelease() {
+  const key = rest.find((a) => !a.startsWith("--"));
+  const token = flags("attempt");
+  if (!key || typeof token !== "string") {
+    console.error("uso: node sf.mjs release <repo> <key> --attempt <token>");
+    process.exit(2);
+  }
+  const r = await releaseClaim(repoPath, key, token);
+  if (r.released) await logEvent(repoPath, `claim ${key} liberado (intento ${r.claim?.attempt})`);
+  console.log(JSON.stringify({ ok: r.released === true, ...r }, null, 2));
+  if (!r.released) process.exitCode = 3;
+}
+
+async function cmdClaims() {
+  console.log(JSON.stringify({ ok: true, claims: await listClaims(repoPath) }, null, 2));
 }
 
 async function main() {
@@ -531,7 +823,7 @@ async function main() {
   if (isDryRun() && !DRY_COMMANDS.has(cmd)) {
     console.error(
       `--dry/--dry-run solo se admite en next/advance/issues; '${cmd || "?"}' no tiene previsualizacion y mutaria el estado. ` +
-      "Quita la bandera para ejecutar de verdad, o usa next <repo> --dry para previsualizar el proximo paso.",
+        "Quita la bandera para ejecutar de verdad, o usa next <repo> --dry para previsualizar el proximo paso.",
     );
     process.exit(2);
   }
@@ -542,16 +834,34 @@ async function main() {
       console.log(`Software Factory panel: ${url}/ (repo ${repo})`);
       return;
     }
-    case "init": return cmdInit();
-    case "idea": return cmdIdea();
-    case "intake": return cmdIntake();
-    case "status": return cmdStatus();
-    case "next": return cmdNext();
-    case "complete": return cmdComplete();
-    case "pr": return cmdPr();
-    case "start": return cmdSetStatus("running");
-    case "pause": return cmdSetStatus("paused");
-    case "issues": return cmdIssues();
+    case "init":
+      return cmdInit();
+    case "idea":
+      return cmdIdea();
+    case "intake":
+      return cmdIntake();
+    case "status":
+      return cmdStatus();
+    case "next":
+      return cmdNext();
+    case "complete":
+      return cmdComplete();
+    case "claim":
+      return cmdClaim();
+    case "renew":
+      return cmdRenew();
+    case "release":
+      return cmdRelease();
+    case "claims":
+      return cmdClaims();
+    case "pr":
+      return cmdPr();
+    case "start":
+      return cmdSetStatus("running");
+    case "pause":
+      return cmdSetStatus("paused");
+    case "issues":
+      return cmdIssues();
     case "advance": {
       const s = need(await loadState(repoPath));
       const preview = await advance(s, { dryRun: isDryRun() });
@@ -575,8 +885,18 @@ Comandos:
       abierta ya creada, pon su number real en el draft y issues la registra sin crear otra)
   start|pause|status|next <repo>
   serve <repo> [--port N] [--allow-repo <ruta>]  (panel web standalone, alias de runner/server.mjs)
-  complete <repo> <taskId> [--fail|--force]
-      (done exige informe no vacio en result_file; --force es la alternativa explicita)
+  complete <repo> <taskId> [--fail|--force] [--claim-key K --attempt TOKEN]
+      (done exige informe no vacio en result_file; --force es la alternativa explicita.
+      Con --attempt el cierre se rechaza si el claim ya no pertenece a ese intento:
+      un trabajador obsoleto no completa sobre un intento nuevo; al completar, el
+      claim se libera)
+  claim <repo> <key> [--owner X] [--ttl SEG] [--dry]
+      (claim local exclusiva #171: clave issue-<n> o task-<id>; lleva dueño + token
+      de intento; caduca tras --ttl segundos sin renew (def. 900) y otro proceso
+      puede tomarla como huérfana; exit 3 si esta viva. En seco no escribe.)
+  renew <repo> <key> --attempt TOKEN [--ttl SEG]  (corazon del claim; solo el token actual)
+  release <repo> <key> --attempt TOKEN  (solo el dueno actual puede liberar)
+  claims <repo>  (lista los claims con su estado y si estan caducados; solo lectura)
   pr <repo> <taskId> <url-o-número>  (registra el PR abierto por una tarea de implement en
       state.prs y task.meta.pr; la fase implement emite entonces un work order de feedback
       por PR del round — un solo pase por PR y round — que consume reviews, comentarios e
@@ -585,7 +905,8 @@ Comandos:
       no escribe en state.issues ni llama a gh: solo devuelve la previsualizacion)
   advance <repo> [--dry|--dry-run] (fuerza avance de fase; en simulacion solo previsualiza,
       NO avanza ni guarda: la fase real sigue intacta para la ejecucion posterior)
-Simulacion: --dry y --dry-run son equivalentes y se admiten SOLO en next/advance/issues.
+Simulacion: --dry y --dry-run son equivalentes y se admiten en next/advance/issues/claim
+  (claims es de solo lectura).
   En seco operan sobre un clon aislado: no modifican state.json, events.log ni work
   orders. init/start/pause/complete/status rechazan la bandera (exit 2) sin escribir.
 Produccion no tiene modo simulado: ninguna variable de entorno desvia las llamadas a
@@ -596,4 +917,7 @@ Tareas --fail: no se re-claman; el fallo queda en status/notes/events.log.`);
   }
 }
 
-main().catch((e) => { console.error("ERROR:", e.message); process.exit(1); });
+main().catch((e) => {
+  console.error("ERROR:", e.message);
+  process.exit(1);
+});
