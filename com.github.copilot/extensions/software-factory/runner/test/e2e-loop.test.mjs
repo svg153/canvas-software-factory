@@ -17,23 +17,44 @@ const preload = pathToFileURL(join(here, "..", "test-support", "fake-gh-preload.
 
 async function setup() {
   const repo = await mkdtemp(join(tmpdir(), "sf-e2e-"));
+  // #171: las fases de escritura (implement) exigen un checkout git limpio;
+  // el e2e lo simula con un repo inicializado (el fake-gh solo intercepta "gh").
+  await execFileAsync("git", ["-C", repo, "init", "-q", "--initial-branch=main"]);
   const env = {
     ...process.env,
     NODE_OPTIONS: `--import=${preload}`,
     SF_TEST_FAKE_GH_LOG: join(repo, "gh.log"),
     SF_TEST_FAKE_GH_COUNTER: join(repo, "gh.counter"),
   };
-  const sf = (...a) => execFileAsync(process.execPath, [sfPath, a[0], repo, ...a.slice(1)], { env });
+  const sf = (...a) =>
+    execFileAsync(process.execPath, [sfPath, a[0], repo, ...a.slice(1)], { env });
   await sf("init", "--repo", "fake/x", "--project", "999", "--rounds", "2");
-  await writeFile(join(repo, ".software-factory", "issues-draft.json"), JSON.stringify({
-    issues: [{ title: "Issue A", body: "a", labels: ["x"] }, { title: "Issue B", body: "b" }],
-  }));
+  await writeFile(
+    join(repo, ".software-factory", "issues-draft.json"),
+    JSON.stringify({
+      issues: [
+        { title: "Issue A", body: "a", labels: ["x"] },
+        { title: "Issue B", body: "b" },
+      ],
+    }),
+  );
   await sf("start");
-  const run = (extra = {}) => execFileAsync(process.execPath, [runPath, repo, "--adapter-module", adapterPath, "--yes"], { env: { ...env, ...extra } })
-    .then((r) => ({ code: 0, ...r }), (e) => ({ code: e.code, stdout: e.stdout, stderr: e.stderr }));
-  const state = async () => JSON.parse(await readFile(join(repo, ".software-factory", "state.json"), "utf8"));
-  const ghCalls = async () => (existsSync(env.SF_TEST_FAKE_GH_LOG)
-    ? (await readFile(env.SF_TEST_FAKE_GH_LOG, "utf8")).trim().split("\n").map((l) => JSON.parse(l)) : []);
+  const run = (extra = {}) =>
+    execFileAsync(process.execPath, [runPath, repo, "--adapter-module", adapterPath, "--yes"], {
+      env: { ...env, ...extra },
+    }).then(
+      (r) => ({ code: 0, ...r }),
+      (e) => ({ code: e.code, stdout: e.stdout, stderr: e.stderr }),
+    );
+  const state = async () =>
+    JSON.parse(await readFile(join(repo, ".software-factory", "state.json"), "utf8"));
+  const ghCalls = async () =>
+    existsSync(env.SF_TEST_FAKE_GH_LOG)
+      ? (await readFile(env.SF_TEST_FAKE_GH_LOG, "utf8"))
+          .trim()
+          .split("\n")
+          .map((l) => JSON.parse(l))
+      : [];
   const events = () => readFile(join(repo, ".software-factory", "events.log"), "utf8");
   return { repo, sf, run, state, ghCalls, events };
 }
@@ -44,12 +65,16 @@ test("e2e happy path: all phases, 2 rounds, fake gh + fake adapter", async () =>
     const r = await h.run();
     assert.equal(r.code, 0, r.stderr);
     const s = await h.state();
-    assert.equal(s.status, "done");assert.equal(s.round, 2);
+    assert.equal(s.status, "done");
+    assert.equal(s.round, 2);
     assert.equal(s.tasks.filter((t) => t.status === "failed").length, 0);
     assert.ok(s.tasks.every((t) => t.status === "done"));
     for (const t of s.tasks) assert.ok((await readFile(t.result_file, "utf8")).trim().length > 0);
     // issues phase created 2 issues once (round 2 dedupes) and one implement task each in round 1
-    assert.deepEqual(s.issues.map((i) => i.title), ["Issue A", "Issue B"]);
+    assert.deepEqual(
+      s.issues.map((i) => i.title),
+      ["Issue A", "Issue B"],
+    );
     const phases = s.tasks.filter((t) => t.round === 1).map((t) => t.phase);
     assert.deepEqual(phases.slice(0, 3), ["discover", "plan", "grill"]);
     assert.equal(phases.filter((p) => p === "implement").length, 2);
@@ -67,7 +92,9 @@ test("e2e happy path: all phases, 2 rounds, fake gh + fake adapter", async () =>
     const fresh = await h.state();
     assert.equal(fresh.tasks.length, 0);
     assert.equal(fresh.status, "idle");
-  } finally { await rm(h.repo, { recursive: true, force: true }); }
+  } finally {
+    await rm(h.repo, { recursive: true, force: true });
+  }
 });
 
 test("e2e failure path: failed task is not reclaimed and the loop still finishes", async () => {
@@ -84,6 +111,7 @@ test("e2e failure path: failed task is not reclaimed and the loop still finishes
     assert.equal(s.status, "done");
     assert.match(r.stdout, /failed=1/);
     assert.equal(s.tasks.filter((t) => t.id === failed[0].id).length, 1);
-  } finally { await rm(h.repo, { recursive: true, force: true }); }
+  } finally {
+    await rm(h.repo, { recursive: true, force: true });
+  }
 });
-

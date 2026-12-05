@@ -114,9 +114,13 @@ Entrega:
 1. Un plan por olas (wave 1 = quick wins, wave 2 = estructural, wave 3 = deuda/security).
 2. Para cada ítem: objetivo, criterios de aceptación, archivos afectados, riesgo, y label sugerida.
 3. Escribe el plan en ${p.plan} (reemplazando la versión anterior).
-4. Escribe ${p.draft} como JSON estricto: { "issues": [ { "id": "d1", "title", "body", "labels": [], "depends_on": ["d2"] } ] } (6–12 issues accionables, sin duplicar las ya creadas; revisa state.json → issues).
+4. Escribe ${p.draft} como JSON estricto: { "issues": [ { "id": "d1", "title", "body", "labels": [], "type": "task", "parent_id": null, "order": 0, "depends_on": ["d2"] } ] } (6–12 issues accionables, sin duplicar las ya creadas; revisa state.json → issues).
    - "id": referencia local única (d1, d2, ...) para poder citar esta issue desde otras.
+   - "type": "epic" | "phase" | "task" (por defecto "task"). Epics y phases son CONTENEDORES que agrupan a otras issues; las tareas son el trabajo ejecutable. El runner materializa la jerarquía como sub-issues nativas de GitHub (#169): los contenedores se crean primero y quedan como padre de sus hijos. Los contenedores (epic/phase) NO son ejecutables: el runner los excluye del trabajo de implementación y solo reflejan el progreso agregado de sus hijos.
+   - "parent_id": "id" del draft del contenedor padre (o null/ausente = raíz). Opcional.
+   - "order": entero que fija la posición del hijo dentro de su padre (empieza en 0); opcional.
    - "depends_on": issues que DEBEN implementarse antes que esta (acepta id del draft, número #12 o título exacto). Declárala SOLO cuando haya un prerequisito real: misma zona de código, API que consume otra, o migración previa. El runner calcula con esto las olas de implementación (olas topológicas) y solo lanza a la vez issues sin dependencias pendientes; así se evitan conflictos de merge. Mantén el grafo pequeño y sin ciclos.
+   - IMPORTANTE: parent_id (jerarquía) NO es una dependencia. Un hijo no queda bloqueado por su padre: la relación padre→hijo solo organiza y agrega progreso; el orden de ejecución lo marca EXCLUSIVAMENTE depends_on. No uses parent_id para expresar prerequisitos, ni añadas depends_on solo porque haya relación padre→hijo.
 ${seedBlock}${invBlock}
 ${RESULTS_NOTE(state, task)}`;
 }

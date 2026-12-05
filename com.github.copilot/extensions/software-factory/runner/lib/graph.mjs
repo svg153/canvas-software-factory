@@ -6,6 +6,8 @@
 // R3 (#105): normTitle / unclaimedIssues movidas aquí (desde state.mjs) para que
 // este módulo sea puro y navegable en el navegador (http.mjs lo sirve en
 // /runner/lib/graph.mjs) y la UI no duplica la derivación.
+import { isContainerType } from "./sub-issues.mjs";
+
 export function normTitle(title) {
   return String(title ?? "").normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
 }
@@ -13,6 +15,9 @@ export function normTitle(title) {
 // Una issue es reclamable si no tiene tarea implement, o si la última terminó en
 // failed. done (o una tarea aún viva) la mantiene excluida; el historial de fallos
 // se conserva.
+// #169: los contenedores (type epic/phase) NUNCA son ejecutables — solo agrupan a sus
+// sub-issues y muestran progreso agregado. Se filtran aquí, fuente única del gate de
+// implement, así claimableIssues/blockedIssues nunca los emiten como work order.
 export function unclaimedIssues(state) {
   const latest = new Map();
   for (const task of state.tasks.filter((t) => t.phase === "implement")) {
@@ -21,6 +26,7 @@ export function unclaimedIssues(state) {
   }
   return (state.issues || []).filter((issue) => {
     if (!issue.number) return false;
+    if (isContainerType(issue.type)) return false;
     const task = latest.get(Number(issue.number));
     return !task || task.status === "failed";
   });
