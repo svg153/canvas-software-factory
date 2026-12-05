@@ -2218,6 +2218,41 @@ test("sf pr valida entradas, deriva URLs y es idempotente por numero de PR (#33)
   assert.match(events, /PR #42 registrado/);
 });
 
+test("sf pr avisa cuando se ejecuta fuera de la fase implement (#127)", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-pr-phase-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  const repo = join(tempDir, "repo");
+  await mkdir(repo);
+  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
+
+  await run("init", repo, "--repo", "org/repo", "--rounds", "1");
+  await run("start", repo);
+  // Estado tras start: fase discover (no implement), con una task de auditoria viva.
+  const st0 = await loadState(repo);
+  assert.notEqual(st0.phase, "implement", "precondicion: la fase inicial no es implement");
+  const task = st0.tasks.find((x) => x.phase === st0.phase);
+  assert.ok(task, "debe existir una task en la fase actual");
+
+  const out = JSON.parse((await run("pr", repo, task.id, "https://github.com/org/repo/pull/7")).stdout);
+  assert.equal(out.ok, true, "el registro no se bloquea, solo se avisa");
+  assert.equal(out.pr.number, 7);
+  assert.ok(out.notice, "fuera de implement debe emitirse un notice visible");
+  assert.match(out.notice, /fase 'discover'/, "el notice indica la fase real");
+  assert.match(out.notice, /no en 'implement'/, "el notice aclara que no esta en implement");
+  assert.match(out.notice, /no cerrara la issue|no producira feedback ni cierre/i, "el notice avisa del efecto en el cierre");
+
+  const events = await readFile(join(repo, ".software-factory", "events.log"), "utf8");
+  assert.match(events, /AVISO: PR #7 registrado fuera de implement/, "el aviso queda en el log de eventos");
+
+  // En fase implement NO debe aparecer el notice (regresion: el aviso solo es fuera de implement).
+  const st1 = await loadState(repo);
+  st1.phase = "implement";
+  await saveState(repo, st1);
+  const ok = JSON.parse((await run("pr", repo, task.id, "https://github.com/org/repo/pull/8")).stdout);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.notice, undefined, "dentro de implement no se emite notice");
+});
+
 test("PR registrado emite un work order de feedback, con un solo pase por PR y round (#33)", async (t) => {
   const tempDir = await mkdtemp(join(tmpdir(), "sf-pr-loop-"));
   t.after(() => rm(tempDir, { recursive: true, force: true }));
