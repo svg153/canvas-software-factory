@@ -23,15 +23,22 @@ catalog copy is a byte-identical mirror (LF line endings).
 
 **When a merged change touches `skills/software-factory-ops/SKILL.md`:**
 
-1. Note the `main` commit SHA that changed the playbook.
-2. Sync the catalog copy in [svg153/skills](https://github.com/svg153/skills):
-   update `skills/software-factory-ops/SKILL.md` (the catalog enforces **LF** line
-   endings — normalize before copying) and set `origin_ref` in
-   `skills/software-factory-ops/metadata.yaml` to that SHA, run the catalog
-   validations, and open a PR there.
-3. Safety net: the catalog runs a weekly `canvas-skill-sync` workflow that detects
-   this kind of drift and opens the sync PR automatically. Syncing manually keeps
-   the two repos consistent without waiting for the weekly cadence.
+1. The `skill-catalog-sync-trigger` workflow (this repo) fires on the merge and
+   dispatches the `canvas-skill-sync` workflow in [svg153/skills](https://github.com/svg153/skills),
+   which updates the catalog copy, bumps `origin_ref`, runs the catalog validations,
+   and opens a sync PR there. A human reviews and merges that PR — nothing is
+   pushed to the catalog's `main` automatically.
+2. The trigger needs the `CATALOG_SYNC_TOKEN` repository secret: a fine-grained PAT
+   scoped to `svg153/skills` with **Actions: Read and write**. Set it once with
+   `gh secret set CATALOG_SYNC_TOKEN -R svg153/canvas-software-factory`. Without the
+   secret the trigger warns and exits cleanly; syncing then falls back to the steps below.
+3. Manual fallback (or when the dispatch is unavailable): note the `main` commit SHA
+   that changed the playbook, then in the catalog update `skills/software-factory-ops/SKILL.md`
+   (the catalog enforces **LF** line endings — normalize before copying) and set
+   `origin_ref` in `skills/software-factory-ops/metadata.yaml` to that SHA, run the
+   catalog validations, and open a PR there.
+4. Safety net: the catalog also runs `canvas-skill-sync` weekly, so any drift the
+   trigger misses is still detected within a week.
 
 ## Release process
 
