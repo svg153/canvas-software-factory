@@ -1,0 +1,12 @@
+name: software-factory-ops
+version: "0.1.8"
+description: >
+  Playbook operativo reutilizable para ejecutar el bucle Software Factory como motor
+  cognitivo: trabajo fase por fase, review con subagentes, verificación de hallazgos
+  contra origin/main, informe de review y cierre.
+license: MIT
+includes: auto
+dependencies:
+  apm: []
+  mcp: []
+scripts: {}
