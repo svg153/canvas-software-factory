@@ -30,6 +30,11 @@
   `docs/troubleshooting.md` (fallos comunes del runner, HTTP y tests). El README enlaza
   ahora los cinco documentos de `docs/` en una nueva sección "Documentation".
 
+### Changed
+- **`docs/merge-order.md` reescrito (#194)**: registro real de la ejecución del
+  orden de merge del round 1 (17 PRs, #136→…→#153), conflictos resueltos por PR
+  y advertencias operativas; sustituye al registro obsoleto del linaje #45–#72.
+
 ### Fixed
 
 - **Suite E2E de auto-detección sin repo explícito (#122)**: 5 tests Playwright
