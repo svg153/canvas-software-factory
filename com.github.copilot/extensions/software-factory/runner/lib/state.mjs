@@ -132,10 +132,40 @@ export async function withStateLock(repoPath, fn) {
   }
 }
 
+// #209: embudo forzado — redacta secretos en TODA cadena de state.json antes
+// de escribir a disco. Todos los writers (addNote en gh.mjs, sync_project en
+// service.mjs, sf-run.mjs) pasan por aquí; nadie necesita redactar por su
+// cuenta. El recorrido cubre valores Y claves sin importar la forma (string,
+// array u objeto anidado): notes, seeds[*].text, títulos de tasks/issues/
+// inventory y las claves de issue_failures (indexadas por título).
+function redactStateSecrets(state) {
+  // Deep-clone vía JSON primero: conserva la semántica de serialización de
+  // JSON.stringify(state) (undefined/funciones se pierden, Date → ISO) y no
+  // muta el estado en memoria del caller.
+  const clone = JSON.parse(JSON.stringify(state));
+  const walk = (value) => {
+    if (typeof value === "string") return redactSecrets(value);
+    if (Array.isArray(value)) return value.map(walk);
+    if (value && typeof value === "object") {
+      const out = {};
+      for (const [k, v] of Object.entries(value)) out[redactSecrets(k)] = walk(v);
+      return out;
+    }
+    return value;
+  };
+  return walk(clone);
+}
+
 async function writeStateUnlocked(repoPath, state) {
   state.updated_at = nowIso();
-  await atomicWrite(paths(repoPath).state, JSON.stringify(state, null, 2));
-  return state;
+  // Embudo forzado: toda escritura a state.json pasa por redactStateSecrets.
+  // El valor devuelto es también la copia redactada, de modo que el
+  // broadcast/SSE de service.mjs no muestra en memoria lo que en disco está
+  // redactado. La redacción previa de cmdIdea (sf.mjs) sigue siendo
+  // necesaria: redacta antes del truncate a 80 chars.
+  const safe = redactStateSecrets(state);
+  await atomicWrite(paths(repoPath).state, JSON.stringify(safe, null, 2));
+  return safe;
 }
 
 export function saveState(repoPath, state) {

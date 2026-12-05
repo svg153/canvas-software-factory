@@ -36,9 +36,9 @@ Todas las llamadas a `logEvent` (fuente: `runner/sf.mjs`, `runner/sf-run.mjs`):
 ## Redacción de secretos
 
 `redactSecrets()` (exportado por `state.mjs`, cubierto por
-`runner/test/logging-redaction.test.mjs` y el test #190 de
-`runner/test/regressions.test.mjs`) sustituye por `[REDACTED]` los patrones:
-
+`runner/test/logging-redaction.test.mjs`, el test #190 de
+`runner/test/regressions.test.mjs` y la matriz de 8 formatos de
+`runner/test/secret-funnel.test.mjs`) sustituye por `[REDACTED]` los patrones:
 - GitHub: `ghp_/gho_/ghu_/ghs_/ghr_` + 36 chars; fine-grained `github_pat_..._...`
 - Slack: `xox[a-z]-...` (todas las variantes: app, bot, user, etc.)
 - AWS: `AKIA` + 16 mayúsculas
@@ -63,7 +63,17 @@ reciben texto libre son la idea del usuario (redactada ANTES de truncar a 80 cha
 `sf.mjs`) y las notas de fallo del adaptador de `sf-run`; si una credencial se filtrara
 por cualquiera de esos caminos, no llegaría a events.log en claro.
 
-## Pares clave=valor (#190)
+## Embudo de state.json (#209)
+
+Además de events.log, `state.json` tiene su propio embudo forzado: `writeStateUnlocked()`
+llama a `redactStateSecrets()`, que hace un deep-clone del estado (vía JSON, para no
+mutar el objeto en memoria del caller) y aplica `redactSecrets()` a **toda cadena**,
+incluidas las claves de objeto. Todos los writers de `state.json` (`saveState`,
+`updateState`, `addNote`, `sync_project`, notas del adaptador) pasan por ahí, de modo que
+ningún campo de texto libre puede persistir un secreto en claro. El objeto devuelto por
+`writeStateUnlocked` es la copia redactada: el broadcast/SSE de `service.mjs` muestra lo
+mismo que queda en disco.
+
 
 Regla: una clave que contiene un **término de secreto** — `password`, `passwd`,
 `pwd`, `secret`, `token`, `api_key`/`apikey`/`api-key`, `access_key`,
@@ -127,22 +137,27 @@ línea queda intacto.
 - Valores kv cortos sin comillas (<6 chars) no se redactan (falsos positivos).
 - Valores kv sin comillas con espacios, comas, punto y coma o comillas: solo se
   redacta la porción hasta el primer delimitador (ver «Límite de delimitadores»).
-- Valor entrecomillado con continuación sin comillas (`password='x' resto-largo`):
-  solo se redacta la parte entre comillas; el resto de la línea queda en claro.
 - Secretos en binarios, URLs con querystring exótico o formatos no listados
   arriba no están cubiertos.
-- **Exposición residual en `state.json` (fuera del alcance de #119)**: `state.json`
-  persiste las notas del adaptador (`sf-run.mjs`) y el texto de las semillas de ideas
-  (`sf.mjs`, comando `idea`) SIN pasar por `redactSecrets()` en disco. Un secret que
-  llegue por esos caminos quedaría en `state.json` (aunque no en events.log). Seguirá
-  en un issue de seguimiento (`deferred-feedback` en `issues-draft.json`).
-
+- ~~**Exposición residual en `state.json`**~~ — **resuelto en #209**: ya no existe.
+  Todas las escrituras a `state.json` pasan por el embudo `redactStateSecrets()` en
+  `writeStateUnlocked()` (`runner/lib/state.mjs`), que recorre **todas** las cadenas
+  del estado —valores Y claves, sin importar la forma (string, array u objeto
+  anidado)— y aplica `redactSecrets()` antes de serializar. Cubre así las notas del
+  adaptador (`sf-run.mjs`), el texto de las semillas (`sf.mjs idea`), `inventory.notes`,
+  los errores de `issue_failures[*].error`, títulos de tasks/issues y las claves de
+  `issue_failures` (indexadas por título). Los writers (`addNote` en `gh.mjs`,
+  `sync_project` en `service.mjs`) no necesitan redactar por su cuenta. La redacción
+  explícita de la semilla en `sf.mjs idea` sigue siendo necesaria: redacta ANTES de
+  truncar a 80 chars. Test: `runner/test/secret-funnel.test.mjs` (matriz de 8
+  formatos en events.log y state.json).
 ## Regla para cambios futuros
 
 Cualquier nuevo `logEvent` debe loggear solo metadatos estructurados (ids, números,
 conteos, statuses). Si necesita texto libre, pasar por `redactSecrets` implícitamente
-(ya lo hace `logEvent`) y documentarlo en la tabla de arriba.
-
+(ya lo hace `logEvent`) y documentarlo en la tabla de arriba. Cualquier nuevo campo que
+se escriba en `state.json` no requiere redacción manual: el embudo de `writeStateUnlocked`
+ya cubre todas las cadenas (#209).
 Si aparece un formato de secreto nuevo y de alta confianza, añádelo a `SECRET_PATTERNS`
 en `runner/lib/state.mjs` con su test de regresión en
 `runner/test/regressions.test.mjs`; tras tocar los patrones, ejecuta la suite
