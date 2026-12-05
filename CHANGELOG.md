@@ -114,8 +114,11 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
   `events.log` y `state.json.lock` también se crean en `0o600`. Nuevo `cleanupStaleTmp()`
   barre los `.tmp` huérfanos de un crash entre `writeFile` y `rename` (contenido que en
   `prompt_file` puede estar sin redactar) invocándose tanto en cada escritura como al
-  abrir el estado en `withStateLock()`; es conservadora: no toca el tmp de un `pid` vivo ni
-  el del propio proceso, y borra los sin-`pid` solo pasados 60 s. En Windows los bits POSIX
+  abrir el estado en `withStateLock()`; es conservadora: no toca el tmp de un `pid` vivo
+  **y** reciente (escritura en curso) ni el del propio proceso, borra de inmediato los de
+  `pid` muerto y barre los de `pid` reciclado (vivo pero viejo) o sin `pid` pasados 60 s;
+  `events.log` además se `chmod`-a en cada `logEvent` para cubrir logs previos al fix.
+  En Windows los bits POSIX
   no son vinculantes (manda el ACL de NTFS): límite documentado en `docs/logging.md`.
   Tests de regresión en `runner/test/regressions.test.mjs` (modo POSIX, limpieza de
   huérfanos sin tocar vivos, umbral de edad) verificados por mutación.
