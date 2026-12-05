@@ -12,6 +12,24 @@
 - **Validación**: 197/197 tests verdes (`node --test runner/test/`), preview verificado con Playwright (carga OK, sin errores de consola).
 ## Unreleased
 
+### Added
+- **Skills instalables por skills.sh y APM**: `skills/software-factory/` y
+  `skills/software-factory-ops/` ahora incluyen `apm.yml`, por lo que ambas skills
+  pueden instalarse sin el canvas vía `npx skills add svg153/canvas-software-factory`
+  o `apm install <repo>/skills/<nombre> --target agent-skills`. El README documenta
+  la nueva Opción D (solo skills). `tools/bump-version.mjs` aún no reescribe las
+  versiones de `apm.yml`; mantenerlas sincronizadas a mano al liberar.
+
+### Tests
+- **Cobertura desktop Tauri ampliada (#120)**: nuevos `desktop/test/sidecar-paths.test.mjs`
+  (DEFAULT_SERVER existe y resuelve al runner standalone, DEFAULT_PORT, boundaries de
+  `sidecarUrl`, `buildSidecarArgs` con override de `allowRepo` y puertos inválidos,
+  precedencia flags > env en `parseCliArgs`) y `desktop/test/tauri-integration.test.mjs`
+  (puerto consistente entre `tauri.conf.json`, `main.rs` y el sidecar; contrato de args
+  del spawn Rust espeja `buildSidecarArgs`; spawn real del entrypoint standalone con
+  puerto efímero y verificación HTTP). Suite desktop: 18/18; CI ya descubre los archivos
+  con `node --test desktop/test/`.
+
 ### Fixed
 - Fallos de creación de issues reintentables (#27): `createIssuesFromDraft` clasifica cada
   error como transitorio (rate limit, 5xx, red) o determinista y guarda `transient`,

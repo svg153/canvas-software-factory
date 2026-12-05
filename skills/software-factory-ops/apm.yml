@@ -1,0 +1,16 @@
+name: software-factory-ops
+version: "0.1.8"
+description: >
+  Playbook operativo reutilizable para ejecutar el bucle Software Factory como motor
+  cognitivo: trabajo fase por fase, review con subagentes, verificación de hallazgos
+  contra origin/main, informe de review y cierre.
+license: MIT
+includes: auto
+dependencies:
+  apm:
+    # Same-repo sibling: the Software Factory loop contract this playbook operates.
+    # Resolved from the same origin at the same commit when installed remotely;
+    # apm.lock.yaml pins the commit automatically.
+    - ../software-factory
+  mcp: []
+scripts: {}
