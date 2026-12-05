@@ -20,7 +20,11 @@ test("puerto consistente: devUrl/url de tauri.conf == DEFAULT_PORT == default SF
   assert.equal(devPort, DEFAULT_PORT, "devUrl debe usar el puerto por defecto del sidecar");
   assert.equal(winPort, DEFAULT_PORT, "la ventana debe cargar el puerto por defecto del sidecar");
   const mainRs = read(path.join(srcTauri, "src", "main.rs"));
-  assert.match(mainRs, /SF_PORT"\)\.unwrap_or_else\(\|_\| "4317"\.into\(\)\)/, "main.rs debe usar el mismo puerto por defecto");
+  assert.match(
+    mainRs,
+    new RegExp(`SF_PORT"\\)\\.unwrap_or_else\\(\\|_\\| "${DEFAULT_PORT}"\\.into\\(\\)\\)`),
+    "main.rs debe usar el mismo puerto por defecto que DEFAULT_PORT",
+  );
 });
 
 test("main.rs espeja el contrato de args de buildSidecarArgs", () => {
@@ -53,7 +57,7 @@ test("integración real: el entrypoint standalone arranca y sirve en el puerto q
         const m = buf.match(/Software Factory panel: (http:\/\/127\.0\.0\.1:\d+\/)/);
         if (m) { clearTimeout(timer); resolve(m[1]); }
       });
-      child.on("exit", (code) => reject(new Error(`sidecar terminó antes de imprimir URL (code ${code}): ${buf}`)));
+      child.on("exit", (code) => { clearTimeout(timer); reject(new Error(`sidecar terminó antes de imprimir URL (code ${code}): ${buf}`)); });
     });
     // El puerto efímero real debe ser alcanzable en 127.0.0.1 (cualquier respuesta HTTP vale:
     // prueba que el servidor listens; el body depende del estado del repo temporal).
