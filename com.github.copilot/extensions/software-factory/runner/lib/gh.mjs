@@ -4,6 +4,7 @@ import { promisify } from "node:util";
 import { readFile } from "node:fs/promises";
 import { sameIssue } from "./state.mjs";
 import { rebuildGraph } from "./graph.mjs";
+import { planProjectStatusWrites } from "./issue-status.mjs";
 
 const run = promisify(execFile);
 
@@ -505,13 +506,32 @@ export const BOARD_STATUS_OPTIONS = ["Backlog", "Todo", "In Progress", "In Revie
 // Sincroniza el estado kanban de cada issue con el board. `edits` es una lista
 // {url, status}; item-edit resuelve el item por URL y el campo por nombre, así
 // que no necesitamos el pvt id del item. Los fallos se recogen, no lanzan.
-export async function syncProjectStatuses(state, edits, { runGh = gh } = {}) {
+// #170: las escrituras pasan por planProjectStatusWrites, que NUNCA empuja
+// valores terminales (Done/Not planned/Duplicate) como efecto colateral de la
+// sync — exigen allowClosingStatuses — y omite todo si el Project sincroniza
+// con los statuses nativos (statusSyncEnabled) para no ser doble escritor.
+// Los omitidos se devuelven en `skipped` con su motivo.
+export async function syncProjectStatuses(
+  state,
+  edits,
+  { runGh = gh, statusSyncEnabled = false, allowClosingStatuses = false } = {},
+) {
   const owner = state.project_owner || state.repo?.split("/")[0];
-  if (!state.project_id || !owner) return { updated: 0, failures: [{ error: "no hay project_id/owner; crea el board primero" }] };
+  if (!state.project_id || !owner) {
+    return {
+      updated: 0,
+      failures: [{ error: "no hay project_id/owner; crea el board primero" }],
+      skipped: [],
+    };
+  }
   const wanted = new Set(BOARD_STATUS_OPTIONS);
+  const { allowed, skipped } = planProjectStatusWrites(edits, {
+    statusSyncEnabled,
+    allowClosingStatuses,
+  });
   let updated = 0;
   const failures = [];
-  for (const { url, status } of edits || []) {
+  for (const { url, status } of allowed) {
     if (!url || url === "(dry-run)" || !wanted.has(status)) continue;
     try {
       await runGh([
@@ -526,5 +546,5 @@ export async function syncProjectStatuses(state, edits, { runGh = gh } = {}) {
       failures.push({ url, status, error: e.message });
     }
   }
-  return { updated, failures };
+  return { updated, failures, skipped };
 }

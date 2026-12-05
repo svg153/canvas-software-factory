@@ -87,7 +87,7 @@ Accepted by `lib/service.mjs` (`applyAction`):
 | `import_issues` | Pulls open issues into the board view. |
 | `next` | Emits claimable work orders. |
 | `create_project` | `gh project create` when the repo has no linked Project, then links it. |
-| `sync_project` | Pushes each issue's status to the Project (Backlog/Todo/In Progress/In Review/Done). |
+| `sync_project` | Pushes each issue's status to the Project (Backlog/Todo/In Progress/In Review/Done). Never writes closing values (Done/Not planned/Duplicate) as an incidental sync side effect (#170); skipped writes are reported. With native status sync on (`project_status_sync`), no Status is pushed (GitHub is the single writer). |
 
 ## See also
 
