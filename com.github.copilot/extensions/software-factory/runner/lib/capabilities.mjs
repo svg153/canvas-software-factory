@@ -1,15 +1,18 @@
 // Adaptador de detección de capacidades del repo/owner vía gh CLI (#168, serie
 // Graph-first round 4). En vez de esparcir llamadas `gh` directas por el runner,
 // un único módulo sondea qué soporta el destino (Projects V2, issue types, custom
-// fields) y degrada con seguridad: si gh falla (auth, versión sin el comando, 404),
+// fields, issue statuses nativos) y degrada con seguridad: si gh falla (auth, versión sin el comando, 404),
 // la capacidad NO se marca y se anota el motivo — nunca lanza. Es el mismo patrón
 // blando de parseIssueList/getGithubStatus: basura o fallo => resultado vacío con nota.
 //
 // FUERA de scope: consumo del canvas UI y olas 2-3 de la serie (#169-#182).
 import { gh, repoSlug } from "./gh.mjs";
+import { planningStatusesArgs } from "./issue-status.mjs";
 
 // Capacidad -> nombre canónico. El orden define el orden del array `capabilities`.
-export const KNOWN_CAPABILITIES = ["projectsV2", "issueTypes", "customFields"];
+// issueStatuses (#170): Issue Statuses nativos (preview planning-statuses); si no
+// está soportado, el runner sigue usando solo open/closed + state_reason.
+export const KNOWN_CAPABILITIES = ["projectsV2", "issueTypes", "customFields", "issueStatuses"];
 
 // El owner se inyecta en rutas de gh api y en --owner: debe ser un identificador
 // GitHub sin "-" inicial (gh lo leería como flag). Mismo criterio que gh.mjs.
@@ -61,19 +64,31 @@ export function customFieldsProbeArgs(owner) {
   return ["api", `/orgs/${owner}/issue-fields`];
 }
 
+// Issue Statuses nativos (#170): endpoint preview por repo. 404 => el destino no
+// tiene el feature y la capacidad no se marca (los statuses se tratan como
+// desconocidos, nunca como "pendiente").
+export function issueStatusesProbeArgs(slug) {
+  return planningStatusesArgs(slug);
+}
+
 // ---- Detección -------------------------------------------------------------------
 
 // Cada sonda es independiente y blanda: un fallo parcial no arrastra a las demás.
 // `runGh` es inyectable (mock en tests); por defecto usa el wrapper gh de gh.mjs,
 // cuyo criterio de error es SOLO el exit code. Devuelve:
-//   { capabilities: [...], byName: {projectsV2,issueTypes,customFields}, notes }
+//   { capabilities: [...], byName: {projectsV2,issueTypes,customFields,issueStatuses}, notes }
 // Con gh caído por completo, capabilities === [] y notes explica el motivo.
 export async function detectCapabilities(state, { runGh = gh } = {}) {
   const slug = repoSlug(state); // lanza sólo si repo no es owner/name: intake lo captura
   const [owner] = slug.split("/");
   const validOwner = OWNER_RE.test(owner);
 
-  const byName = { projectsV2: false, issueTypes: false, customFields: false };
+  const byName = {
+    projectsV2: false,
+    issueTypes: false,
+    customFields: false,
+    issueStatuses: false,
+  };
   const notes = [];
 
   const probe = async (name, args, skipReason) => {
@@ -102,6 +117,11 @@ export async function detectCapabilities(state, { runGh = gh } = {}) {
   await probe(
     "customFields",
     validOwner ? customFieldsProbeArgs(owner) : null,
+    validOwner ? null : `owner no válido (${JSON.stringify(owner)})`,
+  );
+  await probe(
+    "issueStatuses",
+    validOwner ? planningStatusesArgs(slug) : null,
     validOwner ? null : `owner no válido (${JSON.stringify(owner)})`,
   );
 

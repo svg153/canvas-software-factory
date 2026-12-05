@@ -24,6 +24,22 @@
   `docs/logging.md` (incl. exposición residual conocida en `state.json`).
 
 ### Added
+- **Estados de issue nativos y Projects opcional (#170)**: nuevo módulo
+  `runner/lib/issue-status.mjs` que adopta los Issue Statuses nativos de GitHub
+  (endpoint preview `planning-statuses`) como fuente de verdad del planning status y
+  separa explícitamente cinco dimensiones — open/closed, `state_reason`, status
+  nativo, campo Status del Project y estado de ejecución — vía `classifyIssueStatus`
+  (solo closed+completed cuenta como completada; Not planned/Duplicate son descarte;
+  un «Done» sin cierre nunca lo es). `detectCapabilities` añade la capacidad
+  `issueStatuses` (sonda blanda, degrada a desconocido sin lanzar). La escritura del
+  campo Status (`syncProjectStatuses`, acción `sync_project`) pasa por
+  `planProjectStatusWrites`: nunca empuja Done/Not planned/Duplicate como efecto
+  colateral de la sync — exigen `allowClosingStatuses` con motivo explícito
+  (`assertExplicitStatusTransition`) — y omite toda escritura si el Project tiene
+  sincronización nativa activada (`state.project_status_sync`) para no ser doble
+  escritor; los omitidos se reportan como `skipped`. No se crean Projects de forma
+  automática: la integración sigue siendo opcional y capability-gated. Tests en
+  `runner/test/issue-status.test.mjs` y `capabilities.test.mjs`.
 - **Adapter de detección de capacidades vía gh CLI (#168)**: nuevo módulo
   `runner/lib/capabilities.mjs` que sondea en una sola pasada qué soporta el destino
   (`projectsV2`, `issueTypes`, `customFields`) y degrada con seguridad si `gh` falla

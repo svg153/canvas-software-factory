@@ -8,6 +8,7 @@ import {
   projectsV2ProbeArgs,
   issueTypesProbeArgs,
   customFieldsProbeArgs,
+  issueStatusesProbeArgs,
   detectCapabilities,
 } from "../lib/capabilities.mjs";
 
@@ -22,6 +23,10 @@ test("probe args construyen comandos gh válidos y rechazan entradas inseguras",
   ]);
   assert.deepEqual(issueTypesProbeArgs("acme/app"), ["api", "/repos/acme/app/issue-types"]);
   assert.deepEqual(customFieldsProbeArgs("acme"), ["api", "/orgs/acme/issue-fields"]);
+  assert.deepEqual(issueStatusesProbeArgs("acme/app"), [
+    "api",
+    "/repos/acme/app/planning-statuses",
+  ]);
   // Validación: mismo criterio que gh.mjs (sin guion inicial, sin inyección de flags).
   for (const fn of [projectsV2ProbeArgs, customFieldsProbeArgs]) {
     assert.throws(() => fn("-x"), /owner inválido/);
@@ -31,23 +36,31 @@ test("probe args construyen comandos gh válidos y rechazan entradas inseguras",
   assert.throws(() => issueTypesProbeArgs("no-slug"), /slug de repo inválido/);
   assert.throws(() => issueTypesProbeArgs("acme/-app"), /slug de repo inválido/);
   assert.throws(() => issueTypesProbeArgs(null), /slug de repo inválido/);
+  assert.throws(() => issueStatusesProbeArgs("no-slug"), /slug de repo inválido/);
 });
 
-test("detectCapabilities: gh autenticado y todo soportado -> las 3 capacidades", async () => {
+test("detectCapabilities: gh autenticado y todo soportado -> las 4 capacidades", async () => {
   const calls = [];
   const runGh = async (args) => {
     calls.push(args);
     if (args[0] === "project") return '{"projects":[{"number":1}]}';
     if (args[0] === "api" && args[1].includes("/issue-types")) return '[{"name":"Bug"}]';
     if (args[0] === "api" && args[1].includes("/issue-fields")) return '[{"name":"Priority"}]';
+    if (args[0] === "api" && args[1].includes("/planning-statuses"))
+      return '[{"id":1,"name":"Done","category":"completed"}]';
     return "{}";
   };
   const caps = await detectCapabilities({ repo: "acme/app" }, { runGh });
   assert.deepEqual(caps.capabilities, KNOWN_CAPABILITIES);
-  assert.deepEqual(caps.byName, { projectsV2: true, issueTypes: true, customFields: true });
+  assert.deepEqual(caps.byName, {
+    projectsV2: true,
+    issueTypes: true,
+    customFields: true,
+    issueStatuses: true,
+  });
   assert.equal(caps.notes, "");
   assert.ok(caps.detected_at, "marca cuándo se detectó");
-  assert.equal(calls.length, 3, "una sonda por capacidad");
+  assert.equal(calls.length, 4, "una sonda por capacidad");
 });
 
 test("detectCapabilities degrada a [] con nota si gh falla en todo (patrón parseIssueList)", async () => {
@@ -56,11 +69,17 @@ test("detectCapabilities degrada a [] con nota si gh falla en todo (patrón pars
   };
   const caps = await detectCapabilities({ repo: "acme/app" }, { runGh });
   assert.deepEqual(caps.capabilities, []);
-  assert.deepEqual(caps.byName, { projectsV2: false, issueTypes: false, customFields: false });
+  assert.deepEqual(caps.byName, {
+    projectsV2: false,
+    issueTypes: false,
+    customFields: false,
+    issueStatuses: false,
+  });
   // Cada capacidad anota el motivo, sin lanzar.
   assert.match(caps.notes, /projectsV2: .*not authenticated/);
   assert.match(caps.notes, /issueTypes: .*not authenticated/);
   assert.match(caps.notes, /customFields: .*not authenticated/);
+  assert.match(caps.notes, /issueStatuses: .*not authenticated/);
 });
 
 test("detectCapabilities es blanda: un fallo parcial no arrastra a las demás", async () => {
@@ -69,13 +88,13 @@ test("detectCapabilities es blanda: un fallo parcial no arrastra a las demás", 
     return "[]"; // issue-types y issue-fields OK (exit 0)
   };
   const caps = await detectCapabilities({ repo: "acme/app" }, { runGh });
-  assert.deepEqual(caps.capabilities, ["issueTypes", "customFields"]);
+  assert.deepEqual(caps.capabilities, ["issueTypes", "customFields", "issueStatuses"]);
   assert.equal(caps.byName.projectsV2, false);
   assert.equal(caps.byName.issueTypes, true);
   assert.match(caps.notes, /projectsV2: no projects here/);
 });
 
-test("detectCapabilities: owner no válido degrada las 3 sin lanzar", async () => {
+test("detectCapabilities: owner no válido degrada las 4 sin lanzar", async () => {
   const runGh = async () => {
     throw new Error("no debería llamarse: owner inválido");
   };
@@ -86,6 +105,7 @@ test("detectCapabilities: owner no válido degrada las 3 sin lanzar", async () =
   assert.match(caps.notes, /projectsV2: owner no válido/);
   assert.match(caps.notes, /issueTypes: owner no válido/);
   assert.match(caps.notes, /customFields: owner no válido/);
+  assert.match(caps.notes, /issueStatuses: owner no válido/);
 });
 
 test("detectCapabilities lanza solo con slug ausente (intake lo captura y degrada)", async () => {
