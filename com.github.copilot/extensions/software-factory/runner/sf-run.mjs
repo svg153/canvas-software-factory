@@ -100,9 +100,9 @@ export async function runFactory({
       if (t && t.status !== "failed") t.status = "failed";
       s.notes = `${s.notes || ""}\n${task.id}: ${redactSecrets(note)}`;
       await saveState(repo, s);
-      await logEvent(repo, `sf-run ${task.id} failed: ${note}`);
+      await logEvent(repo, `sf-run ${task.id} failed: ${redactSecrets(note)}`);
     } else summary.done++;
-    log(`[sf-run] ${task.id} harness=${ad.id || harness} ${Date.now() - started}ms -> ${outcome}${note ? ` (${note})` : ""}`);
+    log(`[sf-run] ${task.id} harness=${ad.id || harness} ${Date.now() - started}ms -> ${outcome}${note ? ` (${redactSecrets(note)})` : ""}`);
   }
   if (!summary.stopped) summary.stopped = "max-tasks alcanzado";
   log(`[sf-run] resumen: done=${summary.done} failed=${summary.failed} omitidas=${summary.skipped.length} stop="${summary.stopped}"`);

@@ -3079,6 +3079,12 @@ test("#189: redactSecrets cubre tokens GitHub, AWS, OpenAI, Slack, Bearer y PEM"
   assert.equal(redactSecrets("Authorization: Bearer abcdefghijklmnopqrst"), "Authorization: [REDACTED]");
   const pem = "-----BEGIN RSA PRIVATE KEY-----\nZm9v\n-----END RSA PRIVATE KEY-----";
   assert.equal(redactSecrets(pem), "[REDACTED]");
+  // claves truncadas y bloques PGP (común en errores cortados a mitad)
+  assert.equal(redactSecrets("-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBFfoo"), "[REDACTED]");
+  assert.equal(redactSecrets("-----BEGIN OPENSSH PRIVATE KEY-----\nYmFy"), "[REDACTED]");
+  // bordes: token pegado a "_suffix" sí se redacta; palabra guionificada no
+  assert.equal(redactSecrets("token ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_suffix"), "token [REDACTED]_suffix");
+  assert.equal(redactSecrets("mascota-sk-1234567890123456"), "mascota-sk-1234567890123456");
   // texto inocente intacto; no-strings tolerados
   assert.equal(redactSecrets("añadir OAuth con Google"), "añadir OAuth con Google");
   assert.equal(redactSecrets(""), "");

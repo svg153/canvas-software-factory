@@ -125,6 +125,8 @@ test("#189: un secret en el error de una tarea fallida no queda en claro en stat
     assert.equal(s.notes.includes(secret), false, "el token no aparece en claro en notes");
     const raw = await readFile(join(repo, ".software-factory", "state.json"), "utf8");
     assert.equal(raw.includes(secret), false, "el token no aparece en claro en el archivo");
+    const events = await readFile(join(repo, ".software-factory", "events.log"), "utf8");
+    assert.equal(events.includes(secret), false, "el token no aparece en claro en events.log");
   } finally { await rm(repo, { recursive: true, force: true }); }
 });
 
