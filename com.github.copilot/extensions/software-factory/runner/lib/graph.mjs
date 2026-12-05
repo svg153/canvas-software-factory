@@ -49,9 +49,10 @@ export function resolveDepRef(ref, { byDraftId, numbers, byTitle }) {
 
 // Rebuilds depends_on (normalized to real numbers) + wave per issue, in place.
 // wave = 1 + max(wave of deps) (Kahn longest-path layering). Cycles are broken
-// deterministically: the edge pointing to the highest-numbered node of the cycle
-// is dropped and reported. Unknown/self refs are dropped and reported.
-// Returns { waves, dropped, changed }.
+// deterministically: of the cycle edges of the lowest stuck node, prefer the
+// highest-numbered one whose dep is NOT resolved (implement task done) — #128 —
+// falling back to the highest-numbered edge when every candidate is resolved.
+// Unknown/self refs are dropped and reported. Returns { waves, dropped, changed }.
 export function rebuildGraph(state) {
   const issues = Array.isArray(state.issues) ? state.issues : [];
   const numbers = new Map();
@@ -97,10 +98,20 @@ export function rebuildGraph(state) {
     if (!progress && edges.size > wave.size) {
       // Remaining nodes form (or feed) cycles: drop the edge into the highest
       // numbered unresolved dep of the lowest unresolved node, then keep going.
-      const stuck = [...edges.keys()].filter((n) => !wave.has(n)).sort((a, b) => a - b);
-      const node = stuck[0];
-      const badDep = [...edges.get(node)].filter((d) => !stuck.includes(d) || d > node).sort((a, b) => b - a)[0]
-        ?? [...edges.get(node)].sort((a, b) => b - a)[0];
+      // #128: stuck como Set (lookup O(1)) y prioridad a romper aristas cuya dep
+      // NO está resuelta (task done): borrar una arista hacia una dep resuelta
+      // solo reescribe depends_on/wave sin desbloquear trabajo real.
+      const stuckSet = new Set([...edges.keys()].filter((n) => !wave.has(n)));
+      const node = Math.min(...stuckSet);
+      const nodeDeps = [...edges.get(node)];
+      // Romper solo aristas hacia miembros del ciclo (deps stuck): soltar una
+      // arista legítima fuera del ciclo no rompe nada y borra depends_on real.
+      const stuckDeps = nodeDeps.filter((d) => stuckSet.has(d));
+      const cand = stuckDeps.length > 0 ? stuckDeps : nodeDeps;
+      const unresolved = cand.filter(
+        (d) => latestImplementTask(state, d)?.status !== "done",
+      );
+      const badDep = (unresolved.length > 0 ? unresolved : cand).sort((a, b) => b - a)[0];
       edges.get(node).delete(badDep);
       dropped.push({ issue: node, ref: `#${badDep}`, cycle: true });
       progress = true;

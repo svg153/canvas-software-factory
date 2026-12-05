@@ -11,5 +11,8 @@
   },
   "dependencies": {
     "@github/copilot-sdk": "1.0.1"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.2"
   }
 }

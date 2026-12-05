@@ -184,7 +184,7 @@ async function action(actionName, input = {}, btn) {
     } else {
       log(`✔ ${result.status || JSON.stringify(result).slice(0, 120)}`);
       toast(`✔ ${result.status || "hecho"}`);
-      if (result.needs_force) log(`el repo ya tiene estado: marca «Forzar reinicio» y vuelve a pulsar Init solo si quieres perder el progreso`);
+      if (result.needs_force) log("el repo ya tiene estado: marca «Forzar reinicio» y vuelve a pulsar Init solo si quieres perder el progreso");
       if (actionName === "play" || actionName === "init") setStartCard(true);
     }
     return result;
@@ -279,8 +279,12 @@ document.getElementById("clearLogBtn").onclick = () => {
 // #90: ver el estado real del repo en GitHub (issues/PRs abiertos) y poder continuar
 // trabajo existente en lugar de empezar siempre de cero.
 async function refreshGithub() {
+  const repoAtStart = repo;
   const result = await action("github_status");
   if (!result || result.error) return result;
+  // #130: si el usuario cambió la carpeta mientras la lectura estaba en vuelo,
+  // el resultado pertenece al repo anterior: no pintarlo ni guardarlo.
+  if (repoAtStart !== repo) return result;
   renderGithub(result);
   lastGithub = result;
   renderAll();
@@ -376,7 +380,15 @@ async function applyRepoPath() {
   }
   const seq = ++repoSeq;
   const prev = repo;
+  const prevGithub = lastGithub;
   repo = value;
+  // #130: cambiar de repo invalida la lectura de GitHub previa: lastGithub del
+  // repo anterior pintaría su columna Done sobre las issues del nuevo repo, y el
+  // panel GitHub se vacía para no arrastrar issues/PRs del repo viejo.
+  if (prev !== value) {
+    lastGithub = null;
+    if (prevGithub) renderGithub(null);
+  }
   try {
     await loadRepo();
     if (seq !== repoSeq) return;
@@ -387,6 +399,8 @@ async function applyRepoPath() {
   } catch (error) {
     if (seq !== repoSeq) return;
     repo = prev;
+    lastGithub = prevGithub; // el repo original recupera su lectura GitHub válida
+    if (prevGithub) renderGithub(prevGithub);
     log(`error: ${error.message}`);
     showError(`No se pudo usar la carpeta «${value}»: ${error.message}. Verifica la ruta e inténtalo de nuevo.`);
   }

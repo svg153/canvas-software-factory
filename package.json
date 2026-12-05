@@ -1,0 +1,17 @@
+{
+  "name": "canvas-software-factory",
+  "version": "0.1.8",
+  "type": "module",
+  "scripts": {
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "node --test com.github.copilot/extensions/software-factory/runner/test/"
+  },
+  "devDependencies": {
+    "eslint": "^9.0.0",
+    "@eslint/js": "^9.0.0",
+    "prettier": "^3.0.0"
+  }
+}

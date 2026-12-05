@@ -11,6 +11,7 @@ import {
 } from "./lib/state.mjs";
 import {
   discoverPrompt, planPrompt, grillPrompt, implementPrompt, feedbackPrompt, reviewPrompt, flattenIssueText,
+  PR_URL_RE,
 } from "./lib/prompts.mjs";
 import { createIssuesFromDraft, readRepoInventory, validateInitInputs } from "./lib/gh.mjs";
 import { claimableIssues, blockedIssues } from "./lib/graph.mjs";
@@ -123,7 +124,7 @@ async function cmdInit() {
       : "state.json ilegible (¿JSON corrupto?)";
     console.error(
       `Ya existe estado en ${paths(repoPath).root}: ${detail}. ` +
-      `Usa init <repo> ... --force para reiniciar de verdad (perderás el progreso).`,
+      "Usa init <repo> ... --force para reiniciar de verdad (perderás el progreso).",
     );
     process.exit(1);
   }
@@ -340,15 +341,27 @@ async function advance(state, { dryRun = isDryRun() } = {}) {
     preview.issues = created;
     preview.failures = created.failures;
     if (!dryRun) await logEvent(work.repo_path, `issues phase: ${created.length} issues`);
-    // #27: con fallos transitorios pendientes de reintento la fase NO avanza; se
-    // reintenta en la proxima pasada. Los fallos ya descartados (deterministas o
-    // agotados) no bloquean: quedan registrados en notes/preview como resultado explícito.
+    // #27/#126: solo los fallos con skipped=true se excluyen del gate. El
+    // restante se divide en "transitorios pendientes" (se reintentan) y
+    // "nuevos deterministas" (se descartan en la proxima pasada, cuando gh.mjs
+    // los marca skipped). El mensaje distingue ambos para no etiquetar nunca un
+    // fallo determinista como "transitorio" (#126).
     const retryable = (created.failures || []).filter((f) => !f.skipped);
     if (!dryRun && retryable.length > 0) {
+      const transientPend = retryable.filter((f) => f.transient).length;
+      const deterministaNew = retryable.length - transientPend;
       preview.to = "issues";
-      preview.blocked = { reason: "issue_creation_retry", retryable: retryable.length };
+      preview.blocked = {
+        reason: "issue_creation_retry",
+        retryable: retryable.length,
+        transient: transientPend,
+        deterministic: deterministaNew,
+      };
+      const parts = [];
+      if (transientPend > 0) parts.push(`${transientPend} transitorio(s) pendiente(s) de reintento`);
+      if (deterministaNew > 0) parts.push(`${deterministaNew} determinista(s) (se descartan en la proxima pasada)`);
       work.notes = (work.notes || "") +
-        `\nissues phase: ${retryable.length} fallo(s) transitorio(s) pendiente(s) de reintento (fase sin avanzar)`;
+        `\nissues phase: ${parts.join(" + ")} (fase sin avanzar)`;
       await saveState(work.repo_path, work);
       return preview;
     }
@@ -410,7 +423,7 @@ async function cmdComplete() {
   if (!fail && !extra.includes("--force") && !(await hasResult(t))) {
     console.error(
       `Sin informe utilizable en ${t.result_file} (no existe o esta vacio). Escribe el resultado de la tarea antes de cerrarla ` +
-      `(o usa complete <repo> <taskId> --force como alternativa explícita).`,
+      "(o usa complete <repo> <taskId> --force como alternativa explícita).",
     );
     process.exit(1);
   }
@@ -437,6 +450,19 @@ async function cmdPr() {
   const url = /^https?:\/\//i.test(urlArg)
     ? String(urlArg).replace(/[?#].*$/, "")
     : (state.repo ? `https://github.com/${state.repo}/pull/${number}` : "");
+  // #131: pr.url se interpola en prompts de agente (feedbackPrompt): solo se aceptan
+  // URLs canónicas de github.com, para que un registro malicioso no inyecte datos al agente.
+  if (url && !PR_URL_RE.test(url)) {
+    console.error(`URL de PR no válida (se espera https://github.com/owner/repo/pull/N): ${urlArg}`);
+    process.exit(1);
+  }
+  // #127: sf pr es parte del flujo de la fase implement; fuera de ella avisamos
+  // de forma visible (stderr + campo "warning" en la salida JSON) sin bloquear.
+  // Se emite tras validar task/URL para no prometer un registro que fallará.
+  const phaseWarning = state.phase !== "implement"
+    ? `sf pr se usó fuera de la fase implement (fase actual: ${state.phase}). El registro de PRs forma parte del flujo de la fase implement; el registro se completa igualmente.`
+    : null;
+  if (phaseWarning) console.error(`AVISO: ${phaseWarning}`);
   state.prs = state.prs || [];
   const entry = { number, url, round: state.round, task_id: taskId, recorded_at: nowIso() };
   const existing = state.prs.find((p) => Number(p.number) === number);
@@ -445,7 +471,10 @@ async function cmdPr() {
   t.meta = { ...(t.meta || {}), pr: { number, url, round: state.round } };
   await logEvent(repoPath, `PR #${number} registrado en ${taskId} (round ${state.round})`);
   await saveState(repoPath, state);
-  console.log(JSON.stringify({ ok: true, task: taskId, pr: existing || entry, prs: state.prs.length }, null, 2));
+  console.log(JSON.stringify({
+    ok: true, task: taskId, pr: existing || entry, prs: state.prs.length,
+    ...(phaseWarning ? { warning: phaseWarning } : {}),
+  }, null, 2));
 }
 
 async function cmdSetStatus(next) {

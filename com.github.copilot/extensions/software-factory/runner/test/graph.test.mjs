@@ -105,6 +105,90 @@ test("rebuildGraph rompe ciclos de forma determinista y los reporta", () => {
   assert.equal(state.issues[1].wave, 1);
 });
 
+// #128: en un grafo mixto la rotura de ciclo debe preferir aristas hacia deps
+// no resueltas (task != done); borrar la arista de una dep done solo reescribe
+// depends_on/wave sin desbloquear trabajo real.
+test("#128: rebuildGraph prioriza romper aristas de deps no resueltas sobre deps done", () => {
+  const state = {
+    issues: [
+      { number: 1, title: "A", depends_on: [2, 3] },
+      { number: 2, title: "B", depends_on: [1] },
+      { number: 3, title: "C", depends_on: [1] },
+    ],
+    tasks: [
+      { phase: "implement", issue: { number: 3 }, status: "done" },
+    ],
+  };
+  const { dropped } = rebuildGraph(state);
+  assert.equal(dropped.length, 2);
+  assert.ok(dropped.every((d) => d.cycle === true), "ambos descartes son roturas de ciclo");
+  // La arista hacia la dep no resuelta (#2) se rompe primero; la arista hacia la
+  // dep done (#3) solo se rompe cuando no queda alternativa en el ciclo.
+  assert.equal(dropped[0].ref, "#2");
+  assert.equal(dropped[1].ref, "#3");
+});
+
+test("#128: rebuildGraph sigue rompiendo el ciclo cuando la única arista apunta a una dep done", () => {
+  const state = {
+    issues: [
+      { number: 1, title: "A", depends_on: [2] },
+      { number: 2, title: "B", depends_on: [1] },
+    ],
+    tasks: [
+      { phase: "implement", issue: { number: 2 }, status: "done" },
+    ],
+  };
+  const { dropped, waves } = rebuildGraph(state);
+  assert.equal(waves, 2); // el fallback deterministico sigue garantizando progreso
+  assert.equal(dropped.length, 1);
+  assert.equal(dropped[0].cycle, true);
+  assert.equal(dropped[0].ref, "#2");
+});
+
+test("#128: rebuildGraph rompe solo la arista del ciclo y conserva deps legítimas layerizadas", () => {
+  const state = {
+    issues: [
+      { number: 1, title: "A", depends_on: [2, 10, 11, 12, 13] },
+      { number: 2, title: "B", depends_on: [1] },
+      { number: 10, title: "J", depends_on: [] },
+      { number: 11, title: "K", depends_on: [] },
+      { number: 12, title: "L", depends_on: [] },
+      { number: 13, title: "M", depends_on: [] },
+    ],
+    tasks: [
+      { phase: "implement", issue: { number: 10 }, status: "done" },
+      { phase: "implement", issue: { number: 11 }, status: "done" },
+      { phase: "implement", issue: { number: 12 }, status: "done" },
+      { phase: "implement", issue: { number: 13 }, status: "done" },
+    ],
+  };
+  const { dropped, waves } = rebuildGraph(state);
+  // El código previo a #128 soltaba también las 4 deps legítimas (#10-#13).
+  assert.equal(dropped.length, 1, "solo se rompe la arista del ciclo 1→2");
+  assert.equal(dropped[0].ref, "#2");
+  assert.equal(waves, 3); // #10-#13:0, #1:1, #2:2
+});
+
+test("#128: rebuildGraph no suelta deps fuera del ciclo cuando el fallback cae en una dep done", () => {
+  const state = {
+    issues: [
+      { number: 1, title: "A", depends_on: [2, 20] },
+      { number: 2, title: "B", depends_on: [1] },
+      { number: 20, title: "T", depends_on: [] },
+    ],
+    tasks: [
+      { phase: "implement", issue: { number: 2 }, status: "done" },
+    ],
+  };
+  const { dropped, waves } = rebuildGraph(state);
+  // #20 no es miembro del ciclo: romper 1→20 no desbloquea nada y borra una
+  // dependencia real. La rotura debe caer sobre la arista del ciclo 1→2.
+  assert.equal(dropped.length, 1);
+  assert.equal(dropped[0].ref, "#2");
+  assert.deepEqual(state.issues[0].depends_on, [20]);
+  assert.equal(waves, 3); // #20:0, #1:1, #2:2
+});
+
 test("claimableIssues/blockedIssues gatean por olas según el estado de tareas", () => {
   const base = () => ({
     issues: [

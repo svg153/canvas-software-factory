@@ -308,6 +308,32 @@ const known = [...state.issues];
   // accionable inmediato, nunca operación sobre el cwd del runner.
   if (pending.length > 0) repoSlug(state);
   const created = [];
+  
+  // #133: Auto-adopt inventory issues that are not already in state.issues.
+  // This allows manually created issues (via gh CLI or web UI) to be picked up
+  // by the implement phase without requiring manual draft edits.
+  if (!dryRun && state.inventory?.issues?.length > 0) {
+    const inventoryNumbers = new Set(state.inventory.issues.map(i => Number(i.number)).filter(Boolean));
+    const stateNumbers = new Set(state.issues.map(i => Number(i.number)).filter(Boolean));
+    const toAdopt = state.inventory.issues.filter(i => 
+      Number.isInteger(Number(i.number)) && !stateNumbers.has(Number(i.number))
+    );
+    for (const invIssue of toAdopt) {
+      state.issues.push({
+        title: invIssue.title,
+        url: invIssue.url,
+        number: Number(invIssue.number),
+        adopted: true,
+        adopted_from_inventory: true,
+        at: new Date().toISOString(),
+      });
+      known.push({ number: invIssue.number, url: invIssue.url, title: invIssue.title });
+    }
+    if (toAdopt.length > 0) {
+      await persistState();
+      state.notes = (state.notes || "") + `\nissues phase: auto-adopted ${toAdopt.length} inventory issue(s)`;
+    }
+  }
   created.failures = [];
   state.issue_failures = state.issue_failures || {};
   const labelOk = new Map();

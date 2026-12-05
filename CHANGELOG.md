@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Aviso de `sf pr` fuera de la fase implement (#127)**: el runner emite un aviso visible (stderr + campo `warning` en la salida JSON) cuando `sf pr` se registra en una fase distinta de `implement`, indicando que el registro de PRs forma parte del flujo de esa fase. El registro se completa igualmente (no bloquea).
+
+### Security
+- **Sanitización de datos externos interpolados en prompts de agente (#131)**: los títulos/números del inventario (`discoverPrompt`, `planPrompt`) y el texto de las seeds del usuario se pasan por `sanitizeIssueData` y el bloque se envuelve en delimitadores explícitos (`<<<DATO-INVENTARIO`/`DATO-SEEDS`) con nota anti-inyección, igual que ya hacía `implementPrompt` con el body de la issue. `feedbackPrompt` interpola la URL del PR solo si cumple `PR_URL_RE` (`^https://github\.com/[\w.-]+/[\w.-]+/pull/\d+$`); si no, usa la URL canónica derivada de `state.repo`. `sf pr` rechaza (exit 1) cualquier URL que no sea canónica de github.com antes de registrar el PR.
+
+### Fixed
+- **`lastGithub` se resetea al cambiar de repo (#130)**: `applyRepoPath` guardaba la lectura de GitHub del repo anterior (`lastGithub`), así que la columna Done del tablero mostraba issues cerradas de un repo distinto al nuevo. Ahora `lastGithub` se pone a `null` cuando la ruta cambia de verdad, el panel GitHub se vacía, y re-aplicar la misma ruta no lo pisa. Endurecido además tras la review: si el usuario cambia de carpeta mientras una lectura `github_status` está en vuelo, el resultado rancio se descarta (no se pinta ni se guarda); y si cargar la nueva ruta falla, `lastGithub` y el panel GitHub se restauran a la lectura previa del repo original.
+- **Contadores y barra de progreso acotados al round actual (#129)**: `renderState` filtraba solo por fase, así que al avanzar de round los contadores del header (`sWorking`/`sDone`/`sFailed`), los conteos del pipeline y la barra de progreso seguían incluyendo las tareas del round anterior. Ahora header, pipeline, barra y lista de tareas usan `roundTasks` (`task.round === state.round`); sin `round` en el estado no se filtra (compat).
+- **Cycle-breaking de `rebuildGraph` endurecido (#128)**: al romper un ciclo se prefieren las aristas cuya dependencia NO está resuelta (implement task `done`); borrar una arista hacia una dep resuelta solo reescribía `depends_on`/`wave` sin desbloquear trabajo real. `stuck` pasa de array a `Set` (lookup O(1)). El fallback deterministico (arista de mayor número) se mantiene cuando todas las candidatas están resueltas.
+- **Gate issues-phase: clasificación de fallos (#126)**: el mensaje de bloqueo del runner ya no etiqueta como "transitorio(s)" los fallos deterministas de creación de issues. `preview.blocked` expone `transient` y `deterministic` por separado y el mensaje distingue "pendiente(s) de reintento" de "descartado(s) en la próxima pasada". El filtro `!f.skipped` se mantiene (bloquea una pasada tanto transients como deterministas nuevos, hasta que gh.mjs los marque `skipped`), con test de regresión que fija la clasificación.
+
 ## v0.1.8
 
 ### Changed

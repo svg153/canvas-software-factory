@@ -451,7 +451,7 @@ test("renders untrusted task and issue content as text and rejects script URLs",
     round: 1,
     max_rounds: 3,
     phase: "discover",
-    tasks: [{ phase: "discover", status: '<svg onload="alert(1)">', title: taskTitle, id: "<b>id</b>" }],
+    tasks: [{ round: 1, phase: "discover", status: '<svg onload="alert(1)">', title: taskTitle, id: "<b>id</b>" }],
     issues: [{ number: 9, title: issueTitle, url: "javascript:alert(1)" }],
   }, doc);
 
@@ -2119,6 +2119,37 @@ test("#27 e2e: draft 100% fallido (determinista) no llega a implement con work o
   assert.equal(creates.length, 1, "el determinista nunca se re-ejecuta");
 });
 
+test("#126: el gate issues-phase clasifica los fallos sin etiquetar deterministas como transitorios", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-126-classify-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  const repo = join(tempDir, "repo");
+  await mkdir(repo);
+  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir, "fail") });
+  await run("init", repo, "--repo", "org/repo", "--rounds", "1");
+  await run("start", repo);
+  await writeFile(join(repo, ".software-factory", "issues-draft.json"), JSON.stringify({
+    issues: [{ title: "Alpha" }],
+  }));
+  // Avanzar hasta la fase issues: el gate debe bloquear clasificando el fallo
+  // determinista como determinista (no transitorio) en la nota y el preview.
+  let out = JSON.parse((await run("next", repo)).stdout);
+  let blockedOut = null;
+  let guard = 0;
+  while (out.status === "running" && guard++ < 40) {
+    if (out.advance?.blocked?.reason === "issue_creation_retry") { blockedOut = out; break; }
+    if (out.phase === "implement") break;
+    for (const task of out.tasks || []) await run("complete", repo, task.id, "--force");
+    out = JSON.parse((await run("next", repo)).stdout);
+  }
+  assert.ok(blockedOut, "la pasada con fallo determinista debe bloquear el avance");
+  assert.equal(blockedOut.advance.blocked.transient, 0, "un fallo determinista no cuenta como transitorio (#126)");
+  assert.equal(blockedOut.advance.blocked.deterministic, 1);
+  assert.equal(blockedOut.advance.blocked.retryable, 1);
+  const st = await loadState(repo);
+  assert.doesNotMatch(st.notes, /fallo\(s\) transitorio/, "la nota del gate ya no etiqueta deterministas como transitorios");
+  assert.match(st.notes, /1 determinista\(s\)/);
+});
+
 // ── #33: bucle de feedback de PRs ────────────────────────────────────────────
 
 async function driveToImplementTask(run, repo) {
@@ -2177,6 +2208,82 @@ test("sf pr valida entradas, deriva URLs y es idempotente por numero de PR (#33)
   assert.equal(tImpl.meta.pr.number, 42, "task.meta.pr queda registrado");
   const events = await readFile(join(repo, ".software-factory", "events.log"), "utf8");
   assert.match(events, /PR #42 registrado/);
+});
+
+test("#131: sf pr rechaza URLs de PR que no son canónicas de github.com", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-pr-url-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  const repo = join(tempDir, "repo");
+  await mkdir(repo);
+  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
+
+  await run("init", repo, "--repo", "org/repo", "--rounds", "1");
+  await run("start", repo);
+  const impl = await driveToImplementTask(run, repo);
+
+  for (const bad of ["https://evil.com/org/repo/pull/9", "https://github.com.evil.com/org/repo/pull/9", "https://github.com/org/repo/pull/9/x"]) {
+    await assert.rejects(run("pr", repo, impl.id, bad), (error) => {
+      assert.equal(error.code, 1);
+      assert.match(error.stderr, /URL de PR no válida/);
+      return true;
+    }, `debe rechazar: ${bad}`);
+  }
+
+  const st = await loadState(repo);
+  assert.equal((st.prs || []).length, 0, "ninguna URL inválida llega a registrarse");
+
+  const ok = JSON.parse((await run("pr", repo, impl.id, "https://github.com/org/repo/pull/9")).stdout);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.pr.url, "https://github.com/org/repo/pull/9", "la URL canónica sigue registrándose");
+});
+
+test("#127: sf pr emite aviso visible cuando se usa fuera de la fase implement", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-pr-warn-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  const repo = join(tempDir, "repo");
+  await mkdir(repo);
+  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
+
+  await run("init", repo, "--repo", "org/repo", "--rounds", "1");
+  await run("start", repo);
+  const out = JSON.parse((await run("next", repo)).stdout);
+  assert.notEqual(out.phase, "implement", "la pasada inicial no debe estar en implement");
+  assert.ok((out.tasks || []).length > 0, "debe haber al menos una tarea para registrar el PR");
+
+  const warnRun = await run("pr", repo, out.tasks[0].id, "https://github.com/org/repo/pull/7");
+  assert.match(warnRun.stderr, /AVISO: sf pr se usó fuera de la fase implement/, "el aviso va por stderr");
+  const warnOut = JSON.parse(warnRun.stdout);
+  assert.equal(warnOut.ok, true, "el aviso no bloquea el registro");
+  assert.equal(warnOut.pr.number, 7);
+  assert.match(warnOut.warning, /fuera de la fase implement/, "la salida JSON incluye el warning");
+  assert.match(warnOut.warning, new RegExp(`fase actual: ${out.phase}`));
+  const stWarn = await loadState(repo);
+  assert.equal(stWarn.prs.length, 1, "el PR queda registrado igualmente");
+
+  // Fuera de implement con entrada inválida: el aviso no debe aparecer (el
+  // registro fallará y el mensaje promete lo contrario).
+  await assert.rejects(run("pr", repo, "no-existe", "https://github.com/org/repo/pull/9"), (error) => {
+    assert.equal(error.code, 1);
+    assert.doesNotMatch(error.stderr, /AVISO/, "sin aviso cuando la validación falla");
+    return true;
+  });
+});
+
+test("#127: sf pr en fase implement no emite aviso", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-pr-nowarn-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  const repo = join(tempDir, "repo");
+  await mkdir(repo);
+  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
+
+  await run("init", repo, "--repo", "org/repo", "--rounds", "1");
+  await run("start", repo);
+  const impl = await driveToImplementTask(run, repo);
+  const cleanRun = await run("pr", repo, impl.id, "https://github.com/org/repo/pull/8");
+  assert.equal(cleanRun.stderr.trim(), "", "sin aviso en fase implement");
+  const cleanOut = JSON.parse(cleanRun.stdout);
+  assert.equal(cleanOut.ok, true);
+  assert.equal(cleanOut.warning, undefined, "sin campo warning en fase implement");
 });
 
 test("PR registrado emite un work order de feedback, con un solo pase por PR y round (#33)", async (t) => {
