@@ -84,6 +84,25 @@ test("evaluateAudit: informe de error de npm audit es fail-closed", () => {
   assert.equal(r.configError, true);
 });
 
+// Issue #243: un informe RECONOCIBLE pero vacío (o sin forma evaluable) es
+// estado unknown y debe bloquear, no aprobar en silencio (fail-open).
+
+test("evaluateAudit: informe vacío {} es fail-closed (#243)", () => {
+  const r = evaluateAudit(JSON.parse(loadFixture("audit-empty.json")), "high");
+  assert.equal(r.ok, false);
+  assert.equal(r.configError, true);
+  assert.equal(r.unknownShape, true);
+  assert.equal(r.offending, 0, "no debe fingir hallazgos: es unknown, no 0 vulns");
+});
+
+test("evaluateAudit: null / no-objeto es fail-closed (#243)", () => {
+  for (const bad of [null, undefined, 42, "no-json"]) {
+    const r = evaluateAudit(bad, "high");
+    assert.equal(r.ok, false, `esperaba ok=false para ${JSON.stringify(bad)}`);
+    assert.equal(r.configError, true);
+  }
+});
+
 // ---- parseArgs ----
 
 test("parseArgs: valores por defecto y overrides", () => {
@@ -122,4 +141,14 @@ test("CLI: fixture solo-moderate -> exit 0 con level=high", () => {
 test("CLI: nivel invalido -> exit 2 (config, no un falso aprobado)", () => {
   const res = runCli(fixture("audit-clean.json"), "medium");
   assert.equal(res.status, 2);
+});
+
+test("CLI: fixture vacío {} -> exit 2 (unknown shape, fail-closed, #243)", () => {
+  const res = runCli(fixture("audit-empty.json"), "high");
+  assert.equal(res.status, 2, `stderr=${res.stderr}`);
+  assert.match(res.stderr, /ERROR/);
+});
+
+test("parseArgs: --dir sin valor -> lanza (#243)", () => {
+  assert.throws(() => parseArgs(["--dir"]), /requiere un valor/);
 });
