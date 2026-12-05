@@ -24,6 +24,11 @@ jobs:
         run: find com.github.copilot tools desktop -type f -name '*.mjs' -not -path '*/node_modules/*' -print0 | xargs -0 -n1 node --check
       - name: Validate manifests
         run: node --input-type=module -e "import fs from 'node:fs'; for (const path of ['plugin.json', 'com.github.copilot/extensions/software-factory/package.json', 'canvas-meta.json']) JSON.parse(fs.readFileSync(path, 'utf8'))"
+      - name: Install Playwright + Chromium (para el gate de viewport)
+        working-directory: com.github.copilot/extensions/software-factory
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
       - name: External layout/manifest/viewport check (gate real — falla si overflow en 1280px/375px)
         run: node tools/check-external-layout.mjs
       - name: Extension tree must not ship canvas.json
