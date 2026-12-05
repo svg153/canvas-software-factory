@@ -105,6 +105,46 @@ test("rebuildGraph rompe ciclos de forma determinista y los reporta", () => {
   assert.equal(state.issues[1].wave, 1);
 });
 
+test("rebuildGraph rompe ciclos priorizando deps NO resueltas (#128)", () => {
+  // Ciclo real 1↔3. El nodo 1 también depende de #4 (ya done). Romper sobre la
+  // dep no resuelta (#3) libera el ciclo sin tocar la arista hacia #4 completada,
+  // evitando reordenar su wave. Un orden solo por número (mayor primero) rompería
+  // sobre #4, que es lo que esta hardening evita.
+  const state = {
+    issues: [
+      { number: 1, title: "A", depends_on: [3, 4] },
+      { number: 3, title: "C", depends_on: [1] },
+      { number: 4, title: "D", depends_on: [] },
+    ],
+    tasks: [{ phase: "implement", issue: { number: 4 }, status: "done" }],
+  };
+  const { dropped, waves } = rebuildGraph(state);
+  assert.equal(dropped.length, 1);
+  assert.equal(dropped[0].cycle, true);
+  assert.equal(dropped[0].issue, 1);
+  assert.equal(dropped[0].ref, "#3"); // rompe sobre la dep NO resuelta
+  assert.deepEqual(state.issues.find((i) => i.number === 1).depends_on, [4]); // arista a done preservada
+  assert.equal(waves, 3);
+  assert.equal(state.issues.find((i) => i.number === 4).wave, 0);
+  assert.equal(state.issues.find((i) => i.number === 1).wave, 1);
+  assert.equal(state.issues.find((i) => i.number === 3).wave, 2);
+});
+
+test("rebuildGraph sin deps resueltas mantiene rotura determinista por número", () => {
+  const state = {
+    issues: [
+      { number: 1, title: "A", depends_on: [2, 3] },
+      { number: 2, title: "B", depends_on: [1] },
+      { number: 3, title: "C", depends_on: [1] },
+    ],
+    tasks: [],
+  };
+  const { dropped } = rebuildGraph(state);
+  // Sin tareas done, todas las deps del nodo atascado están sin resolver: se
+  // rompe sobre la de número más alto (#3), igual que antes del hardening.
+  assert.ok(dropped.some((d) => d.cycle && d.issue === 1 && d.ref === "#3"));
+});
+
 test("claimableIssues/blockedIssues gatean por olas según el estado de tareas", () => {
   const base = () => ({
     issues: [

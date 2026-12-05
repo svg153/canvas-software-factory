@@ -343,6 +343,9 @@ async function advance(state, { dryRun = isDryRun() } = {}) {
     // #27: con fallos transitorios pendientes de reintento la fase NO avanza; se
     // reintenta en la proxima pasada. Los fallos ya descartados (deterministas o
     // agotados) no bloquean: quedan registrados en notes/preview como resultado explícito.
+    // #126: el gate excluye SOLO lo descartado (skipped). Un transitorio no-skipped
+    // debe seguir bloqueando (fail-fast) hasta resolverse; filtrar por f.transient
+    // aqui dejaria avanzar la fase con un transitorio pendiente.
     const retryable = (created.failures || []).filter((f) => !f.skipped);
     if (!dryRun && retryable.length > 0) {
       preview.to = "issues";
