@@ -125,6 +125,30 @@ export function renderGithub(result, doc = document) {
   }
 }
 
+// #129: state.tasks acumula TODOS los rounds (el runner no los borra al avanzar).
+// La UI debe hablar del round en curso: contadores, pipeline, barra de progreso y
+// lista de tareas filtran por task.round === state.round. Las tareas heredadas sin
+// campo round (estado anterior al tracking) se consideran del round visible, para no
+// vaciar el panel con state.json antiguos.
+function currentRound(state) {
+  const round = Number(state?.round);
+  return Number.isFinite(round) ? round : null;
+}
+
+function inRound(task, round) {
+  if (round === null) return true;
+  const taskRound = Number(task?.round);
+  return !Number.isFinite(taskRound) || taskRound === round;
+}
+
+// "Round 2/3" (o "Round 2" si max_rounds no es numérico); "" sin round conocido.
+export function roundLabel(state) {
+  const round = currentRound(state);
+  if (round === null) return "";
+  const max = Number(state?.max_rounds);
+  return Number.isFinite(max) ? `Round ${round}/${max}` : `Round ${round}`;
+}
+
 export function renderState(state, doc = document, closedNumbers = null) {
   const status = doc.getElementById("status");
   status.textContent = state?.status || "sin estado";
@@ -135,6 +159,8 @@ export function renderState(state, doc = document, closedNumbers = null) {
   // Live dot y contadores del header (patrón agent-radar: color + animación de estado).
   // Defensivo: el doc puede no exponer esos ids (entornos de test mínimos).
   const tasks = Array.isArray(state?.tasks) ? state.tasks : [];
+  const round = currentRound(state);
+  const roundTasks = tasks.filter((task) => inRound(task, round));
   const live = doc.getElementById("live");
   if (live) live.className = `live ${state?.status || "off"}`;
   for (const [id, match] of [
@@ -143,11 +169,16 @@ export function renderState(state, doc = document, closedNumbers = null) {
     ["sFailed", (task) => task.status === "failed"],
   ]) {
     const element = doc.getElementById(id);
-    if (element) element.textContent = String(tasks.filter(match).length);
+    if (element) {
+      element.textContent = String(roundTasks.filter(match).length);
+      if (element.setAttribute) {
+        element.setAttribute("title", round === null ? "tareas" : `tareas del round ${round}`);
+      }
+    }
   }
 
   const tasksByPhase = new Map();
-  for (const task of tasks) {
+  for (const task of roundTasks) {
     const phaseTasks = tasksByPhase.get(task.phase) || [];
     phaseTasks.push(task);
     tasksByPhase.set(task.phase, phaseTasks);
@@ -175,10 +206,10 @@ export function renderState(state, doc = document, closedNumbers = null) {
     pipeline.appendChild(element);
   }
 
-  // Barra de progreso de la fase actual: done/total de tareas del phase state.phase.
+  // Barra de progreso de la fase actual: done/total de tareas del round actual.
   const progress = doc.getElementById("roundProgress");
   if (progress) {
-    const phaseTasks = tasks.filter((task) => task.phase === state?.phase);
+    const phaseTasks = roundTasks.filter((task) => task.phase === state?.phase);
     if (state && phaseTasks.length) {
       const done = phaseTasks.filter((task) => task.status === "done").length;
       const pct = Math.round((done / phaseTasks.length) * 100);
@@ -187,7 +218,8 @@ export function renderState(state, doc = document, closedNumbers = null) {
       const fill = doc.getElementById("roundProgressFill");
       if (fill?.style) fill.style.width = `${pct}%`;
       const text = doc.getElementById("roundProgressText");
-      if (text) text.textContent = `${done}/${phaseTasks.length} tareas de la fase ${state.phase}`;
+      const prefix = roundLabel(state);
+      if (text) text.textContent = `${prefix ? `${prefix} · ` : ""}${done}/${phaseTasks.length} tareas de la fase ${state.phase}`;
     } else {
       progress.hidden = true;
     }
@@ -195,7 +227,7 @@ export function renderState(state, doc = document, closedNumbers = null) {
 
   const taskList = doc.getElementById("tasks");
   taskList.replaceChildren();
-  const openTasks = tasks.filter((task) => task.phase === state?.phase);
+  const openTasks = roundTasks.filter((task) => task.phase === state?.phase);
   if (openTasks.length) {
     for (const task of openTasks) {
       const row = doc.createElement("div");
