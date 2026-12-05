@@ -226,7 +226,7 @@ test("draft plano: cero llamadas a la API de sub-issues (compat hacia atrás)", 
   };
   const created = await createIssuesFromDraft(state, { runGh });
   assert.equal(
-    calls.filter((c) => c[0] === "api").length,
+    calls.filter((c) => c[0] === "api" && !c[1]?.includes("dependencies/blocked_by")).length,
     0,
     "sin parent_id no debe tocar la REST de sub-issues",
   );
