@@ -1,6 +1,5 @@
 node_modules/
-# Sin lockfile por política del repo (ver #113): CI usa npm install con lockfile desechable.
-package-lock.json
+# Root lockfile for reproducible lint/format in CI (#245)
 .software-factory/
 *.log
 .DS_Store
