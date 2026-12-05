@@ -582,6 +582,43 @@ test("#129: sin round en el estado, los contadores no filtran (compat)", () => {
   assert.match(doc.els.roundProgressText.textContent, /1\/2 tareas de la fase implement/);
 });
 
+test("#130: cambiar de repo resetea lastGithub y Done no arrastra issues del repo anterior", async () => {
+  const state = {
+    status: "running", phase: "plan",
+    issues: [
+      { number: 5, title: "Algo", url: "https://github.com/o/r/issues/5" },
+      { number: 9, title: "Otra", url: "https://github.com/o/r/issues/9" },
+    ],
+  };
+  const { els } = await runApp({
+    search: "?repo=A%3A%5Cx",
+    state,
+    fetchImpl: async (url, opts) => {
+      if (url.startsWith("/action")) {
+        const body = JSON.parse(opts.body);
+        if (body.actionName === "github_status") {
+          return { json: async () => ({ status: "github_status", slug: "o/r", issues: [{ number: 5, title: "Algo" }], pulls: [] }) };
+        }
+        return { json: async () => ({ status: "ok" }) };
+      }
+      return { json: async () => state };
+    },
+  });
+  const doneText = () => els.board.children.find((c) => c.className === "col col-done").textContent;
+  await els.ghBtn.onclick();
+  // #9 no está entre las issues abiertas de GitHub → columna Done (lastGithub vivo).
+  assert.match(doneText(), /#9 Otra/);
+  // Cambio de repo: lastGithub se resetea y Done no debe arrastrar #9.
+  els.repoInput.value = "C:\\y";
+  await els.setRepo.onclick();
+  assert.doesNotMatch(doneText(), /#9/);
+  // Re-lectura GitHub y setRepo con la MISMA ruta: lastGithub no se pisa.
+  await els.ghBtn.onclick();
+  assert.match(doneText(), /#9 Otra/);
+  await els.setRepo.onclick();
+  assert.match(doneText(), /#9 Otra/);
+});
+
 // --- #32: PHASES con fuente de verdad única ----------------------------------
 
 test("#32: la copia local de PHASES en ui.mjs coincide con la canónica de state.mjs", () => {

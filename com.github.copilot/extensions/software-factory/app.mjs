@@ -377,6 +377,9 @@ async function applyRepoPath() {
   const seq = ++repoSeq;
   const prev = repo;
   repo = value;
+  // #130: cambiar de repo invalida la lectura de GitHub previa: lastGithub del
+  // repo anterior pintaría su columna Done sobre las issues del nuevo repo.
+  if (prev !== value) lastGithub = null;
   try {
     await loadRepo();
     if (seq !== repoSeq) return;
