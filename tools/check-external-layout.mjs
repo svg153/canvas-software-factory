@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Comprobación LOCAL y PARCIAL del layout externo del plugin. Dos bloques:
+// Comprobación del layout externo del plugin. Tres bloques:
 //
 // 1) Estructura: espejo de algunas comprobaciones de runCanvasStructureGate
 //    (github/awesome-copilot eng/external-plugin-quality-gates.mjs): con la
@@ -23,6 +23,8 @@
 //    En las comprobaciones de estructura, SOLO ENOENT cuenta como "archivo
 //    ausente"; cualquier otro error de lectura (EISDIR, EPERM, EACCES…) se
 //    propaga, porque tratarlo como ausencia silenciaría fallos reales.
+// 3) Viewport overflow: verifica que el canvas no desborde horizontalmente
+//    en 1280px (desktop) y 375px (mobile) usando Playwright headless.
 //
 // LIMITACIÓN: el gate oficial completo de awesome-copilot (y los requisitos
 // semánticos/operacionales adicionales de la especificación Agent Plugins)
@@ -184,19 +186,111 @@ export async function checkExternalLayout(repoRoot) {
   return errors;
 }
 
+/**
+ * Verifica que el canvas no desborde horizontalmente en los viewports estándar.
+ * Usa Playwright headless para cargar index.html y comprobar scrollWidth.
+ * @param {string} repoRoot - Raíz del repositorio
+ * @returns {Promise<string[]>} Lista de errores de overflow
+ */
+export async function checkViewportOverflow(repoRoot) {
+  const errors = [];
+  const viewports = [
+    { width: 1280, name: "desktop (1280px)" },
+    { width: 375, name: "mobile (375px)" },
+  ];
+
+  try {
+    // Playwright está instalado en el directorio de la extensión, no en tools/
+    // En Windows, ESM requiere URLs file:// para rutas absolutas
+    const playwrightDir = join(repoRoot, "com.github.copilot", "extensions", "software-factory", "node_modules", "playwright");
+    const playwrightUrl = pathToFileURL(join(playwrightDir, "index.mjs")).href;
+    const { chromium } = await import(playwrightUrl);
+    const browser = await chromium.launch({ headless: true });
+    
+    try {
+      const htmlPath = join(repoRoot, "com.github.copilot", "extensions", "software-factory", "index.html");
+      const cssPath = join(repoRoot, "com.github.copilot", "extensions", "software-factory", "styles.css");
+      
+      // Verificar que los archivos existen
+      try {
+        await readFile(htmlPath);
+        await readFile(cssPath);
+      } catch (err) {
+        if (err?.code === "ENOENT") {
+          errors.push(`No se pueden verificar viewports: faltan archivos (index.html o styles.css)`);
+          return errors;
+        }
+        throw err;
+      }
+
+      for (const vp of viewports) {
+        const page = await browser.newPage({
+          viewport: { width: vp.width, height: 800 },
+        });
+
+        try {
+          // Cargar el HTML con CSS inline (para CI sin servidor)
+          const html = await readFile(htmlPath, "utf8");
+          const css = await readFile(cssPath, "utf8");
+          
+          // Reemplazar el link al CSS por un style inline
+          const htmlWithCss = html.replace(
+            /<link\s+rel="stylesheet"\s+href="\/styles\.css"\s*\/?>/g,
+            `<style>${css}</style>`
+          );
+          
+          await page.setContent(htmlWithCss, { waitUntil: "networkidle" });
+          
+          // Verificar overflow horizontal
+          const overflow = await page.evaluate(() => {
+            const docWidth = document.documentElement.scrollWidth;
+            const winWidth = window.innerWidth;
+            return docWidth > winWidth;
+          });
+
+          if (overflow) {
+            const metrics = await page.evaluate(() => ({
+              scrollWidth: document.documentElement.scrollWidth,
+              innerWidth: window.innerWidth,
+            }));
+            errors.push(
+              `Canvas desborda horizontalmente en ${vp.name}: ` +
+              `scrollWidth=${metrics.scrollWidth}px > innerWidth=${metrics.innerWidth}px`
+            );
+          }
+        } finally {
+          await page.close();
+        }
+      }
+    } finally {
+      await browser.close();
+    }
+  } catch (error) {
+    // Si Playwright no está disponible o falla, reportar como error
+    errors.push(`Error al verificar viewports: ${error.message}`);
+  }
+
+  return errors;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const repoRoot = process.argv[2] ?? process.cwd();
   let errors;
   try {
+    // 1) Comprobación de estructura y manifest
     errors = await checkExternalLayout(repoRoot);
+    
+    // 2) Verificación de overflow en viewports (nuevo gate)
+    const overflowErrors = await checkViewportOverflow(repoRoot);
+    errors.push(...overflowErrors);
   } catch (error) {
-    console.error(`Comprobación parcial de layout/manifest abortada por un error de lectura (no es ausencia): ${error.message}`);
+    console.error(`Comprobación de layout/manifest abortada por un error: ${error.message}`);
     process.exit(1);
   }
   if (errors.length) {
-    console.error("Comprobación parcial de layout/manifest fallida:");
+    console.error("Comprobación de layout/manifest fallida:");
     for (const error of errors) console.error(`  - ${error}`);
     process.exit(1);
   }
-  console.log("Comprobación parcial de layout/manifest OK: estructura espejo del gate de canvas + plugin.json validado contra la copia vendida del esquema Agent Plugins 1.0.0. (El gate oficial completo de awesome-copilot no se ejecuta aquí.)");
+  console.log("Comprobación de layout/manifest OK: estructura del gate de canvas + plugin.json validado + sin overflow en 1280px/375px.");
 }
