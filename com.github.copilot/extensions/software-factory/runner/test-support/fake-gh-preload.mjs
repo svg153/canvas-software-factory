@@ -5,6 +5,9 @@
 //  - SF_TEST_FAKE_GH_LOG      archivo donde se registran las llamadas (JSON por línea)
 //  - SF_TEST_FAKE_GH_COUNTER  archivo con el contador de números de issue (multi-proceso)
 //  - SF_TEST_FAKE_GH_MODE     "fail" -> exit 1 con stderr de error; "garbage" -> stdout no-URL
+//  - SF_TEST_FAKE_GH_PR_STATE     estado de `gh pr view` (OPEN|MERGED|CLOSED), default OPEN
+//  - SF_TEST_FAKE_GH_PR_MERGED_AT mergedAt de `gh pr view`, default null
+//  - SF_TEST_FAKE_GH_PR_HEAD      headRefName de `gh pr view`, default task/fake-pr
 // Cualquier otro comando distinto de "gh" se delega al execFile real.
 // El código de producción (lib/gh.mjs) no lee ninguna de estas variables: si se
 // retira la simulación, no queda nada que "contamine" el estado, porque nunca
@@ -66,6 +69,18 @@ function simulateGh(args) {
       : `https://github.com/org/repo/issues/${nextIssueNumber()}\n`;
     // Ruido legítimo en stderr con exit 0: como gh real (regresión del heurístico regex).
     return { err: null, stdout, stderr: "warning: could not check for updates (harmless notice)\n" };
+  }
+  // #266: gh pr view con campos de status/head. El --json llega como un solo arg
+  // ("state,mergedAt,headRefName"), por eso se comprueba con .includes en vez de
+  // .includes exacto del elemento. Configurable por env para simular merges sin red.
+  // getPrBody (--json body) no contiene "headRefName" y cae al fallback "{}".
+  if (args[0] === "pr" && args[1] === "view" && args.some((a) => String(a).includes("headRefName"))) {
+    const payload = {
+      state: process.env.SF_TEST_FAKE_GH_PR_STATE || "OPEN",
+      mergedAt: process.env.SF_TEST_FAKE_GH_PR_MERGED_AT || null,
+      headRefName: process.env.SF_TEST_FAKE_GH_PR_HEAD || "task/fake-pr",
+    };
+    return { err: null, stdout: `${JSON.stringify(payload)}\n`, stderr: "" };
   }
   return { err: null, stdout: "{}\n", stderr: "" };
 }

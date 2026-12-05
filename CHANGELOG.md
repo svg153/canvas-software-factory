@@ -24,6 +24,20 @@
   `docs/logging.md` (incl. exposición residual conocida en `state.json`).
 
 ### Added
+- **PRs reales en `state.prs` con sync de status (#266)**: `sf pr` ahora enriquece la
+  entrada persistida consultando `gh pr view <n> --json state,mergedAt,headRefName`
+  (best-effort, sin abortar si `gh` falla): guarda `head` (branch de trabajo) y
+  `status` (`open`/`merged`/`closed` vía nuevo `getPrStatus`/`prStatusFromGh` en
+  `runner/lib/gh.mjs`). `sf next` sincroniza los PRs abiertos al inicio de cada task
+  (`syncPrStatuses`: consultas fuera del lock, escritura atómica vía `updateState` con
+  `status`/`status_synced_at`/`head`) y los PRs merged/closed dejan de contar como
+  pendientes, así la fase implement avanza a review en vez de exigir feedback de un PR
+  ya cerrado (`isClosedPr` en `runner/lib/state.mjs`). `syncProjectStatuses` gana la
+  option `allowClosingStatuses` (default `true`) para controlar si el board puede
+  recibir `Done` (movido desde d4). Todo best-effort y sin tocar `--dry-run`: la
+  preview no consulta `gh` ni muta state. Tests en
+  `runner/test/pr-status.test.mjs` (6 casos, incluido merge/closed simulados y pureza
+  de dry-run).
 - Documentación de usuario y operador (#117): `docs/api.md` (comandos del runner CLI,
   servidor HTTP, autenticación, endpoints y acciones), `docs/architecture.md` (diagrama de
   componentes, flujo de datos y layout del estado `.software-factory/`) y
