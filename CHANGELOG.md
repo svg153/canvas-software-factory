@@ -13,6 +13,16 @@
 ## Unreleased
 
 ### Security
+- **Lockfiles + grupo security-updates para Dependabot (#208)**: `package-lock.json`
+  versionado en `com.github.copilot/extensions/software-factory` y `desktop` (antes
+  bloqueado por `.gitignore`, por lo que Dependabot no podía proponer parches
+  automáticos — cadena de suministro, security-review r2). El `.gitignore` mantiene la
+  política de lockfile desechable para el `package.json` raíz del E2E (#113/#151) y
+  añade excepciones explícitas solo para esas dos rutas. `.github/dependabot.yml`
+  amplía ambas entradas con el grupo `security-updates` (applies-to: security-updates)
+  junto al grupo `patch-updates` existente. El test de coherencia dependabot ↔ lockfiles
+  de #193 (rama `task/issue-193`, PR #200) dejará de listar estos directorios en
+  `knownMissing` al rebasarse sobre esta rama (#204).
 - **events.log sin secretos (#119)**: auditoría de todos los puntos de escritura
   (único embudo `logEvent()` en `runner/lib/state.mjs`); `gh.mjs` y `service.mjs` no
   loggean y el runner no maneja tokens (auth gestionada por el `gh` CLI). Nueva
