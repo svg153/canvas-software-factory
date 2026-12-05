@@ -24,6 +24,16 @@
   `docs/logging.md` (incl. exposición residual conocida en `state.json`).
 
 ### Added
+- **Adapter de detección de capacidades vía gh CLI (#168)**: nuevo módulo
+  `runner/lib/capabilities.mjs` que sondea en una sola pasada qué soporta el destino
+  (`projectsV2`, `issueTypes`, `customFields`) y degrada con seguridad si `gh` falla
+  (auth, CLI sin el comando, 404): la capacidad no se marca y se anota el motivo sin
+  lanzar (mismo patrón blando que `parseIssueList`/`getGithubStatus`). Integrado en la
+  fase `issues/intake` (`cmdIntake`), que guarda `state.capabilities` y `readRepoInventory`
+  /`logAndAdd` usan para omitir las llamadas de Project (`item-list`/`item-add`) cuando
+  `projectsV2` no está soportado, en lugar de dispersar llamadas `gh` directas. Compatible
+  hacia atrás sin detección previa. Tests `node --test` en `runner/test/capabilities.test.mjs`.
+
 - Documentación de usuario y operador (#117): `docs/api.md` (comandos del runner CLI,
   servidor HTTP, autenticación, endpoints y acciones), `docs/architecture.md` (diagrama de
   componentes, flujo de datos y layout del estado `.software-factory/`) y
