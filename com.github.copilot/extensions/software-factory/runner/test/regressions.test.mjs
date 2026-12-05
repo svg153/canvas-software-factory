@@ -2390,6 +2390,32 @@ test("readRepoInventory parses issues/PRs/project arrays from gh json", async ()
   assert.ok(projCall.includes("org"), "usa project_owner si está definido");
 });
 
+test("readRepoInventory fetches Project items when project_id is a PVT_ node id (#268)", async () => {
+  const calls = [];
+  const state = { repo: "org/repo", repo_path: "/repo", project_id: "PVT_kwHOAIxCX84Bp5V5", project_owner: "org" };
+  const inv = await readRepoInventory(state, {
+    runGh: makeRunGh(
+      {
+        issues: [],
+        prs: [],
+        project: [
+          { id: "PVTI_abc", content: { number: 42, title: "Test item" } },
+          { id: "PVTI_def", content: { number: 99, title: "Another item" } },
+        ],
+      },
+      calls,
+    ),
+  });
+  assert.equal(inv.project.length, 2, "debe incluir los items del Project");
+  assert.equal(inv.project[0].id, "PVTI_abc");
+  assert.equal(inv.project[1].content.number, 99);
+  const projCall = calls.find((c) => c[0] === "project" && c[1] === "item-list");
+  assert.ok(projCall, "debe haber llamado a project item-list");
+  assert.ok(projCall.includes("PVT_kwHOAIxCX84Bp5V5"), "usa el PVT_ id como argumento");
+  assert.ok(projCall.includes("org"), "usa project_owner");
+  assert.equal(inv.notes, "");
+});
+
 test("readRepoInventory is resilient: gh failures degrade to [] with a note, never throw", async () => {
   const state = { repo: "org/repo", repo_path: "/repo", project_id: null };
   const inv = await readRepoInventory(state, {
