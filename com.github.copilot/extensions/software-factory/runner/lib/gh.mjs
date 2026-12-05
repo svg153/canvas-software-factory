@@ -521,12 +521,11 @@ const known = [...state.issues];
   // #172 (GF-03): la DAG nativa blocked-by es la fuente de verdad. Tras materializar las
   // issues y normalizar el grafo del draft, se persisten/releen las dependencias reales en
   // GitHub y se reconcilia el state. Soft: un fallo degrada al grafo local sin romper el run.
-  // Se omite en dry-run, cuando la capability gate lo indica (modo legacy) y cuando ninguna
-  // issue declara depends_on (así no se toca GitHub ni se hacen lecturas innecesarias).
-  const hasDeclaredDeps = (state.issues || []).some(
-    (i) => Array.isArray(i.depends_on) && i.depends_on.length > 0,
-  );
-  if (!dryRun && hasDeclaredDeps && dependenciesSupported(state)) {
+  // Se omite solo en dry-run y cuando la capability gate indica modo legacy.
+  // #242(b): ya NO se exige hasDeclaredDeps — las aristas blocked-by creadas a mano en
+  // GitHub deben ingestarse aunque ninguna issue del draft declare depends_on (si no,
+  // "la DAG nativa es la fuente de verdad" era falso: las manuales nunca se leían).
+  if (!dryRun && dependenciesSupported(state)) {
     try {
       const dep = await syncNativeDependencies(state, { runGh, onNote: addNote });
       created.dependencies = {
