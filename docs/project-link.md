@@ -33,7 +33,7 @@ When `state.project_id` is set:
 ## The Project is not the source of truth
 
 The canonical source of truth for the factory is the **issue graph**
-(`lib/graph.mjs` + `state.issues`), not the Project. The Project is a *view* that the
+(`lib/graph.mjs` + `state.issues`), not the Project. The Project is a _view_ that the
 factory mirrors into and reads from; it never drives phase transitions, wave ordering,
 or task claiming. Do not treat the Project as authoritative — treat it as a
 convenience mirror that improves visibility.

@@ -30,9 +30,16 @@ const FLAKY = COUNTER ? `${COUNTER}.flaky` : null;
 // sucesivas tienen exito (el marcador vive en un archivo para sobrevivir procesos).
 function flakySeenBefore(title) {
   let m = {};
-  try { if (FLAKY) m = JSON.parse(readFileSync(FLAKY, "utf8")); } catch { /* primera vez */ }
+  try {
+    if (FLAKY) m = JSON.parse(readFileSync(FLAKY, "utf8"));
+  } catch {
+    /* primera vez */
+  }
   const seen = !!m[title];
-  if (FLAKY) { m[title] = 1; writeFileSync(FLAKY, JSON.stringify(m)); }
+  if (FLAKY) {
+    m[title] = 1;
+    writeFileSync(FLAKY, JSON.stringify(m));
+  }
   return seen;
 }
 
@@ -64,17 +71,26 @@ function simulateGh(args) {
     if (MODE === "flaky-502" && !flakySeenBefore(args[args.indexOf("--title") + 1])) {
       return transientError(args);
     }
-    const stdout = MODE === "garbage"
-      ? "not a url at all\n"
-      : `https://github.com/org/repo/issues/${nextIssueNumber()}\n`;
+    const stdout =
+      MODE === "garbage"
+        ? "not a url at all\n"
+        : `https://github.com/org/repo/issues/${nextIssueNumber()}\n`;
     // Ruido legítimo en stderr con exit 0: como gh real (regresión del heurístico regex).
-    return { err: null, stdout, stderr: "warning: could not check for updates (harmless notice)\n" };
+    return {
+      err: null,
+      stdout,
+      stderr: "warning: could not check for updates (harmless notice)\n",
+    };
   }
   // #266: gh pr view con campos de status/head. El --json llega como un solo arg
   // ("state,mergedAt,headRefName"), por eso se comprueba con .includes en vez de
   // .includes exacto del elemento. Configurable por env para simular merges sin red.
   // getPrBody (--json body) no contiene "headRefName" y cae al fallback "{}".
-  if (args[0] === "pr" && args[1] === "view" && args.some((a) => String(a).includes("headRefName"))) {
+  if (
+    args[0] === "pr" &&
+    args[1] === "view" &&
+    args.some((a) => String(a).includes("headRefName"))
+  ) {
     const payload = {
       state: process.env.SF_TEST_FAKE_GH_PR_STATE || "OPEN",
       mergedAt: process.env.SF_TEST_FAKE_GH_PR_MERGED_AT || null,
@@ -88,10 +104,16 @@ function simulateGh(args) {
 function patchedExecFile(file, args, options, callback) {
   if (file !== "gh") return originalExecFile(file, args, options, callback);
   let cb = callback;
-  if (typeof options === "function") { cb = options; }
+  if (typeof options === "function") {
+    cb = options;
+  }
   process.nextTick(() => {
     const { err, stdout, stderr } = simulateGh(args ?? []);
-    if (err) { err.stdout = stdout; err.stderr = stderr; return cb(err); }
+    if (err) {
+      err.stdout = stdout;
+      err.stderr = stderr;
+      return cb(err);
+    }
     cb(null, stdout, stderr);
   });
 }

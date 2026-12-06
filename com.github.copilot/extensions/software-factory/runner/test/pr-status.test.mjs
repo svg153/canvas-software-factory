@@ -21,7 +21,10 @@ import { loadState } from "../lib/state.mjs";
 const execFileAsync = promisify(execFile);
 const runnerPath = resolve(dirname(fileURLToPath(import.meta.url)), "..", "sf.mjs");
 const fakeGhPreload = resolve(
-  dirname(fileURLToPath(import.meta.url)), "..", "test-support", "fake-gh-preload.mjs",
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "test-support",
+  "fake-gh-preload.mjs",
 );
 
 function ghEnv(tempDir, extra = {}) {
@@ -77,13 +80,19 @@ test("#266 syncProjectStatuses honra allowClosingStatuses: true escribe Done, fa
     { url: "https://github.com/org/repo/issues/2", status: "Done" },
   ];
   const calls = [];
-  const runGh = async (args) => { calls.push(args); return ""; };
+  const runGh = async (args) => {
+    calls.push(args);
+    return "";
+  };
 
   // Default (allowClosingStatuses=true): Done se escribe.
   const t1 = await syncProjectStatuses(state, edits, { runGh });
   assert.equal(t1.updated, 2, "con default ambos edits se aplican");
   assert.equal(t1.skipped, 0);
-  assert.ok(calls.some((a) => a.includes("Done")), "con default Done se escribe");
+  assert.ok(
+    calls.some((a) => a.includes("Done")),
+    "con default Done se escribe",
+  );
 
   calls.length = 0;
   // allowClosingStatuses=false: Done se omite (skipped), In Progress sí se escribe.
@@ -91,7 +100,10 @@ test("#266 syncProjectStatuses honra allowClosingStatuses: true escribe Done, fa
   assert.equal(t2.updated, 1, "con allowClosingStatuses=false solo In Progress se aplica");
   assert.equal(t2.skipped, 1, "Done se cuenta como skipped");
   assert.ok(!calls.some((a) => a.includes("Done")), "Done no se pasa a gh");
-  assert.ok(calls.some((a) => a.includes("In Progress")), "In Progress sí se pasa a gh");
+  assert.ok(
+    calls.some((a) => a.includes("In Progress")),
+    "In Progress sí se pasa a gh",
+  );
 });
 
 // ── e2e: sf pr persiste los campos reales del PR ──
@@ -109,7 +121,9 @@ test("#266 sf pr persiste el PR real con number, url, head y status open", async
   await run("start", repo);
   const impl = await driveToImplementTask(run, repo);
 
-  const out = JSON.parse((await run("pr", repo, impl.id, "https://github.com/org/repo/pull/266")).stdout);
+  const out = JSON.parse(
+    (await run("pr", repo, impl.id, "https://github.com/org/repo/pull/266")).stdout,
+  );
   assert.equal(out.ok, true);
   assert.equal(out.pr.number, 266);
   assert.equal(out.pr.head, "task/issue-266-demo", "head se consulta a gh en el registro");
@@ -143,12 +157,16 @@ test("#266 merge simulado: status merged, el PR no cuenta como pendiente y la fa
   await run("complete", repo, impl.id, "--force");
 
   // Simular que el PR fue mergeado y ejecutar next (la sincronización corre en next).
-  const nextOut = JSON.parse((await execFileAsync(process.execPath, [runnerPath, "next", repo], {
-    env: ghEnv(tempDir, {
-      SF_TEST_FAKE_GH_PR_STATE: "MERGED",
-      SF_TEST_FAKE_GH_PR_MERGED_AT: "2026-12-05T12:00:00Z",
-    }),
-  })).stdout);
+  const nextOut = JSON.parse(
+    (
+      await execFileAsync(process.execPath, [runnerPath, "next", repo], {
+        env: ghEnv(tempDir, {
+          SF_TEST_FAKE_GH_PR_STATE: "MERGED",
+          SF_TEST_FAKE_GH_PR_MERGED_AT: "2026-12-05T12:00:00Z",
+        }),
+      })
+    ).stdout,
+  );
 
   const st = await loadState(repo);
   assert.equal(st.prs[0].status, "merged", "status sincronizado a merged vía gh pr view");

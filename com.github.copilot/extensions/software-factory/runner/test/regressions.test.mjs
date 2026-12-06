@@ -2491,7 +2491,12 @@ test("readRepoInventory parses issues/PRs/project arrays from gh json", async ()
 
 test("readRepoInventory fetches Project items when project_id is a PVT_ node id (#268)", async () => {
   const calls = [];
-  const state = { repo: "org/repo", repo_path: "/repo", project_id: "PVT_kwHOAIxCX84Bp5V5", project_owner: "org" };
+  const state = {
+    repo: "org/repo",
+    repo_path: "/repo",
+    project_id: "PVT_kwHOAIxCX84Bp5V5",
+    project_owner: "org",
+  };
   const inv = await readRepoInventory(state, {
     runGh: makeRunGh(
       {
@@ -2719,11 +2724,7 @@ test("#267: entering each phase refreshes the inventory (fake gh), --no-intake a
   const callsBeforeDry = (await ghCalls(logPath)).length;
   const dryOut = JSON.parse((await run("advance", repo, "--dry-run")).stdout);
   assert.equal(dryOut.dryRun, true);
-  assert.equal(
-    (await ghCalls(logPath)).length,
-    callsBeforeDry,
-    "el dry-run no invoca gh",
-  );
+  assert.equal((await ghCalls(logPath)).length, callsBeforeDry, "el dry-run no invoca gh");
 });
 
 test("discoverPrompt folds in the inventory when present and hints intake when absent", () => {

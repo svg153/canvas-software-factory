@@ -18,10 +18,7 @@ const script = join(repoRoot, "tools", "bump-version.mjs");
 // Fixture mínimo con manifests y CHANGELOG. Devuelve el root del fixture.
 async function makeFixture(changelog) {
   const root = await mkdtemp(join(tmpdir(), "sf-bump-"));
-  await writeFile(
-    join(root, "plugin.json"),
-    JSON.stringify({ version: "0.1.8" }, null, 2) + "\n",
-  );
+  await writeFile(join(root, "plugin.json"), JSON.stringify({ version: "0.1.8" }, null, 2) + "\n");
   const extDir = join(root, "com.github.copilot", "extensions", "software-factory");
   await mkdir(extDir, { recursive: true });
   await writeFile(
@@ -62,7 +59,9 @@ const CHANGELOG_WITH_ANCHOR = [
   "",
 ].join("\n");
 
-const CHANGELOG_NO_ANCHOR = ["# Changelog", "", "## v0.1.0", "", "### Fixed", "- initial", ""].join("\n");
+const CHANGELOG_NO_ANCHOR = ["# Changelog", "", "## v0.1.0", "", "### Fixed", "- initial", ""].join(
+  "\n",
+);
 
 test("patch incrementa la versión en plugin.json y package.json e imprime la nueva", async () => {
   const root = await makeFixture(CHANGELOG_WITH_ANCHOR);
@@ -72,7 +71,10 @@ test("patch incrementa la versión en plugin.json y package.json e imprime la nu
     assert.equal(stdout, "0.1.9");
     const plugin = JSON.parse(await readFile(join(root, "plugin.json"), "utf8"));
     const pkg = JSON.parse(
-      await readFile(join(root, "com.github.copilot/extensions/software-factory/package.json"), "utf8"),
+      await readFile(
+        join(root, "com.github.copilot/extensions/software-factory/package.json"),
+        "utf8",
+      ),
     );
     assert.equal(plugin.version, "0.1.9");
     assert.equal(pkg.version, "0.1.9");

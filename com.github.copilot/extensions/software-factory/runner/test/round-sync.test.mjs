@@ -98,7 +98,11 @@ test("syncMainCheckout stashea el estado sucio en vez de perderlo y no crashea",
   assert.equal(res.stashed, true);
   assert.equal(await sha(repo), remote);
   const stashList = await git(repo, "stash", "list");
-  assert.match(stashList.stdout, /software-factory round-sync/, "el stash lleva mensaje identificable");
+  assert.match(
+    stashList.stdout,
+    /software-factory round-sync/,
+    "el stash lleva mensaje identificable",
+  );
 });
 
 test("syncMainCheckout avisa sin crash si el directorio no es un repo o no tiene origin", async (t) => {
@@ -166,7 +170,10 @@ test("advance al cerrar round sincroniza el checkout, conserva los untracked y l
   assert.equal(out.sync.before, before);
   assert.equal(out.sync.after, remote);
   assert.equal(await sha(repo), remote);
-  assert.ok(existsSync(join(repo, ".software-factory", "state.json")), "el reset no borra .software-factory/");
+  assert.ok(
+    existsSync(join(repo, ".software-factory", "state.json")),
+    "el reset no borra .software-factory/",
+  );
   const events = await readFile(join(repo, ".software-factory", "events.log"), "utf8");
   assert.match(events, /round 2 iniciado; sync checkout:/);
   assert.ok(

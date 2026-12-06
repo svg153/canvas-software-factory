@@ -29,9 +29,12 @@ const REPO_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[\w.-]+$/;
 // Validación temprana (init): valores con "-" inicial serían parseados como flags de gh.
 export function validateInitInputs({ repo = "", project = "", projectOwner = "" } = {}) {
   const errors = [];
-  if (repo && !(REPO_RE.test(repo) && !repo.split("/")[1].startsWith("-"))) errors.push(`--repo inválido (${JSON.stringify(repo)}): usa owner/name`);
-  if (project && !PROJECT_ID_RE.test(String(project))) errors.push(`--project inválido (${JSON.stringify(project)}): usa un número o PVT_xxx`);
-  if (projectOwner && !OWNER_RE.test(projectOwner)) errors.push(`--project-owner inválido (${JSON.stringify(projectOwner)}): usa [A-Za-z0-9-]+`);
+  if (repo && !(REPO_RE.test(repo) && !repo.split("/")[1].startsWith("-")))
+    errors.push(`--repo inválido (${JSON.stringify(repo)}): usa owner/name`);
+  if (project && !PROJECT_ID_RE.test(String(project)))
+    errors.push(`--project inválido (${JSON.stringify(project)}): usa un número o PVT_xxx`);
+  if (projectOwner && !OWNER_RE.test(projectOwner))
+    errors.push(`--project-owner inválido (${JSON.stringify(projectOwner)}): usa [A-Za-z0-9-]+`);
   return errors;
 }
 
@@ -52,7 +55,16 @@ function assertRepoSlug(slug) {
 export function projectsV2Args(slug) {
   assertRepoSlug(slug);
   const [owner, name] = slug.split("/");
-  return ["api", "graphql", "-f", `owner=${owner}`, "-f", `name=${name}`, "-f", `query=${PROJECTS_V2_QUERY}`];
+  return [
+    "api",
+    "graphql",
+    "-f",
+    `owner=${owner}`,
+    "-f",
+    `name=${name}`,
+    "-f",
+    `query=${PROJECTS_V2_QUERY}`,
+  ];
 }
 
 export function parseProjectsV2(stdout) {
@@ -77,14 +89,34 @@ export async function listLinkedProjects(slug, { runGh = gh } = {}) {
 
 export function openIssuesArgs(slug) {
   assertRepoSlug(slug);
-  return ["issue", "list", "--repo", slug, "--state", "open", "--limit", "200",
-    "--json", "number,title,url,labels"];
+  return [
+    "issue",
+    "list",
+    "--repo",
+    slug,
+    "--state",
+    "open",
+    "--limit",
+    "200",
+    "--json",
+    "number,title,url,labels",
+  ];
 }
 
 export function openPullsArgs(slug) {
   assertRepoSlug(slug);
-  return ["pr", "list", "--repo", slug, "--state", "open", "--limit", "200",
-    "--json", "number,title,url,isDraft,mergeable,headRefName,statusCheckRollup"];
+  return [
+    "pr",
+    "list",
+    "--repo",
+    slug,
+    "--state",
+    "open",
+    "--limit",
+    "200",
+    "--json",
+    "number,title,url,isDraft,mergeable,headRefName,statusCheckRollup",
+  ];
 }
 
 // gh devuelve basura si falla de forma inesperada: nunca lanzamos, devolvemos [].
@@ -169,7 +201,13 @@ export async function importOpenIssues(state, { runGh = gh, persistState = async
   let imported = 0;
   for (const it of list) {
     if (known.some((k) => sameIssue(k, it))) continue;
-    state.issues.push({ title: it.title, url: it.url, number: it.number, at: new Date().toISOString(), imported: true });
+    state.issues.push({
+      title: it.title,
+      url: it.url,
+      number: it.number,
+      at: new Date().toISOString(),
+      imported: true,
+    });
     known.push(it);
     imported += 1;
   }
@@ -181,12 +219,9 @@ export function projectItemAddArgs(state, url) {
   const owner = state.project_owner || state.repo?.split("/")[0];
   if (!owner) throw new Error("Project owner is required to add an issue to a project");
   if (!OWNER_RE.test(owner)) throw new Error(`Project owner inválido: ${JSON.stringify(owner)}`);
-  if (!PROJECT_ID_RE.test(String(state.project_id))) throw new Error(`project_id inválido: ${JSON.stringify(state.project_id)}`);
-  return [
-    "project", "item-add", state.project_id,
-    "--owner", owner,
-    "--url", url,
-  ];
+  if (!PROJECT_ID_RE.test(String(state.project_id)))
+    throw new Error(`project_id inválido: ${JSON.stringify(state.project_id)}`);
+  return ["project", "item-add", state.project_id, "--owner", owner, "--url", url];
 }
 
 // Slug válido de GitHub: owner/name. Sin él, "--repo ." crearía issues en el cwd del
@@ -195,7 +230,7 @@ export function repoSlug(state) {
   if (typeof state.repo === "string" && /^[\w.-]+\/[\w.-]+$/.test(state.repo)) return state.repo;
   throw new Error(
     `El estado no tiene un repo GitHub válido (repo=${JSON.stringify(state.repo ?? null)}). ` +
-    "Configúralo con: node sf.mjs init <repo> --repo owner/name",
+      "Configúralo con: node sf.mjs init <repo> --repo owner/name",
   );
 }
 
@@ -217,13 +252,22 @@ export async function getPrBody(slug, number, { runGh = gh } = {}) {
 // fallo devuelve null y el llamador conserva lo que ya tenía (nunca bloquea).
 export async function getPrStatus(slug, number, { runGh = gh } = {}) {
   try {
-    const stdout = await runGh(["pr", "view", String(number), "--repo", slug, "--json", "state,mergedAt,headRefName"]);
+    const stdout = await runGh([
+      "pr",
+      "view",
+      String(number),
+      "--repo",
+      slug,
+      "--json",
+      "state,mergedAt,headRefName",
+    ]);
     const parsed = JSON.parse(stdout);
     if (!parsed || typeof parsed !== "object") return null;
     return {
       githubState: typeof parsed.state === "string" ? parsed.state.toUpperCase() : null,
       mergedAt: typeof parsed.mergedAt === "string" && parsed.mergedAt ? parsed.mergedAt : null,
-      head: typeof parsed.headRefName === "string" && parsed.headRefName ? parsed.headRefName : null,
+      head:
+        typeof parsed.headRefName === "string" && parsed.headRefName ? parsed.headRefName : null,
     };
   } catch {
     return null;
@@ -249,7 +293,9 @@ export function prStatusFromGh(info) {
 export async function syncPrStatuses(repoPath, { runGh = gh } = {}) {
   const current = await loadState(repoPath);
   if (!current) return { checked: 0, updated: 0 };
-  const pending = (current.prs || []).filter((p) => p && Number.isFinite(Number(p.number)) && !isClosedPr(p));
+  const pending = (current.prs || []).filter(
+    (p) => p && Number.isFinite(Number(p.number)) && !isClosedPr(p),
+  );
   if (!pending.length) return { checked: 0, updated: 0 };
   let slug;
   try {
@@ -327,27 +373,55 @@ export async function readRepoInventory(state, { runGh = gh } = {}) {
     notes: "",
   };
   try {
-    inv.issues = parseJsonArray(await runGh([
-      "issue", "list", "--repo", slug, "--state", "open", "--limit", "200",
-      "--json", "number,title,url,labels",
-    ]));
+    inv.issues = parseJsonArray(
+      await runGh([
+        "issue",
+        "list",
+        "--repo",
+        slug,
+        "--state",
+        "open",
+        "--limit",
+        "200",
+        "--json",
+        "number,title,url,labels",
+      ]),
+    );
   } catch (e) {
     inv.notes += `issue list: ${e.message}\n`;
   }
   try {
-    inv.prs = parseJsonArray(await runGh([
-      "pr", "list", "--repo", slug, "--state", "open", "--limit", "200",
-      "--json", "number,title,url,labels,reviewDecision",
-    ]));
+    inv.prs = parseJsonArray(
+      await runGh([
+        "pr",
+        "list",
+        "--repo",
+        slug,
+        "--state",
+        "open",
+        "--limit",
+        "200",
+        "--json",
+        "number,title,url,labels,reviewDecision",
+      ]),
+    );
   } catch (e) {
     inv.notes += `pr list: ${e.message}\n`;
   }
   if (state.project_id) {
     const owner = state.project_owner || slug.split("/")[0];
     try {
-      inv.project = parseProjectItems(await runGh([
-        "project", "item-list", String(state.project_id), "--owner", owner, "--format", "json",
-      ]));
+      inv.project = parseProjectItems(
+        await runGh([
+          "project",
+          "item-list",
+          String(state.project_id),
+          "--owner",
+          owner,
+          "--format",
+          "json",
+        ]),
+      );
     } catch (e) {
       inv.notes += `project item-list: ${e.message}\n`;
     }
@@ -360,14 +434,16 @@ export async function readRepoInventory(state, { runGh = gh } = {}) {
 // Transitorios: se reintentan hasta MAX_TRANSIENT_ATTEMPTS (el contador se resetea
 // tras FAILURE_TTL_MS). Deterministas (auth, validacion): se siguen saltando mientras
 // los args sean identicos, con el resultado visible en state.notes.
-const TRANSIENT_ISSUE_ERROR = /rate limit|secondary rate|temporar|try again|timed[ _-]?out|timeout|\b5\d{2}\b|\b50[234]\b|ECONN|EAI_AGAIN|ENOTFOUND|EPROTO|EPIPE|socket hang up|fetch failed|aborted|network/i;
+const TRANSIENT_ISSUE_ERROR =
+  /rate limit|secondary rate|temporar|try again|timed[ _-]?out|timeout|\b5\d{2}\b|\b50[234]\b|ECONN|EAI_AGAIN|ENOTFOUND|EPROTO|EPIPE|socket hang up|fetch failed|aborted|network/i;
 const MAX_TRANSIENT_ATTEMPTS = 3;
 const FAILURE_TTL_MS = 24 * 60 * 60 * 1000;
 
 export function isTransientIssueError(error) {
-  const msg = error && typeof error === "object"
-    ? `${error.message || ""}\n${error.stderr || ""}`
-    : String(error || "");
+  const msg =
+    error && typeof error === "object"
+      ? `${error.message || ""}\n${error.stderr || ""}`
+      : String(error || "");
   return TRANSIENT_ISSUE_ERROR.test(msg);
 }
 
@@ -383,18 +459,16 @@ function effectiveAttempts(rec, signature) {
 // `id` es una referencia local al draft y `depends_on` acepta ese id, un número de
 // issue (#12) o un título exacto; al terminar se normalizan a números reales y se
 // calculan las olas de implementación con rebuildGraph (vease graph.mjs).
-export async function createIssuesFromDraft(state, {
-  dryRun = false,
-  persistState = async () => {},
-  runGh = gh,
-} = {}) {
+export async function createIssuesFromDraft(
+  state,
+  { dryRun = false, persistState = async () => {}, runGh = gh } = {},
+) {
   const p = state.repo_path;
-  const draftRaw = await readFile(
-    `${p}/.software-factory/issues-draft.json`,
-    "utf8",
-  ).catch(() => '{"issues":[]}');
+  const draftRaw = await readFile(`${p}/.software-factory/issues-draft.json`, "utf8").catch(
+    () => '{"issues":[]}',
+  );
   const draft = JSON.parse(draftRaw);
-const known = [...state.issues];
+  const known = [...state.issues];
   const isKnown = (it) => known.some((k) => sameIssue(k, it));
   const pending = (draft.issues || []).filter((it) => it?.title && !isKnown(it));
   // Valida el slug antes de crear nada (también en dry-run): config inválida = fallo
@@ -404,15 +478,27 @@ const known = [...state.issues];
   created.failures = [];
   state.issue_failures = state.issue_failures || {};
   const labelOk = new Map();
-  const addNote = (m) => { state.notes = (state.notes || "") + `\n${m}`; };
+  const addNote = (m) => {
+    state.notes = (state.notes || "") + `\n${m}`;
+  };
   // Pre-crea cada label (idempotente con --force); si no se puede, se filtra con nota.
   const ensureLabel = async (name) => {
     if (labelOk.has(name)) return labelOk.get(name);
     let ok = false;
     if (typeof name === "string" && name && !name.startsWith("-")) {
       try {
-        await runGh(["label", "create", name, "--repo", repoSlug(state), "--force",
-          "--color", "ededed", "--description", "Created by Software Factory"]);
+        await runGh([
+          "label",
+          "create",
+          name,
+          "--repo",
+          repoSlug(state),
+          "--force",
+          "--color",
+          "ededed",
+          "--description",
+          "Created by Software Factory",
+        ]);
         ok = true;
       } catch (e) {
         addNote(`label "${name}" no se pudo crear; se omite: ${e.message}`);
@@ -428,36 +514,48 @@ const known = [...state.issues];
   let nextFakeNumber = state.issues.reduce((max, i) => Math.max(max, Number(i.number) || 0), 900);
 
   for (const it of draft.issues || []) {
-      if (!it?.title || isKnown(it)) continue;
-      // Deduplicación DENTRO de la invocación (dry y real): dos títulos iguales en el
-      // mismo draft se procesan una sola vez, no solo contra lo ya persistido.
-      known.push({ number: it.number, url: it.url, title: it.title });
-      // Adopción de trabajo YA abierto: si el ítem del draft trae un `number` real, NO se
-      // crea (existiría duplicado); se registra en state.issues para que `implement` lo
-      // tome como tarea y se añada al Project. Así la fábrica continúa un repo "a medias".
-      const adoptNum = Number(it.number);
-      if (Number.isInteger(adoptNum) && adoptNum > 0) {
-        const url = (typeof it.url === "string" && it.url) || `https://github.com/${repoSlug(state)}/issues/${adoptNum}`;
-        if (dryRun) {
-          created.push({ title: it.title, url, number: adoptNum, adopted: true, dry: true });
-          continue;
-        }
-        state.issues.push({ title: it.title, url, number: adoptNum, adopted: true, at: new Date().toISOString() });
-        await persistState();
-        await logAndAdd(state, url, runGh);
-        await persistState();
-        created.push({ title: it.title, url, number: adoptNum, adopted: true });
+    if (!it?.title || isKnown(it)) continue;
+    // Deduplicación DENTRO de la invocación (dry y real): dos títulos iguales en el
+    // mismo draft se procesan una sola vez, no solo contra lo ya persistido.
+    known.push({ number: it.number, url: it.url, title: it.title });
+    // Adopción de trabajo YA abierto: si el ítem del draft trae un `number` real, NO se
+    // crea (existiría duplicado); se registra en state.issues para que `implement` lo
+    // tome como tarea y se añada al Project. Así la fábrica continúa un repo "a medias".
+    const adoptNum = Number(it.number);
+    if (Number.isInteger(adoptNum) && adoptNum > 0) {
+      const url =
+        (typeof it.url === "string" && it.url) ||
+        `https://github.com/${repoSlug(state)}/issues/${adoptNum}`;
+      if (dryRun) {
+        created.push({ title: it.title, url, number: adoptNum, adopted: true, dry: true });
         continue;
       }
-      const wanted = Array.isArray(it.labels) ? it.labels : [];
-      const usable = dryRun ? wanted : [];
-      if (!dryRun) for (const l of wanted) if (await ensureLabel(l)) usable.push(l);
-      const labels = usable.flatMap((l) => ["--label", l]);
+      state.issues.push({
+        title: it.title,
+        url,
+        number: adoptNum,
+        adopted: true,
+        at: new Date().toISOString(),
+      });
+      await persistState();
+      await logAndAdd(state, url, runGh);
+      await persistState();
+      created.push({ title: it.title, url, number: adoptNum, adopted: true });
+      continue;
+    }
+    const wanted = Array.isArray(it.labels) ? it.labels : [];
+    const usable = dryRun ? wanted : [];
+    if (!dryRun) for (const l of wanted) if (await ensureLabel(l)) usable.push(l);
+    const labels = usable.flatMap((l) => ["--label", l]);
     const args = [
-      "issue", "create",
-      "--repo", repoSlug(state),
-      "--title", it.title,
-      "--body", it.body || "",
+      "issue",
+      "create",
+      "--repo",
+      repoSlug(state),
+      "--title",
+      it.title,
+      "--body",
+      it.body || "",
       ...labels,
     ];
     if (dryRun) {
@@ -475,8 +573,11 @@ const known = [...state.issues];
       const attempts = effectiveAttempts(prev, signature);
       if (!prev.transient || attempts >= MAX_TRANSIENT_ATTEMPTS) {
         created.failures.push({
-          title: it.title, error: prev.error, skipped: true,
-          transient: !!prev.transient, attempts,
+          title: it.title,
+          error: prev.error,
+          skipped: true,
+          transient: !!prev.transient,
+          attempts,
         });
         continue;
       }
@@ -489,17 +590,24 @@ const known = [...state.issues];
       const match = /^https?:\/\/\S+\/issues\/(\d+)\/?$/i.exec(url);
       number = match ? Number(match[1]) : NaN;
       if (!Number.isFinite(number)) {
-        throw new Error(`salida de gh issue create no utilizable para "${it.title}": ${JSON.stringify(String(url).slice(0, 200))}`);
+        throw new Error(
+          `salida de gh issue create no utilizable para "${it.title}": ${JSON.stringify(String(url).slice(0, 200))}`,
+        );
       }
     } catch (e) {
       const transient = isTransientIssueError(e);
       const attempts = effectiveAttempts(state.issue_failures[it.title], signature) + 1;
       state.issue_failures[it.title] = {
-        signature, error: e.message, transient, attempts,
+        signature,
+        error: e.message,
+        transient,
+        attempts,
         last_at: new Date().toISOString(),
       };
       created.failures.push({ title: it.title, error: e.message, transient, attempts });
-      addNote(`issue create failed for "${it.title}" (${transient ? `transitorio, intento ${attempts}/${MAX_TRANSIENT_ATTEMPTS}` : "determinista"}): ${e.message}`);
+      addNote(
+        `issue create failed for "${it.title}" (${transient ? `transitorio, intento ${attempts}/${MAX_TRANSIENT_ATTEMPTS}` : "determinista"}): ${e.message}`,
+      );
       await persistState();
       continue;
     }
@@ -522,7 +630,9 @@ const known = [...state.issues];
   const graph = rebuildGraph(state);
   if (graph.dropped.length) {
     for (const d of graph.dropped) {
-      addNote(`dependencia descartada en #${d.issue}: ${JSON.stringify(d.ref)}${d.cycle ? " (ciclo roto)" : ""}`);
+      addNote(
+        `dependencia descartada en #${d.issue}: ${JSON.stringify(d.ref)}${d.cycle ? " (ciclo roto)" : ""}`,
+      );
     }
     await persistState();
   }
@@ -547,16 +657,37 @@ async function logAndAdd(state, url, runGh = gh) {
 // Project V2 normal (sus estados por defecto Backlog/Todo/In Progress/In Review/
 // Done equivalen al template kanban), lo enlazamos al repo y lo guardamos en el
 // state como project_id. Todo lo que falle aquí es blando: se anota, nunca rompe.
-export async function createProjectBoard(state, { runGh = gh, persistState = async () => {} } = {}) {
-  if (state.project_id) return { created: false, project_id: state.project_id, url: state.project_url || null };
+export async function createProjectBoard(
+  state,
+  { runGh = gh, persistState = async () => {} } = {},
+) {
+  if (state.project_id)
+    return { created: false, project_id: state.project_id, url: state.project_url || null };
   const owner = state.project_owner || state.repo?.split("/")[0];
-  if (!owner || !OWNER_RE.test(owner)) throw new Error("No hay owner válido para crear el Project (define repo con sf.mjs init --repo owner/name)");
+  if (!owner || !OWNER_RE.test(owner))
+    throw new Error(
+      "No hay owner válido para crear el Project (define repo con sf.mjs init --repo owner/name)",
+    );
   const title = `Software Factory — ${state.repo || owner}`;
-  const out = await runGh(["project", "create", "--owner", owner, "--title", title, "--format", "json"]);
+  const out = await runGh([
+    "project",
+    "create",
+    "--owner",
+    owner,
+    "--title",
+    title,
+    "--format",
+    "json",
+  ]);
   let data;
-  try { data = JSON.parse(out); } catch { throw new Error(`salida de gh project create no utilizable: ${String(out).slice(0, 120)}`); }
+  try {
+    data = JSON.parse(out);
+  } catch {
+    throw new Error(`salida de gh project create no utilizable: ${String(out).slice(0, 120)}`);
+  }
   const number = Number(data?.number);
-  if (!Number.isFinite(number)) throw new Error("gh project create no devolvió un número de Project válido");
+  if (!Number.isFinite(number))
+    throw new Error("gh project create no devolvió un número de Project válido");
   state.project_id = String(number);
   state.project_pvt_id = data.id || null;
   state.project_url = data.url || null;
@@ -582,9 +713,18 @@ export const CLOSING_BOARD_STATUSES = new Set(["Done"]);
 // Sincroniza el estado kanban de cada issue con el board. `edits` es una lista
 // {url, status}; item-edit resuelve el item por URL y el campo por nombre, así
 // que no necesitamos el pvt id del item. Los fallos se recogen, no lanzan.
-export async function syncProjectStatuses(state, edits, { runGh = gh, allowClosingStatuses = true } = {}) {
+export async function syncProjectStatuses(
+  state,
+  edits,
+  { runGh = gh, allowClosingStatuses = true } = {},
+) {
   const owner = state.project_owner || state.repo?.split("/")[0];
-  if (!state.project_id || !owner) return { updated: 0, failures: [{ error: "no hay project_id/owner; crea el board primero" }], skipped: 0 };
+  if (!state.project_id || !owner)
+    return {
+      updated: 0,
+      failures: [{ error: "no hay project_id/owner; crea el board primero" }],
+      skipped: 0,
+    };
   const wanted = new Set(BOARD_STATUS_OPTIONS);
   let updated = 0;
   let skipped = 0;
@@ -597,11 +737,17 @@ export async function syncProjectStatuses(state, edits, { runGh = gh, allowClosi
     }
     try {
       await runGh([
-        "project", "item-edit", state.project_id,
-        "--owner", owner,
-        "--url", url,
-        "--field", "Status",
-        "--value", status,
+        "project",
+        "item-edit",
+        state.project_id,
+        "--owner",
+        owner,
+        "--url",
+        url,
+        "--field",
+        "Status",
+        "--value",
+        status,
       ]);
       updated += 1;
     } catch (e) {
