@@ -726,6 +726,8 @@ async function cmdPr() {
   const target = existing || entry;
   let mapping = { ok: true, warning: null, closes: [], expected: null };
   let bodyRead = false;
+  // #369: body del PR para la deteccion de keyword de cierre; null = no legible.
+  let prBody = null;
   try {
     const slug = /^[\w.-]+\/[\w.-]+$/.test(state.repo || "") ? state.repo : null;
     if (slug) {
@@ -734,6 +736,7 @@ async function cmdPr() {
       // previo; con null el warning persiste (fallos transitorios de gh).
       if (typeof body === "string") {
         bodyRead = true;
+        prBody = body;
         mapping = validateTaskPrMapping(t, body, slug);
       }
     }
