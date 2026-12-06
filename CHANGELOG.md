@@ -42,6 +42,12 @@
   falla `fetch`/`reset`. `--dry-run` no ejecuta git: anuncia `sync.planned` en la preview.
   Tests en `runner/test/round-sync.test.mjs` (9 casos con repos git temporales offline).
 
+- **Triage de deuda round 3 documentado (#207)**: `docs/triage-round3.md` registra las decisiones
+  fechadas sobre los 5 PRs grandes abiertos (#123/#139/#196 cerrados como cubiertos por main;
+  #146/#149 keep-rebase), la issue #194 (cerrada, orden 17/17 ejecutado) y la serie Graph-first
+  #162–#182 (15 candidatas round 4 etiquetadas `round-4-candidate`, 6 contenedores cerrados como
+  tracking). Los comentarios de decisión ya están publicados en GitHub con fecha 2026-12-05.
+
 ### Fixed
 
 - **syncMainCheckout no destruye trabajo local (#367)**: `syncMainCheckout()` en
