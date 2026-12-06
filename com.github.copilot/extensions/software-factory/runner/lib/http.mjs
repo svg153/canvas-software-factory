@@ -43,9 +43,27 @@ async function readJsonBody(req) {
 
 const SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",
-  "Content-Security-Policy":
-    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors *",
 };
+
+// #188: CSP con nonce por request en script-src (ya no 'unsafe-inline').
+// style-src conserva 'unsafe-inline' JUSTIFICADO por escrito: index.html usa
+// atributos inline style="" (2 ocurrencias); moverlos a styles.css es trabajo
+// de una issue aparte. frame-ancestors restringido a 'self' (antes *): el
+// canvas no debe poder incrustarse en otros orígenes.
+const buildCsp = (nonce) =>
+  `default-src 'self'; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'`;
+
+// #188: asigna el nonce del request a los scripts inline (sin src). Los
+// externos (src=...) quedan cubiertos por 'self'; los que ya traen nonce
+// explícito no se tocan. La regex tolera '>' dentro de valores entrecomillados
+// y no toca <script/> autocerrados; el salto por atributo ancla el nombre real
+// (data-src=... NO cuenta como src=).
+const nonceInlineScripts = (html, nonce) =>
+  html.replace(/<script\b((?:"[^"]*"|'[^']*'|[^>'"])*)>/gi, (m, attrs) =>
+    attrs.trimEnd().endsWith("/") || /(?:^|\s)(?:src|nonce)\s*=/i.test(attrs)
+      ? m
+      : `<script${attrs} nonce="${nonce}">`,
+  );
 
 export function createFactoryServer({
   extensionDir,
@@ -71,7 +89,11 @@ export function createFactoryServer({
     try {
       const u = new URL(origin);
       // Mismo criterio que hostAllowed: Origin sin puerto (default :80 tras proxy) vale por hostname.
-      return u.protocol === "http:" && allowed.has(u.hostname.toLowerCase()) && (u.port === "" || Number(u.port) === port);
+      return (
+        u.protocol === "http:" &&
+        allowed.has(u.hostname.toLowerCase()) &&
+        (u.port === "" || Number(u.port) === port)
+      );
     } catch {
       return false;
     }
@@ -86,15 +108,19 @@ export function createFactoryServer({
     return timingSafeEqual(Buffer.from(header, "utf8"), Buffer.from(actionToken, "utf8"));
   };
   const server = createServer(async (req, res) => {
+    // #188: nonce por request, distinto en cada respuesta HTML.
+    const cspNonce = randomBytes(16).toString("base64");
     const writeHead = res.writeHead.bind(res);
     res.writeHead = (status, ...rest) => {
       for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
+      res.setHeader("Content-Security-Policy", buildCsp(cspNonce));
       return writeHead(status, ...rest);
     };
     try {
       const serverPort = req.socket.localPort;
       if (!hostAllowed(req.headers.host, serverPort)) return deny(res, 403, "sf_host_no_permitido");
-      if (req.headers.origin && !originAllowed(req.headers.origin, serverPort)) return deny(res, 403, "sf_origen_no_permitido");
+      if (req.headers.origin && !originAllowed(req.headers.origin, serverPort))
+        return deny(res, 403, "sf_origen_no_permitido");
       const requestUrl = new URL(req.url, "http://127.0.0.1");
       const path = requestUrl.pathname;
       let repoDir;
@@ -111,8 +137,9 @@ export function createFactoryServer({
 
       if (req.method === "GET" && path === "/") {
         const html = await readFile(join(extensionDir, "index.html"), "utf8");
+        // #188: scripts inline reciben el nonce del request; los externos van con 'self'.
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-        res.end(html);
+        res.end(nonceInlineScripts(html, cspNonce));
         return;
       }
       if (req.method === "GET" && path === "/token") {
@@ -124,7 +151,8 @@ export function createFactoryServer({
         // sin Sec-Fetch-Site (webviews antiguos, proxies que recortan cabeceras) deben enviar
         // Origin valido o no parecer navegador; la UA es falsificable, esto no es la frontera.
         if (fetchSite === "cross-site") return deny(res, 403, "sf_origen_no_permitido");
-        if (!fetchSite && looksLikeBrowser && !req.headers.origin) return deny(res, 403, "sf_origen_no_permitido");
+        if (!fetchSite && looksLikeBrowser && !req.headers.origin)
+          return deny(res, 403, "sf_origen_no_permitido");
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         res.end(JSON.stringify({ token: actionToken }));
         return;
@@ -133,8 +161,11 @@ export function createFactoryServer({
       if (needsToken) {
         // /events lo consume EventSource, que no puede enviar cabeceras: acepta ?token=.
         // Riesgo aceptado: solo localhost, Host/Origin validados y el token puede quedar en historial/logs locales.
-        const supplied = req.headers[ACTION_TOKEN_HEADER] ?? (path === "/events" ? requestUrl.searchParams.get("token") : undefined);
-        if (!tokenOk(supplied)) return deny(res, path === "/action" ? 403 : 401, "sf_csrf_token_invalido");
+        const supplied =
+          req.headers[ACTION_TOKEN_HEADER] ??
+          (path === "/events" ? requestUrl.searchParams.get("token") : undefined);
+        if (!tokenOk(supplied))
+          return deny(res, path === "/action" ? 403 : 401, "sf_csrf_token_invalido");
       }
       if (req.method === "GET" && (path === "/ui.mjs" || path === "/app.mjs")) {
         res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
@@ -144,14 +175,30 @@ export function createFactoryServer({
       // R3 (#105): la UI (ui.mjs) importa runner/lib/graph.mjs como módulo puro.
       // Ruta fija (sin interpolación de user input): mismo criterio que /ui.mjs.
       if (req.method === "GET" && path === "/runner/lib/graph.mjs") {
-        res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" });
+        res.writeHead(200, {
+          "Content-Type": "text/javascript; charset=utf-8",
+          "Cache-Control": "no-store",
+        });
         res.end(await readFile(join(extensionDir, "runner", "lib", "graph.mjs"), "utf8"));
+        return;
+      }
+      // #169: graph.mjs importa sub-issues.mjs (isContainerType) como módulo puro. Se
+      // sirve con la misma ruta fija y criterio de mínimo privilegio que graph.mjs.
+      if (req.method === "GET" && path === "/runner/lib/sub-issues.mjs") {
+        res.writeHead(200, {
+          "Content-Type": "text/javascript; charset=utf-8",
+          "Cache-Control": "no-store",
+        });
+        res.end(await readFile(join(extensionDir, "runner", "lib", "sub-issues.mjs"), "utf8"));
         return;
       }
       // R1: hoja de estilos externa (antes CSS inline en index.html). Solo este archivo:
       // ninguna otra ruta de assets se sirve (mismo criterio de mínimo privilegio que /ui.mjs).
       if (req.method === "GET" && path === "/styles.css") {
-        res.writeHead(200, { "Content-Type": "text/css; charset=utf-8", "Cache-Control": "no-store" });
+        res.writeHead(200, {
+          "Content-Type": "text/css; charset=utf-8",
+          "Cache-Control": "no-store",
+        });
         res.end(await readFile(join(extensionDir, "styles.css"), "utf8"));
         return;
       }
@@ -166,12 +213,15 @@ export function createFactoryServer({
       // graph.mjs). GET de lectura: mismo token que /state.
       if (req.method === "GET" && (path === "/board" || path === "/graph" || path === "/order")) {
         ensureWatch(repoDir);
-        const state = await readState(repoDir) || {};
+        const state = (await readState(repoDir)) || {};
         let payload;
         if (path === "/board") {
           const closedRaw = requestUrl.searchParams.get("closed") || "";
           const closed = new Set(
-            closedRaw.split(",").map((s) => Number(s.trim())).filter((n) => Number.isFinite(n)),
+            closedRaw
+              .split(",")
+              .map((s) => Number(s.trim()))
+              .filter((n) => Number.isFinite(n)),
           );
           payload = deriveBoard(state, closed.size ? closed : undefined);
         } else if (path === "/graph") {
@@ -197,7 +247,8 @@ export function createFactoryServer({
       }
       if (req.method === "POST" && path === "/action") {
         // Defensa en profundidad (main): un POST cross-site nunca debe actuar, aunque lleve token.
-        if (req.headers["sec-fetch-site"] === "cross-site") return deny(res, 403, "sf_origen_no_permitido");
+        if (req.headers["sec-fetch-site"] === "cross-site")
+          return deny(res, 403, "sf_origen_no_permitido");
         const body = await readJsonBody(req);
         const result = await applyAction(repoDir, body.actionName, body.input || {});
         res.writeHead(200, { "Content-Type": "application/json" });
@@ -220,7 +271,9 @@ export function createFactoryServer({
       }
       res.writeHead(status, { "Content-Type": "application/json" });
       const message = ownCode ? String(error?.message || "").slice(0, 300) : "";
-      res.end(JSON.stringify(message && message !== code ? { error: code, message } : { error: code }));
+      res.end(
+        JSON.stringify(message && message !== code ? { error: code, message } : { error: code }),
+      );
     }
   });
   return server;

@@ -47,9 +47,12 @@ export function defaultState(repoPath, opts = {}) {
     phase: "discover",
     tasks: [],
     issues: [],
-    // PRs abiertas por la fábrica, registradas con `sf pr <repo> <taskId> <url>`:
-    // { number, url, round, task_id, recorded_at }. alimenta el work order de
-    // feedback de la fase implement (un pase por PR y round; vacio = fase auto-skip).
+    // PRs registrados por la fábrica con `sf pr <repo> <taskId> <url>`:
+    // { number, url, round, task_id, recorded_at, status, head? }. `status`
+    // (open|merged|closed) lo sincroniza gh pr view (lib/gh.mjs syncPrStatuses)
+    // y `head` es la rama real del PR cuando gh la devuelve. alimenta el work
+    // order de feedback de la fase implement (un pase por PR y round; vacio =
+    // fase auto-skip). Los PRs merged/closed no cuentan como trabajo pendiente.
     prs: [],
     // Ideas del usuario ("vocal ideas"): cada una es una semilla que la próxima
     // fase plan descompone en 1+ issues. Ciclo: new -> planned (al salir de plan)
@@ -57,7 +60,8 @@ export function defaultState(repoPath, opts = {}) {
     seeds: [],
     // Ingesta del repo: snapshot mecánico (gh) del trabajo YA abierto — issues y PRs
     // abiertas y items del Project — para que un repo "a medias" continúe de forma
-    // autónoma. Lo rellena `sf.mjs intake`; null = aún sin ingesta.
+    // autónoma. Lo rellena `sf.mjs intake` y también se refresca automáticamente al
+    // entrar en cada fase (#267, con --no-intake para omitirlo); null = aún sin ingesta.
     inventory: null,
     updated_at: nowIso(),
   };
@@ -221,6 +225,11 @@ export function openTasks(state, phase = state.phase) {
     (t) => t.phase === phase && t.status !== "done" && t.status !== "failed",
   );
 }
+
+// #266: statuses terminales de un PR en state.prs. Un PR merged/closed no es
+// trabajo pendiente: pendingPrs (feedback) y syncPrStatuses lo excluyen.
+export const CLOSED_PR_STATUSES = new Set(["merged", "closed"]);
+export const isClosedPr = (pr) => !!pr && CLOSED_PR_STATUSES.has(String(pr.status ?? ""));
 
 export function failedTasks(state, phase = state.phase, round = state.round) {
   return state.tasks.filter((t) => t.phase === phase && t.round === round && t.status === "failed");
