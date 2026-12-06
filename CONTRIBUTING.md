@@ -7,8 +7,9 @@
    runtime dependencies beyond Node 20+):
    - `npm test` in `com.github.copilot/extensions/software-factory`
    - `npm audit --audit-level=high` in `com.github.copilot/extensions/software-factory`
-     (CI runs this too; a `package-lock.json` is generated on the fly when absent —
-     do not commit it)
+     (CI runs this too; that directory now ships a committed `package-lock.json`
+     (#208) — do not delete it; the root E2E `package.json` intentionally stays
+     lockfile-free, see "Reproducibility" below)
    - `node --check` on every `.mjs` under `com.github.copilot` and `tools`
    - `node tools/check-external-layout.mjs`
    - `pwsh -NoProfile -File tests/install-tests.ps1`
@@ -103,7 +104,9 @@ Settings are not managed from code. Configure once under _Settings → Rules →
 
 ## Reproducibility
 
-The extension declares `engines.node >= 20`. No `package-lock.json` is committed on
-purpose: the only dependency (`@github/copilot-sdk`) is pinned to an exact version and
-the runner itself uses only Node built-ins. CI therefore runs `npm test` without an
-install step.
+The extension declares `engines.node >= 20`. Since #208 the extension and `desktop`
+ship a committed `package-lock.json` (lockfileVersion 3) so Dependabot can propose
+security updates for their dependencies (`.github/dependabot.yml`, groups
+`patch-updates` and `security-updates`). The root `package.json` (E2E/Playwright only)
+still has no committed lockfile on purpose: CI runs `npm install` on the fly for its
+disposable E2E toolchain, and the runner itself uses only Node built-ins.

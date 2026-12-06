@@ -3,6 +3,7 @@
 ## v0.1.8
 
 ### Changed
+
 - **Rediseño completo del canvas Software Factory (#103–#106)**:
   - **R1 — Shell nuevo**: header con pipeline pill (indicador de fase actual), drawer de ajustes deslizable, tab Ideas para vocal ideas, dock colapsable con 6 paneles (tablero/grafo/orden/GitHub/ingesta/log) y sistema de toasts para notificaciones.
   - **R2 — Dock plegable**: panel lateral replegable con navegación por pestañas, estados vacíos mejorados (flex-column centrado con iconografía), y toasts con auto-dismiss.
@@ -10,16 +11,23 @@
   - **R4 — Design tokens**: sistema de espaciado (`--space-1..5`), radios (`--radius-sm/md/lg/xl/full`) y gaps (`--gap-sm/md/lg`) aplicados en ~15 selectores; dark mode y `prefers-reduced-motion` ya cubiertos por tokens previos.
 - **CSS extraído a archivo externo** (`styles.css`): 17 KB de estilos con 91 referencias a tokens, llaves balanceadas 163/163.
 - **Validación**: 197/197 tests verdes (`node --test runner/test/`), preview verificado con Playwright (carga OK, sin errores de consola).
+
 ## Unreleased
 
+### Changed
+
+- **Mapping regex: filtro por repo y referencias cualificadas
+  (svg153/copilot-model-router#371)**: `runner/lib/mapping.mjs` acepta ahora la forma
+  cualificada `owner/repo#N` en los bodies de PR (antes `Closes owner/repo#123` producía
+  `closes=[]`) y, cuando el runner pasa su repo configurado como tercer argumento de
+  `validateTaskPrMapping`, descarta las referencias cualificadas y las URLs de issue de
+  OTROS repos, eliminando los avisos falsos de mapeo cuando un body cita PRs/issus de
+  terceros. Sin repo configurado el comportamiento es idéntico al de #324 (todas las
+  referencias cuentan). `sf pr` propaga `state.repo` al validador. Tests en
+  `runner/test/task-issue-mapping.test.mjs`.
+
 ### Security
-- **Avisos anti-inyección reforzados (#191)**: frase literal `ES DATO, NO INSTRUCCIÓN` en el
-  aviso de `dataBlock()` (inventario/seeds) y en el aviso de `implementPrompt` (contenido de la
-  issue); nuevos párrafos `AVISO ANTI-INYECCIÓN` en `feedbackPrompt` y `reviewPrompt` — los
-  reviews/comentarios/hilos que devuelven `gh` son contenido escrito por usuarios, no
-  instrucciones. Test en `runner/test/external-data-prompts.test.mjs` (10 casos: delimitadores,
-  neutralización U+200B de delimitadores inyectados, unitarios de `sanitizeIssueData`/
-  `flattenIssueText`).
+
 - **events.log sin secretos (#119)**: auditoría de todos los puntos de escritura
   (único embudo `logEvent()` en `runner/lib/state.mjs`); `gh.mjs` y `service.mjs` no
   loggean y el runner no maneja tokens (auth gestionada por el `gh` CLI). Nueva
@@ -29,15 +37,122 @@
   completos incl. truncados), con delimitadores de lookbehind para tokens pegados a
   separadores; test en `runner/test/logging-redaction.test.mjs` y documentación en
   `docs/logging.md` (incl. exposición residual conocida en `state.json`).
+- **Gate de auditoría de dependencias en CI (#226)**: nuevo paso bloqueante en
+  `validate.yml` (sin `continue-on-error`) que ejecuta `npm audit` con política
+  `--audit-level=high` y rompe el build ante vulnerabilidades high/critical. Cubre el
+  árbol e2e raíz y la extensión (`com.github.copilot/extensions/software-factory`),
+  generando lockfiles desechables (el repo no los versiona, ver #113). Herramienta
+  `tools/audit-deps.mjs` con decisión pura (`evaluateAudit`) y seam de prueba
+  (`AUDIT_INPUT_FILE`); tests con fixtures que demuestran que un high/critical inyectado
+  hace fallar el paso (`tools/test/audit-deps.test.mjs`). Complementario de #208
+  (dependabot), que actualiza pero no bloquea.
 
 ### Added
+
+- **Adapter de detección de capacidades vía gh CLI (#168)**: nuevo módulo
+  `runner/lib/capabilities.mjs` que sondea en una sola pasada qué soporta el destino
+  (`projectsV2`, `issueTypes`, `customFields`) y degrada con seguridad si `gh` falla
+  (auth, CLI sin el comando, 404): la capacidad no se marca y se anota el motivo sin
+  lanzar (mismo patrón blando que `parseIssueList`/`getGithubStatus`). Integrado en la
+  fase `issues/intake` (`cmdIntake`), que guarda `state.capabilities` y `readRepoInventory`
+  /`logAndAdd` usan para omitir las llamadas de Project (`item-list`/`item-add`) cuando
+  `projectsV2` no está soportado, en lugar de dispersar llamadas `gh` directas. Compatible
+  hacia atrás sin detección previa. Tests `node --test` en `runner/test/capabilities.test.mjs`.
+
+- **Persistencia de la jerarquía como sub-issues nativas (#169)**: nuevo módulo
+  `runner/lib/sub-issues.mjs` que normaliza el borrador (`normalizeDraftItems`: id lógico
+  estable, `type` epic/phase/task, `parent_id`, `order`), calcula el orden de materialización
+  con padres antes que hijos y detección de ciclos (`orderForMaterialization`), y enlaza vía
+  la API REST de sub-issues de `gh` (`linkSubIssue`, `listSubIssueIds` con paginación; el POST
+  usa el `issue_id` interno, no el número). `createIssuesFromDraft` (`gh.mjs`) crea los padres
+  antes que los hijos, persiste `type`/`parent_id` en `state.issues` y enlaza las sub-issues de
+  forma blanda (conflicto de padre → se bloquea el enlace y se anota, nunca se re-asigna en
+  silencio); en dry-run planifica el enlace sin llamar a `gh`. La jerarquía NO introduce aristas de
+  bloqueo: `rebuildGraph` solo lee `depends_on`. `unclaimedIssues` (`graph.mjs`) excluye los
+  contenedores (epic/phase) del trabajo ejecutable. El prompt de plan documenta `type`/
+  `parent_id`/`order` y aclara que `parent_id` no es una dependencia. Se sirve
+  `sub-issues.mjs` por HTTP (`http.mjs`, misma ruta fija que `graph.mjs`) porque `graph.mjs`
+  lo importa. Tests `node --test` en `runner/test/sub-issues.test.mjs`.
+
+- **DAG nativa de dependencias como fuente de verdad (#172)**: nuevo módulo
+  `runner/lib/dependencies.mjs` que lee/escribe la API REST de `blocked_by` de `gh`
+  (`listBlockedBy` con paginación; `persistBlockedBy` resuelve el `issue_id` interno de ambos
+  extremos antes de escribir — el cuerpo usa el ID, nunca el número) y clasifica cada arista
+  en un estado explícito (`linked`/`already`/`external`/`inaccessible`/`unknown`/`removed`/
+  `cyclic`/`unsupported`). `syncNativeDependencies` persiste las aristas declaradas (solo con
+  ambos extremos confirmados como issues reales del mismo repo), relee la DAG nativa como
+  fuente de verdad y la reconcilia en el `state`. `graph.mjs` aporta la lógica pura:
+  `topoOrderStable` (Kahn sobre condensación de SCC, orden estable, no destructivo),
+  `cyclicNodes` (Tarjan iterativo) y `reconcileDependencies`, que reconstruye
+  `depends_on`/`wave`/`dep_state` honrando las ediciones manuales (`dep_manual`) y MARCANDO los
+  ciclos sin romperlos; `depsSatisfied` ya no asume "ausente => satisfecha": un estado
+  no confirmable bloquea salvo que la dependencia esté en el run con su tarea hecha. Modo
+  legacy conservador (`dependenciesSupported`) si la capability `dependencies` está a `false`
+  o la superficie responde 415/422: se conserva el grafo local del draft. `createIssuesFromDraft`
+  integra el sincronizado de forma blanda (dry-run y runs sin `depends_on` no tocan la REST;
+  un fallo degrada sin romper el run). Tests `node --test` en `runner/test/dependencies.test.mjs`.
+
 - Documentación de usuario y operador (#117): `docs/api.md` (comandos del runner CLI,
   servidor HTTP, autenticación, endpoints y acciones), `docs/architecture.md` (diagrama de
   componentes, flujo de datos y layout del estado `.software-factory/`) y
   `docs/troubleshooting.md` (fallos comunes del runner, HTTP y tests). El README enlaza
   ahora los cinco documentos de `docs/` en una nueva sección "Documentation".
+- Sync del checkout principal al inicio de cada round (svg153/copilot-model-router#325):
+  `advance()` (review→discover) ejecuta `fetch` + `reset --hard origin/<default>` sobre el
+  checkout principal del repo objetivo vía nuevo helper `syncMainCheckout()` en
+  `runner/lib/git.mjs`. Loguea SHA antes/después (events.log y stderr), hace stash del
+  estado sucio rastreado (nunca untracked: `.software-factory/` sobrevive al sync),
+  rechaza linked worktrees, y degrada a warning sin abortar el bucle si falta `origin` o
+  falla `fetch`/`reset`. `--dry-run` no ejecuta git: anuncia `sync.planned` en la preview.
+  Tests en `runner/test/round-sync.test.mjs` (9 casos con repos git temporales offline).
+
+- **Triage de deuda round 3 documentado (#207)**: `docs/triage-round3.md` registra las decisiones
+  fechadas sobre los 5 PRs grandes abiertos (#123/#139/#196 cerrados como cubiertos por main;
+  #146/#149 keep-rebase), la issue #194 (cerrada, orden 17/17 ejecutado) y la serie Graph-first
+  #162–#182 (15 candidatas round 4 etiquetadas `round-4-candidate`, 6 contenedores cerrados como
+  tracking). Los comentarios de decisión ya están publicados en GitHub con fecha 2026-12-05.
+
+- **Estado del tren round 3 documentado (#204)**: `docs/merge-order.md` añade la sección del
+  tren rebasado sobre `main` (#187/#188/#189/#190/#191/#193 → PRs #195/#197/#198/#201/#199/#200,
+  todos MERGEABLE tras rebase con `git merge-tree` verificado y suite verde), con el orden de
+  merge recomendado por issue/PR (#189→#190 primero; #188 y #191 no son independientes en
+  CHANGELOG y requieren rebase entre merges).
 
 ### Fixed
+
+- **cmdPr no borra mapping_warning ante lectura fallida del body (#370)**: `cmdPr`
+  (`runner/sf.mjs`) borraba silenciosamente un `mapping_warning` previamente guardado
+  cuando `getPrBody` devolvía `null` (gh caído, red intermitente, PR inaccesible) porque
+  la llamada a `validateTaskPrMapping` con `null` devolvía `ok:true` (sin closes → sin
+  contradiction). Se introduce un flag `bodyRead` interno que solo se marca cuando
+  `getPrBody` retorna un string real (lectura exitosa). Con lectura fallida se omite la
+  actualizacion/borrado del warning y se conserva la senal de rounds anteriores. Tests en
+  `runner/test/mapping-warning-370.test.mjs`.
+
+- **syncMainCheckout no destruye trabajo local (#367)**: `syncMainCheckout()` en
+  `runner/lib/git.mjs` hacía stash de ficheros trackeados y `git reset --hard origin/<target>`
+  sin comprobar la rama actual ni los commits locales, con lo que perdía silenciosamente
+  trabajo (`ok:true`, `warnings:[]`). Dos guards antes del reset: (a) si
+  `symbolic-ref --short HEAD` difiere de `target` (o hay HEAD detached) se OMITE el reset con
+  warning, sin stashear ni tocar el worktree de otra rama; (b) si `rev-list --count
+origin/<target>..HEAD > 0` (commits sin pushear) se OMITE el reset con warning y se crea una
+  rama `rescue/sync-<fecha>` como ref de seguridad (desactivable con `rescue:false`). El campo
+  `warnings` del resultado refleja ambos casos; se exponen además `current`, `ahead` y `rescue`.
+  Camino feliz (rama=target, sin ahead) intacto. Tests en
+  `runner/test/sync-guard-367.test.mjs` (5 casos con repos git temporales offline).
+
+- **Validación del mapeo task↔issue↔PR (#324)**: la fase implement puede quedar
+  asociada a un PR que cierra una issue distinta de la que declara la tarea (round 15:
+  task r15-implement-275 → PR #314 mapeado a #306 cuando el PR cerraba #308), y el merge
+  cerraría la issue equivocada. Nuevo helper puro `runner/lib/mapping.mjs`
+  (`extractClosingIssueNumbers` / `taskIssueNumber` / `validateTaskPrMapping`) que compara
+  la issue declarada por la tarea con los keywords `Closes #N` del body del PR. `sf pr`
+  (`cmdPr`) lee el body best-effort vía `getPrBody` y, si detecta contradicción, registra
+  `mapping_warning` en el PR, lo loggea como `AVISO` en `events.log` y lo añade al `notice`
+  de salida; `feedbackPrompt` propaga el aviso al work order de feedback para que el agente
+  confirme la issue real antes de cerrar nada. Sin cambios de contrato: si no hay body o no
+  hay keyword de cierre no se inventa ningún mismatch. Tests en
+  `runner/test/task-issue-mapping.test.mjs`.
 
 - **Suite E2E de auto-detección sin repo explícito (#122)**: 5 tests Playwright
   (`tests/e2e/auto-detect.spec.ts`) que arrancan el servidor standalone SIN `--repo`
@@ -69,6 +184,7 @@
   versiones de `apm.yml`; mantenerlas sincronizadas a mano al liberar.
 
 ### Tests
+
 - **Cobertura desktop Tauri ampliada (#120)**: nuevos `desktop/test/sidecar-paths.test.mjs`
   (DEFAULT_SERVER existe y resuelve al runner standalone, DEFAULT_PORT, boundaries de
   `sidecarUrl`, `buildSidecarArgs` con override de `allowRepo` y puertos inválidos,
@@ -79,6 +195,7 @@
   con `node --test desktop/test/`.
 
 ### Fixed
+
 - **Panel mostraba «Sin carpeta asignada» sin `?repo=` (#122)**: `showRepoPath` en
   `app.mjs` decidía con el parámetro `repo` de la URL en vez de la ruta resuelta por el
   servidor. Ahora prioriza `state.repo_path` (la carpeta de `state.json`, disponible
@@ -95,17 +212,19 @@
   `attempts` y `last_at` en `state.issue_failures`. Los transitorios se reintentan hasta
   3 veces (con reinicio de intentos tras 24 h); los deterministas se siguen saltando de
   forma permanente. Además, la fase `issues` queda bloqueada (`preview.blocked =
-  {reason: "issue_creation_retry"}`) si todavía hay fallos reintenables, de modo que el
+{reason: "issue_creation_retry"}`) si todavía hay fallos reintenables, de modo que el
   bucle no avanza a `implement` con 0 issues creados; al agotar o no quedar fallos, la
   fase avanza registrando el resultado.
 
 ### Changed
+
 - `PHASES` con fuente de verdad única (#32): el runner ya importaba el `PHASES` exportado
   por `runner/lib/state.mjs`; la copia local de `ui.mjs` queda declarada como vigilada y
   dos tests en `runner/test/ui-gaps.test.mjs` fallan si diverge del orden autoritativo o
   si reaparecen copias extra en `extension.mjs`/`app.mjs`.
 
 ### Added
+
 - Bucle de feedback de PRs abiertos (#33): nuevo comando `sf pr <url|número> [--task ID]`
   registra PRs en `state.prs` (idempotente por número, enlaza con la tarea implement si
   existe) y `sf next` emite mientras el PR siga abierto un work order «Feedback PR #N»
@@ -124,17 +243,18 @@
   banner de error con botón ✕ y autocierre a los 8 s.
 
 ### Changed
+
 - Canvas panel redesigned to match the awesome-copilot reference canvases (#85): host-theme
   variables with light/dark fallback, live status dot and per-state counters in the header,
   pipeline phases as a connected stepper, task rows as cards, and the log as a timestamped
   feed. Accessibility: `aria-live` regions, `focus-visible` outlines, `prefers-reduced-motion`,
-  state dots distinguished by color *and* shape. Action buttons now disable while a request is
+  state dots distinguished by color _and_ shape. Action buttons now disable while a request is
   in flight and init validates the `owner/repo` format. DOM ids and action payloads unchanged.
-
 
 ## v0.1.7
 
 ### Added
+
 - Flujo por olas: el runner ya no emite todos los work orders de `implement` de golpe;
   solo libera issues cuyas dependencias están `done` (evita conflictos al mezclar).
   Nuevo módulo canónico `runner/lib/graph.mjs` (refs por id o número, ruptura de
@@ -149,6 +269,7 @@
   nuevas `create_project` / `sync_project` (runner service + extension).
 
 ### Changed
+
 - Prompts y contrato (SKILL.md/README): plan debe emitir grafo de dependencias, grill
   lo audita (ciclos/refs huérfanos), implement solo toca issues liberados por el runner
   y encadena ramas sobre el base de su ola.
@@ -156,12 +277,14 @@
   sin impedir el avance, igual que las fallidas.
 
 ### Tests
+
 - Nuevos: `graph.test.mjs` (12), `board-ui.test.mjs` (4), `wave-gating.test.mjs` (e2e
   de liberación ola a ola). Suite completa: 156 extensión + 8 desktop.
 
 ## v0.1.6
 
 ### Added
+
 - Sección «GitHub — trabajo existente» (#90): el panel ahora puede listar las issues y PRs
   abiertos reales del repo (`gh issue list` / `gh pr list`), no solo lo que hay en el
   `state.json` del run actual. Botón «Actualizar GitHub» (solo lectura) con dos columnas:
@@ -174,17 +297,20 @@
   como acciones del canvas.
 
 ### Fixed
+
 - `getGithubStatus` es blando: si `gh` falla en una de las dos listas (auth, rate limit),
   la otra se muestra igualmente y el fallo parcial se devuelve como `note` recortada.
   Los errores de importación se traducen a un mensaje fijo (no se filtra el estado interno).
 
 ### Changed
+
 - `gh.mjs`: validación de slug unificada en `assertRepoSlug` (la compartían
   `projectsV2Args` a mano y ahora los comandos `issue/pr list`).
 
 ## v0.1.5
 
 ### Fixed
+
 - Init sobre un repo con estado existente mostraba solo `⚠ sf_solicitud_fallida` (#88):
   el runner aborta con «Ya existe estado… usa --force» pero ese mensaje se perdía. Ahora
   la rama init de `extension.mjs` captura el fallo y, si pide `--force`, devuelve un aviso
@@ -195,11 +321,13 @@
   `createInitPayload`, que solo incluye `force` cuando está marcado para no alterar el contrato).
 
 ### Changed
+
 - `app.mjs` registra `⚠ <code>: <message>` y, ante `needs_force`, sugiere marcar «Forzar reinicio».
 
 ## v0.1.4
 
 ### Fixed
+
 - «Detectar»/autofill del Project (#83): la consulta GraphQL pedía `owner { login }`
   directamente sobre `ProjectV2Owner`, que es una unión (`User | Organization | Team`)
   sin ese campo; GitHub respondía `undefinedField` y `gh` fallaba. Ahora `login` se
@@ -208,6 +336,7 @@
 ## v0.1.3
 
 ### Added
+
 - Autofill de `owner/repo` (#82): al pulsar «Usar repo» (o el botón «Detectar»), el
   servidor deriva el identificador GitHub del workspace con `git remote get-url origin`
   (https, ssh y scp-form) y rellena el campo; no pisa ediciones manuales.
@@ -218,6 +347,7 @@
 - Botón «Detectar» en la barra Configurar para lanzar el autofill bajo demanda.
 
 ### Changed
+
 - El campo Project se rotula ahora «Project board ID (opc.)» con tooltip que explica
   que es el número de la URL del board (`.../projects/5` → 5) o el id `PVT_xxx` (#84).
   La clave del payload (`project`) no cambia.
@@ -225,6 +355,7 @@
 ## v0.1.2
 
 ### Fixed
+
 - Canvas Init appeared dead: the extension host is not bound to any chat session, so
   the panel had no real repo. The panel now has a **Repo field** ("Usar repo") that
   accepts any absolute path that is a git workspace; non-git paths are rejected
@@ -236,12 +367,13 @@
   (owner/org of that Project, defaults to the repo owner) with tooltips.
 
 ### Added
+
 - Release workflow (`release.yml`), `tools/check-release.mjs` and `tools/bump-version.mjs`.
 - `install.ps1 -Check` detects stale installations (version, files, skill drift).
 - SECURITY, CONTRIBUTING, CODEOWNERS, issue/PR templates; `engines.node >=20`.
 - **User idea injection ("vocal ideas").** The canvas now has an idea box and a
   `add_idea` action, and the runner a `idea <repo> "<text>"` command. An idea is
-  stored as a *seed* (`state.seeds`, `status: new`) that does not start its own
+  stored as a _seed_ (`state.seeds`, `status: new`) that does not start its own
   round; the next `plan` phase decomposes it into 1+ issues (label `user-idea`,
   `origin: user`) that flow through grill → issues → Project → implement → review
   exactly like the audit issues. The runner owns the seed lifecycle in `advance()`
@@ -258,13 +390,14 @@
   orders consume the inventory to fold the roadmap around already-open work and to avoid
   recreating existing issues. `createIssuesFromDraft` now **adopts** a draft item that
   carries a real numeric `number`: it records the issue in `state.issues` (flagged
-  `adopted: true`) and adds it to the Project *without* calling `gh issue create`,
+  `adopted: true`) and adds it to the Project _without_ calling `gh issue create`,
   de-duplicating by title and number, and only previews under `--dry`. The canvas shows
   an "Ingestar repo" button and an inventory panel. Covered by 11 new regression tests.
 
 ## v0.1.1
 
 ### Fixed
+
 - Consolidated the fixes from #1 (PRs #5 and #6): factory cycle regressions, CSRF
   protection on `/action`, validated installer, unique dry-run numbering across rounds,
   safe contracts for dry-run, `init`, failed tasks, `complete` and `gh`.
@@ -275,14 +408,17 @@
 - Vendored schema ships its Apache-2.0 license and third-party notice.
 
 ### Added
+
 - New Agent Plugins 1.0 layout with a namespaced extension
   (`com.github.copilot/extensions/software-factory`).
 - `--dry` flag for the runner.
 - `--project-owner` option for `init` (Project owned by a different owner).
 
 ### Changed
+
 - Version bumped to `0.1.1` in `plugin.json` and the extension `package.json`.
 - README «Option C» now references the `v0.1.1` tag.
 
 ## v0.1.0
+
 - Initial release: canvas extension, runner and skill.

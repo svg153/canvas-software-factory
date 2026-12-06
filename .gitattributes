@@ -1,0 +1,18 @@
+# Normalización de fin de línea (#187):
+# el índice siempre guarda LF y el checkout NO convierte a CRLF aunque
+# autocrlf=true en la máquina. Evita diffs de "todo el archivo" causados por
+# mezclas CRLF/LF (el ruido visto en #151/#183 eran 2 líneas reales + 358 de EOL).
+* text=auto eol=lf
+
+# Archivos heredados que aún viven con CRLF/mixed en main: se excluyen de la
+# normalización hasta renormalizarlos en un PR dedicado. Sin esta exclusión,
+# el próximo commit que los toque los convertiría a LF enteros y generaría el
+# mismo ruido masivo que este PR intenta evitar.
+# Renormalizar cuando: tras mergear #151/#183 → `git add --renormalize <archivos>`.
+CHANGELOG.md -text
+PRODUCT.md -text
+com.github.copilot/extensions/software-factory/app.mjs -text
+com.github.copilot/extensions/software-factory/index.html -text
+com.github.copilot/extensions/software-factory/styles.css -text
+com.github.copilot/extensions/software-factory/runner/test/board-endpoints.test.mjs -text
+com.github.copilot/extensions/software-factory/runner/test/ui-gaps.test.mjs -text

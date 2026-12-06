@@ -11,6 +11,8 @@ updates:
         applies-to: version-updates
         update-types:
           - "patch"
+      security-updates:
+        applies-to: security-updates
     labels:
       - "dependencies"
 
@@ -25,5 +27,7 @@ updates:
         applies-to: version-updates
         update-types:
           - "patch"
+      security-updates:
+        applies-to: security-updates
     labels:
       - "dependencies"
