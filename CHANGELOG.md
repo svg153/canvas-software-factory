@@ -14,6 +14,17 @@
 
 ## Unreleased
 
+### Changed
+- **Mapping regex: filtro por repo y referencias cualificadas
+  (svg153/copilot-model-router#371)**: `runner/lib/mapping.mjs` acepta ahora la forma
+  cualificada `owner/repo#N` en los bodies de PR (antes `Closes owner/repo#123` producía
+  `closes=[]`) y, cuando el runner pasa su repo configurado como tercer argumento de
+  `validateTaskPrMapping`, descarta las referencias cualificadas y las URLs de issue de
+  OTROS repos, eliminando los avisos falsos de mapeo cuando un body cita PRs/issus de
+  terceros. Sin repo configurado el comportamiento es idéntico al de #324 (todas las
+  referencias cuentan). `sf pr` propaga `state.repo` al validador. Tests en
+  `runner/test/task-issue-mapping.test.mjs`.
+
 ### Security
 
 - **events.log sin secretos (#119)**: auditoría de todos los puntos de escritura

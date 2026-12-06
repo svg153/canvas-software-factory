@@ -72,6 +72,47 @@ test("#324 validateTaskPrMapping marca mismatch sin cambiar el resultado cuando 
   assert.equal(validateTaskPrMapping({ title: "sin numero" }, "Closes #5").ok, true);
 });
 
+// ── #371: filtro por repo y referencias cualificadas owner/repo#N ───────────
+const OWN = "svg153/canvas-software-factory";
+
+test("#371 detecta referencias cualificadas del repo propio", () => {
+  // Antes fallaba: 'Closes owner/repo#123' producía closes=[].
+  assert.deepEqual(extractClosingIssueNumbers(`Closes ${OWN}#123`, OWN), [123]);
+  // Mezcla de forma corta y cualificada del mismo repo.
+  assert.deepEqual(extractClosingIssueNumbers(`Closes #12 and ${OWN}#13`, OWN), [12, 13]);
+  // La comparación de repo es insensible a mayúsculas (GitHub lo es).
+  assert.deepEqual(extractClosingIssueNumbers("Fixes SVG153/Canvas-Software-Factory#9", OWN), [9]);
+});
+
+test("#371 ignora referencias a otros repos cuando el repo está configurado", () => {
+  // Cita una issue/PR de un tercero: no debe contar (evita avisos falsos).
+  assert.deepEqual(extractClosingIssueNumbers("Closes other/repo#123", OWN), []);
+  assert.deepEqual(extractClosingIssueNumbers("Closes https://github.com/o/r/issues/77", OWN), []);
+  // El mapeo del repo propio no se ve afectado por las referencias ajenas.
+  assert.deepEqual(extractClosingIssueNumbers(`Closes #5 and other/repo#9`, OWN), [5]);
+  // URL del repo propio sí cuenta.
+  assert.deepEqual(extractClosingIssueNumbers(`Resolves https://github.com/${OWN}/issues/77`, OWN), [77]);
+});
+
+test("#371 sin repo configurado conserva el comportamiento histórico", () => {
+  // repo ausente/null o inválido: todas las formas cuentan (no regresión de #324).
+  assert.deepEqual(extractClosingIssueNumbers("Closes owner/repo#123"), [123]);
+  assert.deepEqual(extractClosingIssueNumbers("Closes owner/repo#123", null), [123]);
+  assert.deepEqual(extractClosingIssueNumbers("Resolves https://github.com/org/repo/issues/77", ""), [77]);
+});
+
+test("#371 validateTaskPrMapping acota el cierre al repo configurado", () => {
+  const task = { issue: { number: 306 }, title: "Implementar #306 X" };
+  // La issue citada es de otro repo: no hay closes propios -> no se afirma mismatch.
+  const foreign = validateTaskPrMapping(task, "Closes other/repo#306", OWN);
+  assert.equal(foreign.ok, true);
+  assert.deepEqual(foreign.closes, []);
+  // Referencia cualificada del repo propio que no coincide con la tarea -> mismatch.
+  const bad = validateTaskPrMapping(task, `Closes ${OWN}#308`, OWN);
+  assert.equal(bad.ok, false);
+  assert.deepEqual(bad.closes, [308]);
+});
+
 // ── El work order de feedback propaga el aviso ──────────────────────────────
 test("#324 feedbackPrompt incluye el aviso de mapeo solo cuando pr.mapping_warning existe", () => {
   const state = { repo_path: "/repo", repo: "org/repo", round: 1 };
