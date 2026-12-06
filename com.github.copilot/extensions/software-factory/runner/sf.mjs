@@ -192,7 +192,9 @@ async function cmdInit() {
 // viaja encajada en los rounds existentes.
 async function cmdIdea() {
   const state = need(await loadState(repoPath));
-  const text = (rest[0] || "").trim();
+  // #189: la idea se persiste en claro en state.json (seed + events.log), así que
+  // se redactan secretos antes de cualquier guardado.
+  const text = redactSecrets((rest[0] || "").trim());
   if (!text) {
     console.error('Idea vacía. Uso: node sf.mjs idea <repo> "texto de la idea"');
     process.exit(1);
