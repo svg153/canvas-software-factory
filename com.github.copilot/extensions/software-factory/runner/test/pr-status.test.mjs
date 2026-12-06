@@ -72,7 +72,7 @@ test("#266 prStatusFromGh normaliza OPEN/MERGED/CLOSED y mergedAt gana sobre sta
   assert.equal(prStatusFromGh({ githubState: "CLOSED", mergedAt: null, head: "x" }), "closed");
 });
 
-// ── syncProjectStatuses: option allowClosingStatuses (movido desde d4) ──
+// ── syncProjectStatuses: option allowClosingStatuses (#170: default false) ──
 test("#266 syncProjectStatuses honra allowClosingStatuses: true escribe Done, false lo omite", async () => {
   const state = { project_id: "PVT_1", project_owner: "org", repo: "org/repo" };
   const edits = [
@@ -85,24 +85,21 @@ test("#266 syncProjectStatuses honra allowClosingStatuses: true escribe Done, fa
     return "";
   };
 
-  // Default (allowClosingStatuses=true): Done se escribe.
+  // Default (#170: allowClosingStatuses=false): Done se omite.
   const t1 = await syncProjectStatuses(state, edits, { runGh });
-  assert.equal(t1.updated, 2, "con default ambos edits se aplican");
-  assert.equal(t1.skipped, 0);
-  assert.ok(
-    calls.some((a) => a.includes("Done")),
-    "con default Done se escribe",
-  );
+  assert.equal(t1.updated, 1, "con default (false) solo In Progress se aplica");
+  assert.equal(t1.skipped.length, 1, "Done se omite con motivo");
+  assert.ok(t1.skipped[0].reason, "skipped incluye reason");
+  assert.ok(!calls.some((a) => a.includes("Done")), "Done no se pasa a gh con default");
 
   calls.length = 0;
-  // allowClosingStatuses=false: Done se omite (skipped), In Progress sí se escribe.
-  const t2 = await syncProjectStatuses(state, edits, { runGh, allowClosingStatuses: false });
-  assert.equal(t2.updated, 1, "con allowClosingStatuses=false solo In Progress se aplica");
-  assert.equal(t2.skipped, 1, "Done se cuenta como skipped");
-  assert.ok(!calls.some((a) => a.includes("Done")), "Done no se pasa a gh");
+  // allowClosingStatuses=true: Done se escribe explícitamente.
+  const t2 = await syncProjectStatuses(state, edits, { runGh, allowClosingStatuses: true });
+  assert.equal(t2.updated, 2, "con allowClosingStatuses=true ambos edits se aplican");
+  assert.equal(t2.skipped.length, 0, "ningún edit omitido");
   assert.ok(
-    calls.some((a) => a.includes("In Progress")),
-    "In Progress sí se pasa a gh",
+    calls.some((a) => a.includes("Done")),
+    "con allowClosingStatuses=true Done se escribe",
   );
 });
 

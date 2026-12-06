@@ -229,14 +229,37 @@ export function createFactoryService({ defaultRepo, onPlay, resolveRepo, playMes
           if (card.url && card.url !== "(dry-run)") edits.push({ url: card.url, status: toStatus[col.key] });
         }
       }
-      const out = await syncProjectStatuses(state, edits);
+      // #170: syncProjectStatuses filtra escrituras terminales (Done) a través de
+            // planProjectStatusWrites. Como el board se deriva del estado real de
+            // GitHub, las transiciones Done son intencionales y no incidentales.
+      const out = await syncProjectStatuses(state, edits, {
+              allowClosingStatuses: true,
+      });
+      if (out.skipped?.length) {
+        await updateState(repoDir, (s) => {
+          s.notes =
+            (s.notes || "") +
+                  `\nsync project: ${out.skipped.length} escritura(s) de Status omitida(s): ${out.skipped
+              .slice(0, 3)
+              .map((f) => f.reason)
+              .join(" | ")
+              .slice(0, 200)}`;
+          return s;
+        }).then((s) => broadcast(repoDir, s)).catch(() => {});
+      }
       if (out.failures.length) {
         await updateState(repoDir, (s) => {
           s.notes = (s.notes || "") + `\nsync project: ${out.failures.length} fallo(s): ${out.failures.slice(0, 3).map((f) => f.error).join(" | ").slice(0, 200)}`;
           return s;
         }).then((s) => broadcast(repoDir, s)).catch(() => {});
       }
-      return { status: "sync_project", updated: out.updated, failures: out.failures.length, columns: board.columns.map((c) => ({ key: c.key, count: c.cards.length })) };
+      return {
+        status: "sync_project",
+        updated: out.updated,
+        failures: out.failures.length,
+        skipped: out.skipped?.length || 0,
+        columns: board.columns.map((c) => ({ key: c.key, count: c.cards.length })),
+      };
     }
     throw new ActionError("sf_unknown_action", `Acción desconocida: ${actionName}`);
   }
