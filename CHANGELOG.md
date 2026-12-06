@@ -15,6 +15,7 @@
 ## Unreleased
 
 ### Changed
+
 - **Mapping regex: filtro por repo y referencias cualificadas
   (svg153/copilot-model-router#371)**: `runner/lib/mapping.mjs` acepta ahora la forma
   cualificada `owner/repo#N` en los bodies de PR (antes `Closes owner/repo#123` producía

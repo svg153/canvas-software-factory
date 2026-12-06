@@ -203,7 +203,7 @@ ${body}
 1. Verifica que la issue sigue abierta (gh issue view ${issue.number} --repo ${state.repo} --json state); si está cerrada, no trabajes y repórtalo.
 2. Lee la issue completa: gh issue view ${issue.number} --repo ${state.repo}
 3. Crea una rama task/issue-${issue.number}, implementa el cambio mínimo completo con tests.
-4. Ejecuta build/lint/tests del repo. Abre PR con "Closes #${issue.number}". El PR requiere revisión humana: NO hagas merge.
+4. Ejecuta build/lint/tests del repo. Abre PR con "Closes #${issue.number}" (GitHub solo cierra la issue con Closes|Fixes|Resolves + "#N" real, o la forma cualificada owner/repo#N; "Closes #" sin numero o "Implements #N" NO cierran nada). El PR requiere revisión humana: NO hagas merge.
 5. En cuanto abras el PR, REGISTRALO en la fábrica: node "${RUNNER}" pr "${state.repo_path}" ${task.id} <url-del-PR>. Sin este paso el feedback del PR no se consume y la fase implement no cerrará.
 6. Pide revisión (subagente code-review) y aplica correcciones razonadas.
 7. PASO OBLIGATORIO — consume el feedback de GitHub antes de cerrar la tarea:
@@ -226,10 +226,21 @@ export function feedbackPrompt(state, task, pr) {
       `(gh pr view ${pr.number} --repo ${state.repo} --json closingIssuesReferences, body del PR) y ` +
       `actúa sobre esa, no sobre la que indicaba la tarea.`
     : "";
+  // #369: si el body no tiene un keyword de cierre valido, la issue no se cerrara sola
+  // al hacer merge: hay que anadirlo (o cerrar la issue explicitamente) en este pase.
+  const closeWarning = pr.close_keyword_warning
+    ? `\n\nATENCIÓN (keyword de cierre, #369): ${pr.close_keyword_warning}\n` +
+      `Corrige el body del PR #${pr.number} con un keyword que GitHub si entienda ` +
+      `(p. ej. "Closes #N" o "Closes ${state.repo || "owner/repo"}#N" para cross-repo) usando ` +
+      `gh pr edit ${pr.number} --repo ${state.repo} --body-file <archivo>, y confirma despues ` +
+      `con gh pr view ${pr.number} --repo ${state.repo} --json closingIssuesReferences que la ` +
+      `issue queda asociada. Si prefieres no tocar el body, cierra la issue a mano y dejalo ` +
+      `constado en el informe.`
+    : "";
   return `# Fase ${task.round} · Feedback del PR #${pr.number}
 
 Eres el consumidor de feedback de GitHub de la Software Factory (round ${state.round}).
-PR: ${pr.url || `https://github.com/${state.repo}/pull/${pr.number}`}${src}${mappingWarning}
+PR: ${pr.url || `https://github.com/${state.repo}/pull/${pr.number}`}${src}${mappingWarning}${closeWarning}
 
 Lee TODO el feedback abierto del PR antes de decidir nada:
 1. gh pr view ${pr.number} --repo ${state.repo} --json reviews,comments

@@ -65,10 +65,10 @@ node <SF> pause <REPO>
 
 ### Nota
 
-Los comandos `next`, `advance` e `issues` son *dry-run* por defecto: no ejecutan efectos
+Los comandos `next`, `advance` e `issues` son _dry-run_ por defecto: no ejecutan efectos
 colaterales hasta que el bucle está en `running` (ver `DRY_COMMANDS` en `sf.mjs`).
 
 ---
 
-*Este archivo se mantiene actualizado conforme se resuelven los bugs listados. Cuando
-#134 se cierre, esta sección puede archivarse.*
+_Este archivo se mantiene actualizado conforme se resuelven los bugs listados. Cuando
+#134 se cierre, esta sección puede archivarse._
