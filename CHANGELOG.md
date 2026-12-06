@@ -14,6 +14,18 @@
 
 ## Unreleased
 
+### Changed
+
+- **Mapping regex: filtro por repo y referencias cualificadas
+  (svg153/copilot-model-router#371)**: `runner/lib/mapping.mjs` acepta ahora la forma
+  cualificada `owner/repo#N` en los bodies de PR (antes `Closes owner/repo#123` producía
+  `closes=[]`) y, cuando el runner pasa su repo configurado como tercer argumento de
+  `validateTaskPrMapping`, descarta las referencias cualificadas y las URLs de issue de
+  OTROS repos, eliminando los avisos falsos de mapeo cuando un body cita PRs/issus de
+  terceros. Sin repo configurado el comportamiento es idéntico al de #324 (todas las
+  referencias cuentan). `sf pr` propaga `state.repo` al validador. Tests en
+  `runner/test/task-issue-mapping.test.mjs`.
+
 ### Security
 
 - **events.log sin secretos (#119)**: auditoría de todos los puntos de escritura
@@ -25,6 +37,15 @@
   completos incl. truncados), con delimitadores de lookbehind para tokens pegados a
   separadores; test en `runner/test/logging-redaction.test.mjs` y documentación en
   `docs/logging.md` (incl. exposición residual conocida en `state.json`).
+- **Gate de auditoría de dependencias en CI (#226)**: nuevo paso bloqueante en
+  `validate.yml` (sin `continue-on-error`) que ejecuta `npm audit` con política
+  `--audit-level=high` y rompe el build ante vulnerabilidades high/critical. Cubre el
+  árbol e2e raíz y la extensión (`com.github.copilot/extensions/software-factory`),
+  generando lockfiles desechables (el repo no los versiona, ver #113). Herramienta
+  `tools/audit-deps.mjs` con decisión pura (`evaluateAudit`) y seam de prueba
+  (`AUDIT_INPUT_FILE`); tests con fixtures que demuestran que un high/critical inyectado
+  hace fallar el paso (`tools/test/audit-deps.test.mjs`). Complementario de #208
+  (dependabot), que actualiza pero no bloquea.
 
 ### Added
 
