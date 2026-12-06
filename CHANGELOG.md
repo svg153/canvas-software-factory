@@ -25,6 +25,15 @@
   completos incl. truncados), con delimitadores de lookbehind para tokens pegados a
   separadores; test en `runner/test/logging-redaction.test.mjs` y documentación en
   `docs/logging.md` (incl. exposición residual conocida en `state.json`).
+- **Gate de auditoría de dependencias en CI (#226)**: nuevo paso bloqueante en
+  `validate.yml` (sin `continue-on-error`) que ejecuta `npm audit` con política
+  `--audit-level=high` y rompe el build ante vulnerabilidades high/critical. Cubre el
+  árbol e2e raíz y la extensión (`com.github.copilot/extensions/software-factory`),
+  generando lockfiles desechables (el repo no los versiona, ver #113). Herramienta
+  `tools/audit-deps.mjs` con decisión pura (`evaluateAudit`) y seam de prueba
+  (`AUDIT_INPUT_FILE`); tests con fixtures que demuestran que un high/critical inyectado
+  hace fallar el paso (`tools/test/audit-deps.test.mjs`). Complementario de #208
+  (dependabot), que actualiza pero no bloquea.
 
 ### Added
 
