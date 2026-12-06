@@ -24,7 +24,12 @@ import { loadState, newTask, saveState } from "../lib/state.mjs";
 
 const execFileAsync = promisify(execFile);
 const runnerPath = resolve(dirname(fileURLToPath(import.meta.url)), "..", "sf.mjs");
-const prBodyPreload = resolve(dirname(fileURLToPath(import.meta.url)), "..", "test-support", "fake-gh-pr-body.mjs");
+const prBodyPreload = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "test-support",
+  "fake-gh-pr-body.mjs",
+);
 
 function envWithBody(tempDir, body) {
   return {
@@ -71,7 +76,11 @@ test("#369 verbo no reconocido ni referencia suelta NO cierran (fallo csf#256)",
   assert.equal(hasValidClosingKeyword("Related: #306"), false);
   const warning = closingKeywordWarning("Implements svg153/canvas-software-factory#325");
   assert.match(warning, /svg153\/canvas-software-factory#325/, "cita la referencia suelta");
-  assert.match(warning, /Closes svg153\/canvas-software-factory#325/, "sugiere la correccion concreta");
+  assert.match(
+    warning,
+    /Closes svg153\/canvas-software-factory#325/,
+    "sugiere la correccion concreta",
+  );
 });
 
 test("#369 body sin keyword ni issues: aviso generico", () => {
@@ -126,9 +135,13 @@ async function setupImplementTask(t, prefix = "sf-369-") {
   t.after(() => rm(tempDir, { recursive: true, force: true }));
   const repo = join(tempDir, "repo");
   await mkdir(repo);
-  await execFileAsync(process.execPath, [runnerPath, "init", repo, "--repo", "org/repo", "--rounds", "1"], {
-    env: envWithBody(tempDir, ""),
-  });
+  await execFileAsync(
+    process.execPath,
+    [runnerPath, "init", repo, "--repo", "org/repo", "--rounds", "1"],
+    {
+      env: envWithBody(tempDir, ""),
+    },
+  );
   const state = await loadState(repo);
   state.status = "running";
   state.phase = "implement";
@@ -143,8 +156,12 @@ async function setupImplementTask(t, prefix = "sf-369-") {
 test("#369 sf pr: PR con keyword valido se registra sin aviso", async (t) => {
   const { repo, tempDir, impl } = await setupImplementTask(t);
   const run = (...args) =>
-    execFileAsync(process.execPath, [runnerPath, ...args], { env: envWithBody(tempDir, "Implementa X\n\nCloses #306") });
-  const out = JSON.parse((await run("pr", repo, impl.id, "https://github.com/org/repo/pull/314")).stdout);
+    execFileAsync(process.execPath, [runnerPath, ...args], {
+      env: envWithBody(tempDir, "Implementa X\n\nCloses #306"),
+    });
+  const out = JSON.parse(
+    (await run("pr", repo, impl.id, "https://github.com/org/repo/pull/314")).stdout,
+  );
   assert.equal(out.ok, true);
   assert.equal(out.notice, undefined, "keyword valido: sin notice");
   const st = await loadState(repo);
@@ -156,8 +173,12 @@ test("#369 sf pr: PR con keyword valido se registra sin aviso", async (t) => {
 test("#369 sf pr: placeholder 'Closes #' produce notice, se persiste y se loguea (sin bloquear)", async (t) => {
   const { repo, tempDir, impl } = await setupImplementTask(t);
   const run = (...args) =>
-    execFileAsync(process.execPath, [runnerPath, ...args], { env: envWithBody(tempDir, "## Summary\n\nCloses #\n") });
-  const out = JSON.parse((await run("pr", repo, impl.id, "https://github.com/org/repo/pull/320")).stdout);
+    execFileAsync(process.execPath, [runnerPath, ...args], {
+      env: envWithBody(tempDir, "## Summary\n\nCloses #\n"),
+    });
+  const out = JSON.parse(
+    (await run("pr", repo, impl.id, "https://github.com/org/repo/pull/320")).stdout,
+  );
   assert.equal(out.ok, true, "por defecto no se bloquea el alta del PR");
   assert.ok(out.notice, "hay notice");
   assert.match(out.notice, /placeholder/i);
@@ -183,7 +204,9 @@ test("#369 sf pr: 'Implements owner/repo#N' sin keyword tambien avisa (fallo csf
     execFileAsync(process.execPath, [runnerPath, ...args], {
       env: envWithBody(tempDir, "Implementa la mejora.\n\nImplements org/repo#306"),
     });
-  const out = JSON.parse((await run("pr", repo, impl.id, "https://github.com/org/repo/pull/321")).stdout);
+  const out = JSON.parse(
+    (await run("pr", repo, impl.id, "https://github.com/org/repo/pull/321")).stdout,
+  );
   assert.match(out.notice, /Closes org\/repo#306/, "propone la correccion concreta");
   const st = await loadState(repo);
   assert.ok(st.prs[0].close_keyword_warning);
@@ -192,8 +215,12 @@ test("#369 sf pr: 'Implements owner/repo#N' sin keyword tambien avisa (fallo csf
 test("#369 sf pr: keyword cross-repo valido no avisa y no interfiere con #324", async (t) => {
   const { repo, tempDir, impl } = await setupImplementTask(t);
   const run = (...args) =>
-    execFileAsync(process.execPath, [runnerPath, ...args], { env: envWithBody(tempDir, "Closes other/repo#77") });
-  const out = JSON.parse((await run("pr", repo, impl.id, "https://github.com/org/repo/pull/322")).stdout);
+    execFileAsync(process.execPath, [runnerPath, ...args], {
+      env: envWithBody(tempDir, "Closes other/repo#77"),
+    });
+  const out = JSON.parse(
+    (await run("pr", repo, impl.id, "https://github.com/org/repo/pull/322")).stdout,
+  );
   assert.equal(out.notice, undefined, "cross-repo es un cierre valido para #369");
   const st = await loadState(repo);
   assert.equal(st.prs[0].close_keyword_warning, undefined);
@@ -204,7 +231,9 @@ test("#369 sf pr: sin body legible no se avisa (best-effort)", async (t) => {
   const { repo, tempDir, impl } = await setupImplementTask(t);
   const run = (...args) =>
     execFileAsync(process.execPath, [runnerPath, ...args], { env: envWithBody(tempDir, "") });
-  const out = JSON.parse((await run("pr", repo, impl.id, "https://github.com/org/repo/pull/500")).stdout);
+  const out = JSON.parse(
+    (await run("pr", repo, impl.id, "https://github.com/org/repo/pull/500")).stdout,
+  );
   assert.equal(out.notice, undefined);
   const st = await loadState(repo);
   assert.equal(st.prs[0].close_keyword_warning, undefined);
@@ -217,7 +246,13 @@ test("#369 sf pr --require-close-keyword: bloquea el alta y no deja rastro", asy
     execFileAsync(process.execPath, [runnerPath, ...args], { env: envWithBody(tempDir, body) });
   let failed;
   try {
-    await run("pr", repo, impl.id, "https://github.com/org/repo/pull/330", "--require-close-keyword");
+    await run(
+      "pr",
+      repo,
+      impl.id,
+      "https://github.com/org/repo/pull/330",
+      "--require-close-keyword",
+    );
   } catch (err) {
     failed = err;
   }
@@ -233,8 +268,20 @@ test("#369 sf pr --require-close-keyword: bloquea el alta y no deja rastro", asy
 test("#369 sf pr --require-close-keyword: no bloquea cuando el keyword es valido", async (t) => {
   const { repo, tempDir, impl } = await setupImplementTask(t);
   const run = (...args) =>
-    execFileAsync(process.execPath, [runnerPath, ...args], { env: envWithBody(tempDir, "Fixes org/repo#306") });
-  const out = JSON.parse((await run("pr", repo, impl.id, "https://github.com/org/repo/pull/331", "--require-close-keyword")).stdout);
+    execFileAsync(process.execPath, [runnerPath, ...args], {
+      env: envWithBody(tempDir, "Fixes org/repo#306"),
+    });
+  const out = JSON.parse(
+    (
+      await run(
+        "pr",
+        repo,
+        impl.id,
+        "https://github.com/org/repo/pull/331",
+        "--require-close-keyword",
+      )
+    ).stdout,
+  );
   assert.equal(out.ok, true);
   const st = await loadState(repo);
   assert.equal(st.prs.length, 1);
@@ -245,6 +292,16 @@ test("#369 sf pr --require-close-keyword: sin body legible no bloquea", async (t
   const { repo, tempDir, impl } = await setupImplementTask(t);
   const run = (...args) =>
     execFileAsync(process.execPath, [runnerPath, ...args], { env: envWithBody(tempDir, "") });
-  const out = JSON.parse((await run("pr", repo, impl.id, "https://github.com/org/repo/pull/332", "--require-close-keyword")).stdout);
+  const out = JSON.parse(
+    (
+      await run(
+        "pr",
+        repo,
+        impl.id,
+        "https://github.com/org/repo/pull/332",
+        "--require-close-keyword",
+      )
+    ).stdout,
+  );
   assert.equal(out.ok, true, "la ausencia de keyword no se confunde con la ausencia de body");
 });

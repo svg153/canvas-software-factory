@@ -49,6 +49,49 @@
 
 ### Added
 
+- **Adapter de detección de capacidades vía gh CLI (#168)**: nuevo módulo
+  `runner/lib/capabilities.mjs` que sondea en una sola pasada qué soporta el destino
+  (`projectsV2`, `issueTypes`, `customFields`) y degrada con seguridad si `gh` falla
+  (auth, CLI sin el comando, 404): la capacidad no se marca y se anota el motivo sin
+  lanzar (mismo patrón blando que `parseIssueList`/`getGithubStatus`). Integrado en la
+  fase `issues/intake` (`cmdIntake`), que guarda `state.capabilities` y `readRepoInventory`
+  /`logAndAdd` usan para omitir las llamadas de Project (`item-list`/`item-add`) cuando
+  `projectsV2` no está soportado, en lugar de dispersar llamadas `gh` directas. Compatible
+  hacia atrás sin detección previa. Tests `node --test` en `runner/test/capabilities.test.mjs`.
+
+- **Persistencia de la jerarquía como sub-issues nativas (#169)**: nuevo módulo
+  `runner/lib/sub-issues.mjs` que normaliza el borrador (`normalizeDraftItems`: id lógico
+  estable, `type` epic/phase/task, `parent_id`, `order`), calcula el orden de materialización
+  con padres antes que hijos y detección de ciclos (`orderForMaterialization`), y enlaza vía
+  la API REST de sub-issues de `gh` (`linkSubIssue`, `listSubIssueIds` con paginación; el POST
+  usa el `issue_id` interno, no el número). `createIssuesFromDraft` (`gh.mjs`) crea los padres
+  antes que los hijos, persiste `type`/`parent_id` en `state.issues` y enlaza las sub-issues de
+  forma blanda (conflicto de padre → se bloquea el enlace y se anota, nunca se re-asigna en
+  silencio); en dry-run planifica el enlace sin llamar a `gh`. La jerarquía NO introduce aristas de
+  bloqueo: `rebuildGraph` solo lee `depends_on`. `unclaimedIssues` (`graph.mjs`) excluye los
+  contenedores (epic/phase) del trabajo ejecutable. El prompt de plan documenta `type`/
+  `parent_id`/`order` y aclara que `parent_id` no es una dependencia. Se sirve
+  `sub-issues.mjs` por HTTP (`http.mjs`, misma ruta fija que `graph.mjs`) porque `graph.mjs`
+  lo importa. Tests `node --test` en `runner/test/sub-issues.test.mjs`.
+
+- **DAG nativa de dependencias como fuente de verdad (#172)**: nuevo módulo
+  `runner/lib/dependencies.mjs` que lee/escribe la API REST de `blocked_by` de `gh`
+  (`listBlockedBy` con paginación; `persistBlockedBy` resuelve el `issue_id` interno de ambos
+  extremos antes de escribir — el cuerpo usa el ID, nunca el número) y clasifica cada arista
+  en un estado explícito (`linked`/`already`/`external`/`inaccessible`/`unknown`/`removed`/
+  `cyclic`/`unsupported`). `syncNativeDependencies` persiste las aristas declaradas (solo con
+  ambos extremos confirmados como issues reales del mismo repo), relee la DAG nativa como
+  fuente de verdad y la reconcilia en el `state`. `graph.mjs` aporta la lógica pura:
+  `topoOrderStable` (Kahn sobre condensación de SCC, orden estable, no destructivo),
+  `cyclicNodes` (Tarjan iterativo) y `reconcileDependencies`, que reconstruye
+  `depends_on`/`wave`/`dep_state` honrando las ediciones manuales (`dep_manual`) y MARCANDO los
+  ciclos sin romperlos; `depsSatisfied` ya no asume "ausente => satisfecha": un estado
+  no confirmable bloquea salvo que la dependencia esté en el run con su tarea hecha. Modo
+  legacy conservador (`dependenciesSupported`) si la capability `dependencies` está a `false`
+  o la superficie responde 415/422: se conserva el grafo local del draft. `createIssuesFromDraft`
+  integra el sincronizado de forma blanda (dry-run y runs sin `depends_on` no tocan la REST;
+  un fallo degrada sin romper el run). Tests `node --test` en `runner/test/dependencies.test.mjs`.
+
 - Documentación de usuario y operador (#117): `docs/api.md` (comandos del runner CLI,
   servidor HTTP, autenticación, endpoints y acciones), `docs/architecture.md` (diagrama de
   componentes, flujo de datos y layout del estado `.software-factory/`) y

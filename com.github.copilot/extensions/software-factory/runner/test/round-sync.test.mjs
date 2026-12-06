@@ -202,6 +202,69 @@ test("advance no aborta la fase discover si el fetch falla", async (t) => {
   assert.match(events, /sync checkout: aviso:.*fetch/);
 });
 
+test("syncMainCheckout omite reset si la rama actual difiere del target (no pierde trabajo)", async (t) => {
+  const { repo, remote } = await fixture(t);
+  await git(repo, "fetch", "origin");
+  // El trabajo vivo esta en otra rama: el sync jams debe resetearla a origin/main.
+  await git(repo, "checkout", "-b", "feature-divergent");
+  await writeFile(join(repo, "local-work.txt"), "trabajo de la feature\n");
+  await git(repo, "add", ".");
+  await git(repo, "commit", "-m", "wip feature");
+  const headBefore = await sha(repo);
+  assert.notEqual(headBefore, remote);
+  const logs = [];
+  const res = await syncMainCheckout(repo, { log: (m) => logs.push(m) });
+  assert.equal(res.ok, false, JSON.stringify(res));
+  assert.equal(res.current, "feature-divergent");
+  assert.equal(res.branch, "main");
+  assert.match(res.warnings.join(" "), /rama actual feature-divergent != main/);
+  // HEAD intacto: ni reset, ni stash.
+  assert.equal(await sha(repo), headBefore, "el reset no debe borrar commits de otra rama");
+  assert.equal(res.stashed, false, "no se stashea cuando la rama diverge");
+  assert.equal(res.ahead, 0, "ahead no aplica cuando la rama diverge");
+});
+
+test("syncMainCheckout omite reset si HEAD tiene commits ahead de origin (no pusheados)", async (t) => {
+  const { repo, remote } = await fixture(t);
+  await git(repo, "fetch", "origin"); // origin/main en v2, HEAD local en v1 (behind)
+  // Deja un commit local por delante de origin/main (ahead=1) sobre la rama target.
+  await writeFile(join(repo, "unpushed-local.txt"), "commiteo local sin pushear\n");
+  await git(repo, "add", ".");
+  await git(repo, "commit", "-m", "unpushed local");
+  const headBefore = await sha(repo);
+  assert.notEqual(headBefore, remote);
+  const res = await syncMainCheckout(repo);
+  assert.equal(res.ok, false, JSON.stringify(res));
+  assert.equal(res.ahead, 1, "detecta 1 commit ahead de origin/main");
+  assert.match(res.warnings.join(" "), /1 commit\(s\) local\(es\) sin pushear/);
+  // El trabajo local sobrevive: HEAD no se mueve.
+  assert.equal(await sha(repo), headBefore, "el reset no debe borrar el commit local");
+  assert.notEqual(await sha(repo), remote, "HEAD no debe moverse a origin/main");
+  assert.equal(res.stashed, false, "no stashea cuando hay commits ahead");
+});
+
+test("syncMainCheckout omite reset con HEAD detached (no pierde commits)", async (t) => {
+  const { repo, remote } = await fixture(t);
+  await git(repo, "fetch", "origin");
+  const headBefore = await sha(repo);
+  await git(repo, "checkout", "--detach", headBefore);
+  let symbolicRefFails = false;
+  try {
+    await git(repo, "symbolic-ref", "--short", "HEAD");
+  } catch {
+    symbolicRefFails = true;
+  }
+  assert.ok(symbolicRefFails, "HEAD detached: symbolic-ref --short HEAD debe fallar");
+  const res = await syncMainCheckout(repo);
+  assert.equal(res.ok, false, JSON.stringify(res));
+  assert.equal(res.current, "", "current vacio cuando HEAD esta detached");
+  assert.match(res.warnings.join(" "), /detached/);
+  // HEAD intacto: el detach no se pierde.
+  assert.equal(await sha(repo), headBefore, "el reset no debe mover HEAD detached");
+  assert.equal(res.stashed, false, "no stashea con HEAD detached");
+  assert.equal(res.ahead, 0, "ahead no aplica con HEAD detached");
+});
+
 test("bucle CLI completo: el round 2 arranca con el checkout al dia con origin", async (t) => {
   const tempDir = await mkdtemp(join(tmpdir(), "sf-325-loop-"));
   t.after(() => rm(tempDir, RM_OPTS));

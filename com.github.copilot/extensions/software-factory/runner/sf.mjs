@@ -39,7 +39,8 @@ import {
   prStatusFromGh,
   syncPrStatuses,
 } from "./lib/gh.mjs";
-import { validateTaskPrMapping } from "./lib/mapping.mjs";
+import { detectCapabilities } from "./lib/capabilities.mjs";
+import { validateTaskPrMapping, closingKeywordWarning } from "./lib/mapping.mjs";
 import { syncMainCheckout } from "./lib/git.mjs";
 import { claimableIssues, blockedIssues } from "./lib/graph.mjs";
 import { startGuardError } from "./lib/actions.mjs";
@@ -255,19 +256,44 @@ async function refreshInventoryOnPhaseEnter(work) {
 
 async function cmdIntake() {
   const state = need(await loadState(repoPath));
-  const inventory = await fetchInventory(state);
+  // #168: detecta capacidades del destino vía el adapter (una sola vez, antes del
+  // inventario) y lo guarda en state. Blando: si gh falla, capabilities=[] con nota;
+  // si el repo ni siquiera es un slug válido, se degrada igual para no romper intake.
+  let caps;
+  try {
+    caps = await detectCapabilities(state);
+  } catch (e) {
+    caps = { capabilities: [], byName: {}, notes: `capabilities: ${e.message}` };
+  }
+  state.capabilities = caps;
+  // Snapshot mecánico del trabajo ya abierto (issues/PRs/Project). readRepoInventory
+  // degrada cada fuente que falla a [] con nota; solo lanza si el repo no es owner/name.
+  let inventory;
+  try {
+    inventory = await readRepoInventory(state);
+  } catch (e) {
+    inventory = {
+      fetched_at: nowIso(),
+      issues: [],
+      prs: [],
+      project: [],
+      notes: `ingesta fallida: ${e.message}`,
+    };
+  }
   state.inventory = inventory;
   state.updated_at = nowIso();
+  const capList = caps.capabilities.join(", ") || "ninguna";
   await logEvent(
     repoPath,
     `intake: ${inventory.issues.length} issues abiertas, ${inventory.prs.length} PRs abiertas, ` +
-      `${inventory.project.length} items de Project`,
+      `${inventory.project.length} items de Project; capacidades: ${capList}`,
   );
   await saveState(repoPath, state);
   console.log(
     JSON.stringify(
       {
         ok: true,
+        capabilities: { supported: caps.capabilities, notes: (caps.notes || "").trim() },
         inventory: {
           issues: inventory.issues.length,
           prs: inventory.prs.length,
@@ -721,12 +747,36 @@ async function cmdPr() {
     else target.mapping_warning = mapping.warning;
   }
 
+  // #369: detecta si el body NO tiene keyword de cierre valido (GitHub solo cierra
+  // issues con "Closes|Fixes|Resolves #N", no con "Implements" ni placeholders "Closes #").
+  // Best-effort: sin body no se afirma nada. Por defecto solo avisa (no bloquea).
+  const closeWarn = prBody !== null ? closingKeywordWarning(prBody) : null;
+  if (closeWarn) {
+    target.close_keyword_warning = closeWarn;
+    // --require-close-keyword: opt-in para bloquear el alta si no hay keyword valido.
+    if (flags("require-close-keyword")) {
+      console.error(
+        `ERROR: el body del PR #${number} no tiene keyword de cierre valido. ` +
+          closeWarn +
+          "\nCorrige con: gh pr edit " +
+          number +
+          " --body-file <file>",
+      );
+      process.exit(1);
+    }
+  } else if (prBody !== null) {
+    delete target.close_keyword_warning;
+  }
+
   await logEvent(repoPath, `PR #${number} registrado en ${taskId} (round ${state.round})`);
   if (!mapping.ok) {
     await logEvent(
       repoPath,
       `AVISO: mapeo task↔issue inconsistente en PR #${number} (${taskId}): ${mapping.warning}`,
     );
+  }
+  if (closeWarn) {
+    await logEvent(repoPath, `AVISO: PR #${number} sin keyword de cierre valido: ${closeWarn}`);
   }
   await saveState(repoPath, state);
   // #127: aviso visible cuando 'sf pr' se usa fuera de la fase implement. El bucle solo
@@ -746,6 +796,8 @@ async function cmdPr() {
   }
   // El mismatch de mapeo (#324) se añade al aviso final si no bloqueó ya otro aviso.
   if (!mapping.ok) notice = notice ? `${notice} | ${mapping.warning}` : mapping.warning;
+  // El aviso de close keyword (#369) se añade al notice.
+  if (closeWarn) notice = notice ? `${notice} | ${closeWarn}` : closeWarn;
   console.log(
     JSON.stringify(
       {
@@ -862,7 +914,9 @@ Comandos:
   idea <repo> "texto"  (guarda una idea del usuario como semilla; la proxima fase plan
       la descompone en 1+ issues origin:user que pasan por grill/issues/implement igual
       que las de la auditoria; no lanza un round propio)
-  intake <repo>  (leer con gh el trabajo YA abierto del repo: issues abiertas, PRs abiertas
+  intake <repo>  (detecta primero las capacidades del destino via el adapter capabilities
+      (#168: projectsV2, issue types, custom fields; degrada a [] con nota si gh falla) y
+      despues lee con gh el trabajo YA abierto del repo: issues abiertas, PRs abiertas
       e items del Project; lo guarda en state.inventory. Es de SOLO LECTURA y resiliente
       (una fuente que falla se degrada a [] con nota). discover/plan (round 1) lo usan para
       continuar un repo "a medias" y NO recrear issues existentes; para adoptar una issue
@@ -896,3 +950,4 @@ main().catch((e) => {
   console.error("ERROR:", e.message);
   process.exit(1);
 });
+
