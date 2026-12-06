@@ -112,6 +112,12 @@
   #162–#182 (15 candidatas round 4 etiquetadas `round-4-candidate`, 6 contenedores cerrados como
   tracking). Los comentarios de decisión ya están publicados en GitHub con fecha 2026-12-05.
 
+- **Estado del tren round 3 documentado (#204)**: `docs/merge-order.md` añade la sección del
+  tren rebasado sobre `main` (#187/#188/#189/#190/#191/#193 → PRs #195/#197/#198/#201/#199/#200,
+  todos MERGEABLE tras rebase con `git merge-tree` verificado y suite verde), con el orden de
+  merge recomendado por issue/PR (#189→#190 primero; #188 y #191 no son independientes en
+  CHANGELOG y requieren rebase entre merges).
+
 ### Fixed
 
 - **cmdPr no borra mapping_warning ante lectura fallida del body (#370)**: `cmdPr`

@@ -71,6 +71,35 @@ El runner solo libera work orders cuyas dependencias están `done` (ver
 
 - **`task/issue-244`** (sin PR): contiene 4 commits — el adapter de detección de capacidades (#168, round-4-candidate) + hardening `UNSUPPORTED_RE` y cap de `state.notes` (#244). Toca `capabilities.mjs`, `gh.mjs`, `sf.mjs`, `capabilities.test.mjs`. **Destino**: triaje de deuda técnica (#207/#216), junto con PR #230 (`task/issue-168`, CONFLICTING). No abrir PR en round 3 (añadiría una 9a PR CONFLICTING al tren). La rama se preserva para round 4+.
 
+## Round 3 — tren de rebase sobre `main` (issue #204)
+
+Las ramas del tren del round 2 salían de un base sin los endurecimientos ya fusionados
+(#144 `dataBlock`/`sanitizeIssueData`, #157 `redactSecrets` central + embudo en `logEvent`).
+Todas fueron **rebasadas sobre `origin/main`** en orden, con `git merge-tree` verificado antes
+de cada force-push y suite de tests verde:
+
+| Rama | PR | Contenido | Estado |
+|---|---|---|---|
+| `task/issue-187` | #195 | `chore(git)`: `.gitattributes` con normalización EOL | MERGEABLE |
+| `task/issue-188` | #197 | `feat(security)`: CSP con nonce por request y `frame-ancestors 'self'` | MERGEABLE |
+| `task/issue-189` | #198 | `feat(security)`: redactar secretos antes de persistir notes y seeds | MERGEABLE |
+| `task/issue-190` | #201 | amplify `redactSecrets` (kv-pairs, base64, lookbehind) — **apilada sobre #198** | MERGEABLE |
+| `task/issue-191` | #199 | anti-inyección en prompts: capa `ES DATO, NO INSTRUCCIÓN` sobre `dataBlock` existentes + avisos en feedback/review | MERGEABLE |
+| `task/issue-193` | #200 | tests runner: intake dispatch + dependabot-lockfiles coherence | MERGEABLE |
+
+Orden de merge recomendado (por issue; entre paréntesis su PR):
+
+1. **#189** (PR #198) → **#190** (PR #201): #190/#201 está apilada sobre #189/#198.
+2. **#187** (PR #195) y **#193** (PR #200): independientes, sin conflicto de CHANGELOG.
+3. **#188** (PR #197) y **#191** (PR #199): **NO son independientes** de #189 en CHANGELOG —
+   los tres insertan en la misma ancla `## Unreleased`. Verificado con `git merge-tree`:
+   `main+PR#198` → PR#197 y PR#199 entran en CONFLICT y requieren rebase del CHANGELOG
+   entre cada merge (el propio PR #212, que consolida secciones Unreleased duplicadas,
+   también toca esa zona y debe entrar antes o ser rebaseado).
+
+Conflictos de CHANGELOG ya resueltos durante el rebase con las secciones fusionadas de
+`main` como base; revalidar `mergeable` tras cada merge.
+
 ## Advertencias
 
 - No mergear ningún PR sin CI verde.
