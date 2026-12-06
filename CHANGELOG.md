@@ -42,8 +42,47 @@
   componentes, flujo de datos y layout del estado `.software-factory/`) y
   `docs/troubleshooting.md` (fallos comunes del runner, HTTP y tests). El README enlaza
   ahora los cinco documentos de `docs/` en una nueva sección "Documentation".
+- Sync del checkout principal al inicio de cada round (svg153/copilot-model-router#325):
+  `advance()` (review→discover) ejecuta `fetch` + `reset --hard origin/<default>` sobre el
+  checkout principal del repo objetivo vía nuevo helper `syncMainCheckout()` en
+  `runner/lib/git.mjs`. Loguea SHA antes/después (events.log y stderr), hace stash del
+  estado sucio rastreado (nunca untracked: `.software-factory/` sobrevive al sync),
+  rechaza linked worktrees, y degrada a warning sin abortar el bucle si falta `origin` o
+  falla `fetch`/`reset`. `--dry-run` no ejecuta git: anuncia `sync.planned` en la preview.
+  Tests en `runner/test/round-sync.test.mjs` (9 casos con repos git temporales offline).
+
+- **Triage de deuda round 3 documentado (#207)**: `docs/triage-round3.md` registra las decisiones
+  fechadas sobre los 5 PRs grandes abiertos (#123/#139/#196 cerrados como cubiertos por main;
+  #146/#149 keep-rebase), la issue #194 (cerrada, orden 17/17 ejecutado) y la serie Graph-first
+  #162–#182 (15 candidatas round 4 etiquetadas `round-4-candidate`, 6 contenedores cerrados como
+  tracking). Los comentarios de decisión ya están publicados en GitHub con fecha 2026-12-05.
 
 ### Fixed
+
+- **syncMainCheckout no destruye trabajo local (#367)**: `syncMainCheckout()` en
+  `runner/lib/git.mjs` hacía stash de ficheros trackeados y `git reset --hard origin/<target>`
+  sin comprobar la rama actual ni los commits locales, con lo que perdía silenciosamente
+  trabajo (`ok:true`, `warnings:[]`). Dos guards antes del reset: (a) si
+  `symbolic-ref --short HEAD` difiere de `target` (o hay HEAD detached) se OMITE el reset con
+  warning, sin stashear ni tocar el worktree de otra rama; (b) si `rev-list --count
+origin/<target>..HEAD > 0` (commits sin pushear) se OMITE el reset con warning y se crea una
+  rama `rescue/sync-<fecha>` como ref de seguridad (desactivable con `rescue:false`). El campo
+  `warnings` del resultado refleja ambos casos; se exponen además `current`, `ahead` y `rescue`.
+  Camino feliz (rama=target, sin ahead) intacto. Tests en
+  `runner/test/sync-guard-367.test.mjs` (5 casos con repos git temporales offline).
+
+- **Validación del mapeo task↔issue↔PR (#324)**: la fase implement puede quedar
+  asociada a un PR que cierra una issue distinta de la que declara la tarea (round 15:
+  task r15-implement-275 → PR #314 mapeado a #306 cuando el PR cerraba #308), y el merge
+  cerraría la issue equivocada. Nuevo helper puro `runner/lib/mapping.mjs`
+  (`extractClosingIssueNumbers` / `taskIssueNumber` / `validateTaskPrMapping`) que compara
+  la issue declarada por la tarea con los keywords `Closes #N` del body del PR. `sf pr`
+  (`cmdPr`) lee el body best-effort vía `getPrBody` y, si detecta contradicción, registra
+  `mapping_warning` en el PR, lo loggea como `AVISO` en `events.log` y lo añade al `notice`
+  de salida; `feedbackPrompt` propaga el aviso al work order de feedback para que el agente
+  confirme la issue real antes de cerrar nada. Sin cambios de contrato: si no hay body o no
+  hay keyword de cierre no se inventa ningún mismatch. Tests en
+  `runner/test/task-issue-mapping.test.mjs`.
 
 - **Suite E2E de auto-detección sin repo explícito (#122)**: 5 tests Playwright
   (`tests/e2e/auto-detect.spec.ts`) que arrancan el servidor standalone SIN `--repo`

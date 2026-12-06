@@ -219,10 +219,17 @@ ${RESULTS_NOTE(state, task)}`;
 export function feedbackPrompt(state, task, pr) {
   const p = paths(state.repo_path);
   const src = (task.source_task ?? task.meta?.source_task) ? ` (tarea de origen: ${task.source_task ?? task.meta?.source_task})` : "";
+  const mappingWarning = pr.mapping_warning
+    ? `\n\nATENCIÓN (mapeo task↔issue, #324): ${pr.mapping_warning}\n` +
+      `Este work order se generó para el PR #${pr.number} y la tarea de origen${src}. ` +
+      `Antes de dar por cerrada ninguna issue, confirma cuál es la issue que el PR cierra realmente ` +
+      `(gh pr view ${pr.number} --repo ${state.repo} --json closingIssuesReferences, body del PR) y ` +
+      `actúa sobre esa, no sobre la que indicaba la tarea.`
+    : "";
   return `# Fase ${task.round} · Feedback del PR #${pr.number}
 
 Eres el consumidor de feedback de GitHub de la Software Factory (round ${state.round}).
-PR: ${pr.url || `https://github.com/${state.repo}/pull/${pr.number}`}${src}
+PR: ${pr.url || `https://github.com/${state.repo}/pull/${pr.number}`}${src}${mappingWarning}
 
 Lee TODO el feedback abierto del PR antes de decidir nada:
 1. gh pr view ${pr.number} --repo ${state.repo} --json reviews,comments
