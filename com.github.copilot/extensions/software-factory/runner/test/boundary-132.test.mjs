@@ -38,7 +38,9 @@ test("#132: authorize/resolve rechazan raíces de unidad y formas de drive (fail
   const workspace = join(base, "ws");
   await mkdir(workspace);
   const allowlist = createRepoAllowlist({ defaultRepo: () => workspace, env: {} });
-  const driveForms = IS_WIN ? ["C:\\", "C:/", "C:", "D:\\", "\\\\?\\C:\\", "\\\\server\\share"] : ["/"];
+  const driveForms = IS_WIN
+    ? ["C:\\", "C:/", "C:", "D:\\", "\\\\?\\C:\\", "\\\\server\\share"]
+    : ["/"];
   for (const form of driveForms) {
     assert.throws(() => allowlist.authorize(form), /sf_repo_no_permitido/, `authorize(${form})`);
     assert.throws(() => allowlist.resolve(form), /sf_repo_no_permitido/, `resolve(${form})`);
@@ -72,9 +74,15 @@ test("#132: HTTP rechaza repos fuera del scope y formas de drive sin tocar estad
     extensionDir,
     defaultRepo: () => workspace,
     resolveRepo: (requested) => allowlist.resolve(requested),
-    readState: async (repo) => { touched.push(repo); return { repo }; },
+    readState: async (repo) => {
+      touched.push(repo);
+      return { repo };
+    },
     ensureWatch: (repo) => touched.push(repo),
-    applyAction: async (repo) => { touched.push(repo); return { repo }; },
+    applyAction: async (repo) => {
+      touched.push(repo);
+      return { repo };
+    },
     subscribe: (repo) => touched.push(repo),
   });
   await listen(server);
@@ -84,7 +92,9 @@ test("#132: HTTP rechaza repos fuera del scope y formas de drive sin tocar estad
   const rejected = [externalGit, join(workspace, "..", "other"), "C:\\Users", "C:"];
   for (const repo of rejected) {
     if (!IS_WIN && repo.startsWith("C:")) continue;
-    const get = await fetch(`${baseUrl}${routeWithRepo("/state", repo)}`, { headers: { "x-sf-token": token } });
+    const get = await fetch(`${baseUrl}${routeWithRepo("/state", repo)}`, {
+      headers: { "x-sf-token": token },
+    });
     const post = await fetch(`${baseUrl}${routeWithRepo("/action", repo)}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-sf-token": token },
@@ -100,11 +110,21 @@ test("#132: HTTP rechaza repos fuera del scope y formas de drive sin tocar estad
 
 test("#132: extension.mjs ya no cae al fallback git-workspace en resolveRepoInput", async () => {
   const src = await readFile(join(extensionDir, "extension.mjs"), "utf8");
-  assert.ok(!src.includes("realpathSync"), "sin realpath: el fallback de rutas arbitrarias desapareció");
+  assert.ok(
+    !src.includes("realpathSync"),
+    "sin realpath: el fallback de rutas arbitrarias desapareció",
+  );
   const fn = src.match(/function resolveRepoInput\(requested\) \{[\s\S]*?\n\}/);
   assert.ok(fn, "resolveRepoInput existe");
-  assert.match(fn[0], /return allowlist\.resolve\(requested\);/, "la allowlist es el único boundary");
-  assert.ok(!fn[0].includes("repoIsGitWorkspace"), "sin fallback 'es workspace git' en la resolución");
+  assert.match(
+    fn[0],
+    /return allowlist\.resolve\(requested\);/,
+    "la allowlist es el único boundary",
+  );
+  assert.ok(
+    !fn[0].includes("repoIsGitWorkspace"),
+    "sin fallback 'es workspace git' en la resolución",
+  );
 });
 
 // --- (c) import_issues/create_project migrados a updateState ------------------
@@ -113,7 +133,15 @@ async function makeRepo(t, state) {
   const repoDir = await mkdtemp(join(tmpdir(), "sf-mut-"));
   t.after(() => rm(repoDir, { recursive: true, force: true }));
   await mkdir(join(repoDir, ".software-factory"));
-  await saveState(repoDir, { repo_path: repoDir, round: 1, phase: "plan", tasks: [], issues: [], notes: "", ...state });
+  await saveState(repoDir, {
+    repo_path: repoDir,
+    round: 1,
+    phase: "plan",
+    tasks: [],
+    issues: [],
+    notes: "",
+    ...state,
+  });
   return repoDir;
 }
 
@@ -125,7 +153,9 @@ test("#132: import_issues fusiona con cambios concurrentes (updateState, no save
       const cur = await loadState(repoDir);
       cur.notes = "cambio concurrente del runner";
       await saveState(repoDir, cur);
-      return JSON.stringify([{ number: 7, title: "Siete", url: "https://github.com/o/r/issues/7", labels: [] }]);
+      return JSON.stringify([
+        { number: 7, title: "Siete", url: "https://github.com/o/r/issues/7", labels: [] },
+      ]);
     }
     throw new Error(`args inesperadas: ${args.join(" ")}`);
   };
@@ -133,18 +163,32 @@ test("#132: import_issues fusiona con cambios concurrentes (updateState, no save
   const out = await service.applyAction(repoDir, "import_issues");
   assert.equal(out.imported, 1);
   const final = await loadState(repoDir);
-  assert.equal(final.notes, "cambio concurrente del runner", "la mutación no pisa lo que cambió en paralelo");
-  assert.equal(final.issues.find((i) => Number(i.number) === 7)?.url, "https://github.com/o/r/issues/7");
+  assert.equal(
+    final.notes,
+    "cambio concurrente del runner",
+    "la mutación no pisa lo que cambió en paralelo",
+  );
+  assert.equal(
+    final.issues.find((i) => Number(i.number) === 7)?.url,
+    "https://github.com/o/r/issues/7",
+  );
 });
 
 test("#132: create_project solo escribe los campos del Project sobre el estado actual", async (t) => {
-  const repoDir = await makeRepo(t, { repo: "o/r", issues: [{ number: 1, title: "Uno", url: "https://github.com/o/r/issues/1" }] });
+  const repoDir = await makeRepo(t, {
+    repo: "o/r",
+    issues: [{ number: 1, title: "Uno", url: "https://github.com/o/r/issues/1" }],
+  });
   const runGh = async (args) => {
     if (args[0] === "project" && args[1] === "create") {
       const cur = await loadState(repoDir);
       cur.notes = "actualizado en paralelo";
       await saveState(repoDir, cur);
-      return JSON.stringify({ number: 42, id: "PVT_8", url: "https://github.com/users/o/projects/42" });
+      return JSON.stringify({
+        number: 42,
+        id: "PVT_8",
+        url: "https://github.com/users/o/projects/42",
+      });
     }
     if (args[0] === "project" && args[1] === "link") return "";
     throw new Error(`args inesperadas: ${args.join(" ")}`);
@@ -166,17 +210,36 @@ test("#132: mutación rechazada si state.json desaparece (no se resucita a ciega
   const killer = async (args) => {
     if (args[0] === "issue") {
       await rm(join(repoDir, ".software-factory", "state.json"), { force: true });
-      return JSON.stringify([{ number: 9, title: "Nueve", url: "https://github.com/o/r/issues/9", labels: [] }]);
+      return JSON.stringify([
+        { number: 9, title: "Nueve", url: "https://github.com/o/r/issues/9", labels: [] },
+      ]);
     }
     if (args[0] === "project" && args[1] === "create") {
       await rm(join(repoDir, ".software-factory", "state.json"), { force: true });
-      return JSON.stringify({ number: 43, id: "PVT_9", url: "https://github.com/users/o/projects/43" });
+      return JSON.stringify({
+        number: 43,
+        id: "PVT_9",
+        url: "https://github.com/users/o/projects/43",
+      });
     }
     throw new Error(`args inesperadas: ${args.join(" ")}`);
   };
-  const service = createFactoryService({ defaultRepo: () => repoDir, runGh: killer, onPlay: () => false });
-  await assert.rejects(() => service.applyAction(repoDir, "import_issues"), (e) => e.code === "sf_no_state");
-  await assert.rejects(() => service.applyAction(repoDir, "create_project"), (e) => e.code === "sf_no_state");
+  const service = createFactoryService({
+    defaultRepo: () => repoDir,
+    runGh: killer,
+    onPlay: () => false,
+  });
+  await assert.rejects(
+    () => service.applyAction(repoDir, "import_issues"),
+    (e) => e.code === "sf_no_state",
+  );
+  await assert.rejects(
+    () => service.applyAction(repoDir, "create_project"),
+    (e) => e.code === "sf_no_state",
+  );
   const { existsSync } = await import("node:fs");
-  assert.ok(!existsSync(join(repoDir, ".software-factory", "state.json")), "el estado eliminado no se recrea");
+  assert.ok(
+    !existsSync(join(repoDir, ".software-factory", "state.json")),
+    "el estado eliminado no se recrea",
+  );
 });
