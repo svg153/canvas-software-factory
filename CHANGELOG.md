@@ -118,6 +118,12 @@
   merge recomendado por issue/PR (#189→#190 primero; #188 y #191 no son independientes en
   CHANGELOG y requieren rebase entre merges).
 
+### Changed
+- **`docs/merge-order.md` reescrito (#194)**: registro real de la ejecución del
+  orden de merge del round 1 (17 PRs, #136→…→#153), conflictos resueltos por PR
+  y advertencias operativas; sustituye al registro obsoleto del linaje de PRs
+  #45–#56 y #65–#72.
+
 ### Fixed
 
 - **cmdPr no borra mapping_warning ante lectura fallida del body (#370)**: `cmdPr`
