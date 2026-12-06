@@ -726,17 +726,15 @@ async function cmdPr() {
   const target = existing || entry;
   let mapping = { ok: true, warning: null, closes: [], expected: null };
   let bodyRead = false;
-  // #369: body del PR para la deteccion de keyword de cierre; null = no legible.
-  let prBody = null;
+  let body = null;
   try {
     const slug = /^[\w.-]+\/[\w.-]+$/.test(state.repo || "") ? state.repo : null;
     if (slug) {
-      const body = await getPrBody(slug, number);
+      body = await getPrBody(slug, number);
       // #370: solo una lectura con exito real (string) permite borrar un warning
       // previo; con null el warning persiste (fallos transitorios de gh).
       if (typeof body === "string") {
         bodyRead = true;
-        prBody = body;
         mapping = validateTaskPrMapping(t, body, slug);
       }
     }
@@ -753,7 +751,7 @@ async function cmdPr() {
   // #369: detecta si el body NO tiene keyword de cierre valido (GitHub solo cierra
   // issues con "Closes|Fixes|Resolves #N", no con "Implements" ni placeholders "Closes #").
   // Best-effort: sin body no se afirma nada. Por defecto solo avisa (no bloquea).
-  const closeWarn = prBody !== null ? closingKeywordWarning(prBody) : null;
+  const closeWarn = body !== null ? closingKeywordWarning(body) : null;
   if (closeWarn) {
     target.close_keyword_warning = closeWarn;
     // --require-close-keyword: opt-in para bloquear el alta si no hay keyword valido.
@@ -767,7 +765,7 @@ async function cmdPr() {
       );
       process.exit(1);
     }
-  } else if (prBody !== null) {
+  } else if (body !== null) {
     delete target.close_keyword_warning;
   }
 

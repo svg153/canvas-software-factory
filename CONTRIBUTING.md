@@ -110,3 +110,15 @@ security updates for their dependencies (`.github/dependabot.yml`, groups
 `patch-updates` and `security-updates`). The root `package.json` (E2E/Playwright only)
 still has no committed lockfile on purpose: CI runs `npm install` on the fly for its
 disposable E2E toolchain, and the runner itself uses only Node built-ins.
+
+## Line Endings
+
+This repository uses .gitattributes to normalize line endings to LF (Unix-style).
+
+**For contributors:**
+- New commits will automatically use LF line endings
+- Existing files have been renormalized to LF
+- Git will warn about whitespace errors on Windows if your editor uses CRLF, but commits will be normalized
+
+To check line endings of a file:
+`git ls-files --eol path/to/file`
