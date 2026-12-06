@@ -7,13 +7,13 @@ reviews/audits the round, and repeats for a bounded number of rounds.
 
 ## What's inside
 
-| Component        | Path                                                                  | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ---------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Canvas extension | `com.github.copilot/extensions/software-factory/`                     | GitHub-Project-style panel with tabs: live pipeline (SSE), tasks, created issues, seeds (user ideas), repo inventory (intake) and an "Ingestar repo" button, Play/Pause — plus a **kanban board** (Backlog/Ready/In Progress/In Review/Done) synced to the GitHub Project, a **dependency graph** laid out wave-by-wave top-to-bottom, and a **merge order** view. Play sends the kick-off prompt to the session agent via `session.send`. |
-| Runner CLI       | `com.github.copilot/extensions/software-factory/runner/sf.mjs`        | State machine in `<repo>/.software-factory/`: emits work orders per phase, executes the mechanical `issues` phase (`gh issue create` + `gh project item-add` + dependency wiring + repo intake inventory), and gates `implement` by **dependency waves** so issues are never all implemented at once (fewer merge conflicts).                                                                                                              |
-| Graph lib        | `com.github.copilot/extensions/software-factory/runner/lib/graph.mjs` | Pure dependency resolution + Kahn wave layering (with cycle breaking), claimable/blocked gating and kanban-column derivation. Canonical logic; `ui.mjs` mirrors it for the browser.                                                                                                                                                                                                                                                        |
-| Skill            | `skills/software-factory/SKILL.md`                                    | The loop contract the agent follows (phases, subagents, rules).                                                                                                                                                                                                                                                                                                                                                                            |
-| Ops playbook     | `skills/software-factory-ops/SKILL.md`                                | Companion operational playbook: how the engine runs the loop phases, review methodology with subagents, verification rules, PowerShell/`gh` quirks and session cleanup. This repo is its single source of truth; the `svg153/skills` catalog references it upstream.                                                                                                                                                                       |
+| Component | Path | Purpose |
+|---|---|---|
+| Canvas extension | `com.github.copilot/extensions/software-factory/` | GitHub-Project-style panel with tabs: live pipeline (SSE), tasks, created issues, seeds (user ideas), repo inventory (intake) and an "Ingestar repo" button, Play/Pause — plus a **kanban board** (Backlog/Ready/In Progress/In Review/Done) synced to the GitHub Project, a **dependency graph** laid out wave-by-wave top-to-bottom, and a **merge order** view. Play sends the kick-off prompt to the session agent via `session.send`. |
+| Runner CLI | `com.github.copilot/extensions/software-factory/runner/sf.mjs` | State machine in `<repo>/.software-factory/`: emits work orders per phase, executes the mechanical `issues` phase (`gh issue create` + `gh project item-add` + dependency wiring + repo intake inventory), and gates `implement` by **dependency waves** so issues are never all implemented at once (fewer merge conflicts). |
+| Graph lib | `com.github.copilot/extensions/software-factory/runner/lib/graph.mjs` | Pure dependency resolution + Kahn wave layering (with cycle breaking), claimable/blocked gating and kanban-column derivation. Canonical logic; `ui.mjs` mirrors it for the browser. |
+| Skill | `skills/software-factory/SKILL.md` | The loop contract the agent follows (phases, subagents, rules). |
+| Ops playbook | `skills/software-factory-ops/SKILL.md` | Companion operational playbook: how the engine runs the loop phases, review methodology with subagents, verification rules, PowerShell/`gh` quirks and session cleanup. This repo is its single source of truth; the `svg153/skills` catalog references it upstream. |
 
 Phases: `discover → plan → grill → issues → implement → review` · rounds capped by
 `max_rounds` (default 3) · `pause` stops re-cruitment at any time · inside `implement`,
@@ -65,7 +65,7 @@ cd canvas-software-factory
 
 The distributed extension tree deliberately ships **no** `canvas.json`: per the
 awesome-copilot convention for canvas extensions ("Extension website metadata is
-sourced from the matching plugin manifest"), `install.ps1` instead _generates_
+sourced from the matching plugin manifest"), `install.ps1` instead *generates*
 `canvas.json` in the install target from `canvas-meta.json` + `plugin.json` using
 `tools/make-canvas-manifest.mjs`. `plugin.json` at the repository root remains the
 marketplace manifest.
@@ -87,8 +87,8 @@ does not claim to. That vendored schema is Apache-2.0 licensed material from
 (`tools/schemas/NOTICE.md`) ship beside it, and a regression test checks they are
 present. Everything else in this repo remains MIT.
 The installer is **additive**: it validates the source first (required files present,
-`canvas-meta.json`/`plugin.json` parseable, `main` resolving) and aborts _before
-writing anything_ if the source is invalid, leaving an existing installation intact.
+`canvas-meta.json`/`plugin.json` parseable, `main` resolving) and aborts *before
+writing anything* if the source is invalid, leaving an existing installation intact.
 It then copies files in place and never deletes the target directory, so data such as
 `artifacts/` or local files you added survive installs and updates. Use `-Force` to
 skip the update confirmation and `-CopilotHome <path>` to install into a different
@@ -199,7 +199,7 @@ discard the working branch.
 listando los ids válidos. El registro canónico (ids, binario, entrega del prompt, shim de Windows) vive
 **solo** en `runner/lib/harnesses.mjs`; `state.mjs` y `adapters/` lo importan.
 
-La fábrica también puede ejecutarse sin Copilot App con Claude Code, Codex, OpenCode o Gemini CLI: instala el skill en el arnés, `sf.mjs init`, y alimenta el CLI con `sf.mjs next --print-prompt` (algunas piezas, en progreso). Matriz de CLIs, flags y quickstart en [docs/harnesses.md](docs/harnesses.md). Orden de merge del tren de PRs abiertos en [docs/merge-order.md](docs/merge-order.md). Bugs conhecidos del runtime y workarounds con el runner script en [docs/runtime-bugs.md](docs/runtime-bugs.md).
+La fábrica también puede ejecutarse sin Copilot App con Claude Code, Codex, OpenCode o Gemini CLI: instala el skill en el arnés, `sf.mjs init`, y alimenta el CLI con `sf.mjs next --print-prompt` (algunas piezas, en progreso). Matriz de CLIs, flags y quickstart en [docs/harnesses.md](docs/harnesses.md). Registro de ejecución del orden de merge de cada round en [docs/merge-order.md](docs/merge-order.md).
 
 ## Runner contract (v2 semantics)
 
@@ -213,7 +213,7 @@ La fábrica también puede ejecutarse sin Copilot App con Claude Code, Codex, Op
   writing anything. Dry runs operate on an in-memory clone: they never call `gh`, never touch
   `state.json`, `events.log` or work-order files, and never advance the real phase.
   `next`/`advance` in dry mode return an explicit preview (`dry_run: true` plus an
-  `advance` object with the transition that _would_ happen; preview issues are marked
+  `advance` object with the transition that *would* happen; preview issues are marked
   `dry: true` and numbered from 901 upward without colliding with real ones). The
   later real run therefore still creates the same draft titles exactly once.
 - **Duplicate titles inside one draft are created once.** `createIssuesFromDraft`
@@ -231,7 +231,7 @@ La fábrica también puede ejecutarse sin Copilot App con Claude Code, Codex, Op
   `state.notes` and `events.log` — never silently hidden.
 - **`gh` is judged by its exit code only** (stderr notices like "could not check
   for updates" no longer abort a successful create), and the create output is
-  validated as an issue URL _before_ anything is persisted. The repo slug
+  validated as an issue URL *before* anything is persisted. The repo slug
   `owner/name` is validated before touching the CLI, so a misconfigured state can
   never create issues against the runner's cwd.
 - **`state.json` is written atomically** (unique temp file + rename): a crash mid
@@ -244,7 +244,7 @@ La fábrica también puede ejecutarse sin Copilot App con Claude Code, Codex, Op
   `new → planned`, leaving `grill` flips `planned → triaged`. `planPrompt` only
   materializes seeds still in `new`. A **cutoff guard** makes this race-safe: when
   leaving `plan`, only seeds with `created_at <= <plan work order's created_at>`
-  are consumed, so an idea added _after_ the current plan was emitted stays `new`
+  are consumed, so an idea added *after* the current plan was emitted stays `new`
   and is picked up by the next round's plan instead of being silently marked done.
   Extra draft fields (`origin`, `seed_id`) are ignored by `createIssuesFromDraft`,
   and title de-duplication against `state.issues` means a seed can never double-create.
@@ -258,7 +258,7 @@ La fábrica también puede ejecutarse sin Copilot App con Claude Code, Codex, Op
   closing/advancing open work and to avoid recreating existing issues. `createIssuesFromDraft`
   **adopts** a draft item that carries a real numeric `number`: it records the issue in
   `state.issues` (flagged `adopted: true`) and adds it to the Project **without** calling
-  `gh issue create`, de-duplicating by title _and_ number, and in `--dry` it only previews.
+  `gh issue create`, de-duplicating by title *and* number, and in `--dry` it only previews.
   A new issue must never carry a `number`.
 - **No simulation mode in production.** Nothing in `sf.mjs` or `lib/gh.mjs` reads an
   environment variable to divert `gh` calls, and no state entry is ever marked as
@@ -273,8 +273,8 @@ La fábrica también puede ejecutarse sin Copilot App con Claude Code, Codex, Op
 
 - The plugin stores state **only** inside `<repo>/.software-factory/` (JSON + markdown).
 - The plugin code never reads, writes or sends credentials. All GitHub operations go
-  through the official `gh` CLI using _your_ existing auth, with the permissions of
-  _your_ account. Note, however, that work orders and result files are agent-written
+  through the official `gh` CLI using *your* existing auth, with the permissions of
+  *your* account. Note, however, that work orders and result files are agent-written
   text and may quote repository content: review them before committing anywhere. We
   do not guarantee that no secret ever ends up in `.software-factory/`.
 - **Issue bodies are an untrusted data surface.** Anyone who can edit an issue could try
@@ -284,7 +284,7 @@ La fábrica también puede ejecutarse sin Copilot App con Claude Code, Codex, Op
   agent to check the issue is still open, never read or emit credentials, never merge,
   and leave the PR for human review.
 - This repo's `.gitignore` covers this repo only. When the factory targets **another**
-  repo, `<repo>/.software-factory/` is _not_ automatically ignored there — add it to
+  repo, `<repo>/.software-factory/` is *not* automatically ignored there — add it to
   that repo's `.gitignore` (or delete the folder) before committing.
 - The canvas HTTP server binds to `127.0.0.1` on a random port (localhost-only UI).
   `POST /action` additionally requires a per-instance CSRF token: the server generates

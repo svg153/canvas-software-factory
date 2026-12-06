@@ -723,27 +723,37 @@ async function cmdPr() {
   // #324: valida que el "Closes #N" del PR apunte a la issue que la tarea declara.
   // Best-effort: si no se puede leer el body o no hay keyword de cierre, el registro
   // sigue adelante sin validación (nunca bloquea el alta del PR).
+  // #370: si getPrBody devuelve null (gh falló transitoriamente), no se borra ni
+  // actualiza el mapping_warning: se conserva la senal de rounds previos.
   const target = existing || entry;
   let mapping = { ok: true, warning: null, closes: [], expected: null };
-  let prBody = null;
+  let bodyRead = false;
+  let body = null;
   try {
     const slug = /^[\w.-]+\/[\w.-]+$/.test(state.repo || "") ? state.repo : null;
     if (slug) {
-      prBody = await getPrBody(slug, number);
-      mapping = validateTaskPrMapping(t, prBody, slug);
+      body = await getPrBody(slug, number);
+      // #370: solo una lectura con exito real (string) permite borrar un warning
+      // previo; con null el warning persiste (fallos transitorios de gh).
+      if (typeof body === "string") {
+        bodyRead = true;
+        mapping = validateTaskPrMapping(t, body, slug);
+      }
     }
   } catch {
     /* sin body utilizable: se omite la validación */
   }
   // Solo se persiste el diagnóstico cuando hay señal (closes detectados o mismatch).
   if (mapping.closes.length) target.closes = mapping.closes;
-  if (mapping.ok) delete target.mapping_warning;
-  else target.mapping_warning = mapping.warning;
+  if (bodyRead) {
+    if (mapping.ok) delete target.mapping_warning;
+    else target.mapping_warning = mapping.warning;
+  }
 
   // #369: detecta si el body NO tiene keyword de cierre valido (GitHub solo cierra
   // issues con "Closes|Fixes|Resolves #N", no con "Implements" ni placeholders "Closes #").
   // Best-effort: sin body no se afirma nada. Por defecto solo avisa (no bloquea).
-  const closeWarn = prBody !== null ? closingKeywordWarning(prBody) : null;
+  const closeWarn = body !== null ? closingKeywordWarning(body) : null;
   if (closeWarn) {
     target.close_keyword_warning = closeWarn;
     // --require-close-keyword: opt-in para bloquear el alta si no hay keyword valido.
@@ -757,7 +767,7 @@ async function cmdPr() {
       );
       process.exit(1);
     }
-  } else if (prBody !== null) {
+  } else if (body !== null) {
     delete target.close_keyword_warning;
   }
 
@@ -943,3 +953,4 @@ main().catch((e) => {
   console.error("ERROR:", e.message);
   process.exit(1);
 });
+

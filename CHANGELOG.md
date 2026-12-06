@@ -112,7 +112,28 @@
   #162–#182 (15 candidatas round 4 etiquetadas `round-4-candidate`, 6 contenedores cerrados como
   tracking). Los comentarios de decisión ya están publicados en GitHub con fecha 2026-12-05.
 
+- **Estado del tren round 3 documentado (#204)**: `docs/merge-order.md` añade la sección del
+  tren rebasado sobre `main` (#187/#188/#189/#190/#191/#193 → PRs #195/#197/#198/#201/#199/#200,
+  todos MERGEABLE tras rebase con `git merge-tree` verificado y suite verde), con el orden de
+  merge recomendado por issue/PR (#189→#190 primero; #188 y #191 no son independientes en
+  CHANGELOG y requieren rebase entre merges).
+
+### Changed
+- **`docs/merge-order.md` reescrito (#194)**: registro real de la ejecución del
+  orden de merge del round 1 (17 PRs, #136→…→#153), conflictos resueltos por PR
+  y advertencias operativas; sustituye al registro obsoleto del linaje de PRs
+  #45–#56 y #65–#72.
+
 ### Fixed
+
+- **cmdPr no borra mapping_warning ante lectura fallida del body (#370)**: `cmdPr`
+  (`runner/sf.mjs`) borraba silenciosamente un `mapping_warning` previamente guardado
+  cuando `getPrBody` devolvía `null` (gh caído, red intermitente, PR inaccesible) porque
+  la llamada a `validateTaskPrMapping` con `null` devolvía `ok:true` (sin closes → sin
+  contradiction). Se introduce un flag `bodyRead` interno que solo se marca cuando
+  `getPrBody` retorna un string real (lectura exitosa). Con lectura fallida se omite la
+  actualizacion/borrado del warning y se conserva la senal de rounds anteriores. Tests en
+  `runner/test/mapping-warning-370.test.mjs`.
 
 - **syncMainCheckout no destruye trabajo local (#367)**: `syncMainCheckout()` en
   `runner/lib/git.mjs` hacía stash de ficheros trackeados y `git reset --hard origin/<target>`
