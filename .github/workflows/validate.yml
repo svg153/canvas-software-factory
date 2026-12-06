@@ -52,10 +52,15 @@ jobs:
         run: rm -f package-lock.json com.github.copilot/extensions/software-factory/package-lock.json
       - name: Install E2E dependencies (root package.json; no lockfile by repo policy)
         run: npm install
+
+      - name: Lint (eslint flat config over root)
+        run: npm run lint
+
       - name: Validate GitHub Actions workflow YAML with real parser (js-yaml, #262)
         run: node tools/check-workflows.mjs
       - name: Workflows YAML check self-test (broken-indentation fixture must fail)
         run: node --test tools/test/workflows-check.test.mjs
+
       - name: Run pre-commit hook tests (husky/lint-staged/eslint/prettier)
         run: node --test tests/precommit-tests.mjs
       - name: Install Playwright chromium
