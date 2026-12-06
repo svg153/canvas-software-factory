@@ -110,6 +110,25 @@ test("paused factory stops gracefully", async () => {
 
 import { validateOptions } from "../sf-run.mjs";
 import { killTree } from "../lib/adapters/core.mjs";
+import { redactSecrets } from "../lib/state.mjs";
+
+test("#189: un secret en el error de una tarea fallida no queda en claro en state.notes", async () => {
+  const repo = await started();
+  const secret = "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+  try {
+    const r = await run(repo, ["--yes", "--max-tasks", "1"], {
+      FAKE_RUN_MODE: "fail", FAKE_RUN_ERROR: `deploy fallo con token ${secret}`,
+    });
+    assert.equal(r.code, 1);
+    const s = await readState(repo);
+    assert.match(s.notes, /\[REDACTED\]/);
+    assert.equal(s.notes.includes(secret), false, "el token no aparece en claro en notes");
+    const raw = await readFile(join(repo, ".software-factory", "state.json"), "utf8");
+    assert.equal(raw.includes(secret), false, "el token no aparece en claro en el archivo");
+    const events = await readFile(join(repo, ".software-factory", "events.log"), "utf8");
+    assert.equal(events.includes(secret), false, "el token no aparece en claro en events.log");
+  } finally { await rm(repo, { recursive: true, force: true }); }
+});
 
 test("validateOptions rejects bad --timeout / --max-tasks", () => {
   for (const t of ["abc", "0", "-5", "NaN", "Infinity", ""]) assert.match(validateOptions({ timeoutSec: t }).error, /--timeout/, t);

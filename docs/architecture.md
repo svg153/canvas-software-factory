@@ -104,5 +104,5 @@ can contain repo content).
 - [`docs/api.md`](api.md) — CLI and HTTP reference.
 - [`docs/troubleshooting.md`](troubleshooting.md) — common errors.
 - [`docs/harnesses.md`](harnesses.md) — headless harness configuration.
-- [`docs/merge-order.md`](merge-order.md) — merge order semantics.
+- [`docs/merge-order.md`](merge-order.md) — merge-order execution record per round.
 - README section **Runner contract (v2 semantics)**.

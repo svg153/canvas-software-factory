@@ -6,7 +6,7 @@ import { execFile } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { loadState, saveState, logEvent, hasResult } from "./lib/state.mjs";
+import { loadState, saveState, logEvent, hasResult, redactSecrets } from "./lib/state.mjs";
 import { resolve as resolveAdapter, DEFAULT_TIMEOUT_MS } from "./lib/adapters/index.mjs";
 import { killAllChildren } from "./lib/adapters/core.mjs";
 import { validateHarnessConfig } from "./lib/harnesses.mjs";
@@ -98,11 +98,11 @@ export async function runFactory({
       const s = await loadState(repo);
       const t = s.tasks.find((x) => x.id === task.id);
       if (t && t.status !== "failed") t.status = "failed";
-      s.notes = `${s.notes || ""}\n${task.id}: ${note}`;
+      s.notes = `${s.notes || ""}\n${task.id}: ${redactSecrets(note)}`;
       await saveState(repo, s);
-      await logEvent(repo, `sf-run ${task.id} failed: ${note}`);
+      await logEvent(repo, `sf-run ${task.id} failed: ${redactSecrets(note)}`);
     } else summary.done++;
-    log(`[sf-run] ${task.id} harness=${ad.id || harness} ${Date.now() - started}ms -> ${outcome}${note ? ` (${note})` : ""}`);
+    log(`[sf-run] ${task.id} harness=${ad.id || harness} ${Date.now() - started}ms -> ${outcome}${note ? ` (${redactSecrets(note)})` : ""}`);
   }
   if (!summary.stopped) summary.stopped = "max-tasks alcanzado";
   log(`[sf-run] resumen: done=${summary.done} failed=${summary.failed} omitidas=${summary.skipped.length} stop="${summary.stopped}"`);
