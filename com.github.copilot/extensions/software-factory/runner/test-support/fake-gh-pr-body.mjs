@@ -2,6 +2,8 @@
 // `gh pr view --json body` con el cuerpo del PR que define SF_TEST_FAKE_GH_PR_BODY
 // (texto plano). Todo lo demás devuelve "{}" como el fake-gh-preload estándar.
 // Permite probar el path de cmdPr que valida el keyword "Closes #N" sin red real.
+// #370: SF_TEST_FAKE_GH_PR_BODY_FAIL=1 simula fallo transitorio de gh (salida con
+// error) para que cmdPr no interprete la ausencia de body como mapeo correcto.
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import { promisify } from "node:util";
 
@@ -11,9 +13,14 @@ const originalExecFile = cp.execFile;
 const originalPromisified = promisify(originalExecFile);
 
 const PR_BODY = process.env.SF_TEST_FAKE_GH_PR_BODY;
+const PR_BODY_FAIL = process.env.SF_TEST_FAKE_GH_PR_BODY_FAIL === "1";
 
 function simulateGh(args) {
   if (args[0] === "pr" && args[1] === "view") {
+    if (PR_BODY_FAIL) {
+      const err = new Error("gh: simulated transient failure");
+      return { err, stdout: "", stderr: "gh: failure" };
+    }
     return { err: null, stdout: JSON.stringify({ body: PR_BODY ?? "" }), stderr: "" };
   }
   return { err: null, stdout: "{}\n", stderr: "" };
