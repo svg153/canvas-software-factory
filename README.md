@@ -327,8 +327,10 @@ there is the safety net — see [CONTRIBUTING.md](CONTRIBUTING.md#skill-catalog-
 
 ## Limitations (verified, not promised)
 
-- No `package-lock.json` is committed (the runner uses only Node built-ins; the SDK
-  dependency is pinned exactly and `engines.node >=20` is declared).
+- The root E2E `package.json` has no committed lockfile (its toolchain is installed
+  on the fly), but the extension and `desktop` do commit one (#208) so Dependabot can
+  propose security updates; the runner itself uses only Node built-ins and
+  `engines.node >=20` is declared.
 
 - The installer updates files in place but does not remove files deleted upstream; a
   file that no longer exists in the source can linger in the install target.
