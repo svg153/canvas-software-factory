@@ -1071,6 +1071,95 @@ test("loopback server validates Host/Origin, caps bodies and hides paths", async
     await res.arrayBuffer();
   }
 });
+
+// #188: CSP con nonce por request, sin 'unsafe-inline' en script-src y
+// frame-ancestors restringido a 'self'.
+test("CSP: per-request nonce for inline scripts, frame-ancestors 'self', documented style exception", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-csp-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  await writeFile(
+    join(tempDir, "index.html"),
+    `<html><head><script>console.log("inline")</script><script type="module" data-x="a>b">import("/app.mjs")</script><script data-src="/y.js">noop()</script><script src="/app.mjs"></script><script/></head><body style="color:red"></body></html>`,
+    "utf8",
+  );
+  const server = createFactoryServer({
+    extensionDir: tempDir,
+    defaultRepo: () => "C:\\repo",
+    readState: async () => null,
+    ensureWatch() {},
+    subscribe() {},
+    applyAction: async () => ({ status: "ok" }),
+  });
+  await listen(server);
+  t.after(() => closeServer(server));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const r1 = await fetch(`${base}/`);
+  const csp1 = r1.headers.get("content-security-policy") || "";
+  const html = await r1.text();
+  // script-src sin 'unsafe-inline'; solo 'self' + nonce.
+  assert.match(csp1, /script-src 'self' 'nonce-[^']+'/);
+  assert.doesNotMatch(csp1, /script-src[^;]*'unsafe-inline'/);
+  // style-src conserva 'unsafe-inline' JUSTIFICADO: index.html usa atributos style="".
+  assert.match(csp1, /style-src 'self' 'unsafe-inline'/);
+  // frame-ancestors restringido a 'self' (antes *).
+  assert.match(csp1, /frame-ancestors 'self'/);
+  assert.doesNotMatch(csp1, /frame-ancestors \*/);
+  // El script inline servido lleva el mismo nonce que declara la cabecera.
+  const m1 = csp1.match(/'nonce-([^']+)'/);
+  assert.ok(m1, "la CSP declara un nonce");
+  assert.ok(html.includes(`<script nonce="${m1[1]}">`), "el script inline recibe el nonce");
+  assert.equal(
+    html.split(`nonce="${m1[1]}"`).length - 1,
+    3,
+    "los 3 scripts inline reciben el nonce",
+  );
+  // Casos edge (#188 review): data-src no confunde con src, '>' entrecomillado
+  // no corta el tag, scripts con src y autocerrados quedan intactos.
+  assert.ok(
+    html.includes(`<script data-src="/y.js" nonce="${m1[1]}">`),
+    "data-src no confunde con src",
+  );
+  assert.ok(html.includes(`data-x="a>b" nonce="${m1[1]}">`), "'>' entrecomillado no corta el tag");
+  assert.ok(
+    html.includes(`<script src="/app.mjs"></script>`),
+    "los scripts con src quedan intactos",
+  );
+  assert.ok(html.includes("<script/>"), "script autocerrado intacto");
+
+  // El nonce cambia en cada request.
+  const r2 = await fetch(`${base}/`);
+  const m2 = (r2.headers.get("content-security-policy") || "").match(/'nonce-([^']+)'/);
+  assert.ok(m2 && m2[1] !== m1[1], "nonce distinto por request");
+
+  // Las cabeceras de seguridad se aplican también a rutas no HTML.
+  const r3 = await fetch(`${base}/token`);
+  assert.match(r3.headers.get("content-security-policy") || "", /frame-ancestors 'self'/);
+  await r3.arrayBuffer();
+
+  // El index.html real servido no deja scripts inline huérfanos: todo <script>
+  // del archivo que se distribuye lleva src= o nonce=.
+  const realServer = createFactoryServer({
+    extensionDir,
+    defaultRepo: () => "C:\\repo",
+    readState: async () => null,
+    ensureWatch() {},
+    subscribe() {},
+    applyAction: async () => ({ status: "ok" }),
+  });
+  await listen(realServer);
+  t.after(() => closeServer(realServer));
+  const realHtml = await (await fetch(`http://127.0.0.1:${realServer.address().port}/`)).text();
+  const orphanScripts = [...realHtml.matchAll(/<script\b((?:"[^"]*"|'[^']*'|[^>'"])*)>/gi)].filter(
+    ([, attrs]) => !attrs.trimEnd().endsWith("/") && !/(?:^|\s)(?:src|nonce)\s*=/i.test(attrs),
+  );
+  assert.equal(
+    orphanScripts.length,
+    0,
+    "index.html real no debe tener scripts inline sin nonce/src",
+  );
+});
+
 test("startGuardError only blocks finished factories; canvas play uses it", () => {
   assert.match(startGuardError({ status: "done" }), /ya terminó/);
   assert.equal(startGuardError({ status: "running" }), null);
@@ -1349,7 +1438,13 @@ test("dry-run never advances nor touches production state; the real run afterwar
     "issues",
     "la fábrica debe quedar plantada en la fase issues",
   );
-  assert.deepEqual(await ghCalls(logPath), [], "llegar a issues no invoca gh");
+  // #267: al avanzar a una fase se refresca el inventory (gh issue/pr list), pero
+  // nunca se crean issues: la prueba anterior ya las creó en el loop hasta grill.
+  const callsAtIssues = await ghCalls(logPath);
+  assert.ok(
+    callsAtIssues.every((c) => c[1] !== "create"),
+    "llegar a issues no crea issues",
+  );
 
   const stateFile = join(repo, ".software-factory", "state.json");
   const eventsFile = join(repo, ".software-factory", "events.log");
@@ -1397,7 +1492,11 @@ test("dry-run never advances nor touches production state; the real run afterwar
     stateBefore,
     "advance --dry no escribe state.json",
   );
-  assert.deepEqual(await ghCalls(logPath), [], "la simulación no invoca gh nunca");
+  assert.equal(
+    (await ghCalls(logPath)).length,
+    callsAtIssues.length,
+    "la simulación no invoca gh nunca",
+  );
   assert.deepEqual((await loadState(repo)).issues, [], "la simulación no contamina state.issues");
 
   // Continuación en modo real: cada issue se crea exactamente una vez y la fase avanza.
@@ -2390,6 +2489,37 @@ test("readRepoInventory parses issues/PRs/project arrays from gh json", async ()
   assert.ok(projCall.includes("org"), "usa project_owner si está definido");
 });
 
+test("readRepoInventory fetches Project items when project_id is a PVT_ node id (#268)", async () => {
+  const calls = [];
+  const state = {
+    repo: "org/repo",
+    repo_path: "/repo",
+    project_id: "PVT_kwHOAIxCX84Bp5V5",
+    project_owner: "org",
+  };
+  const inv = await readRepoInventory(state, {
+    runGh: makeRunGh(
+      {
+        issues: [],
+        prs: [],
+        project: [
+          { id: "PVTI_abc", content: { number: 42, title: "Test item" } },
+          { id: "PVTI_def", content: { number: 99, title: "Another item" } },
+        ],
+      },
+      calls,
+    ),
+  });
+  assert.equal(inv.project.length, 2, "debe incluir los items del Project");
+  assert.equal(inv.project[0].id, "PVTI_abc");
+  assert.equal(inv.project[1].content.number, 99);
+  const projCall = calls.find((c) => c[0] === "project" && c[1] === "item-list");
+  assert.ok(projCall, "debe haber llamado a project item-list");
+  assert.ok(projCall.includes("PVT_kwHOAIxCX84Bp5V5"), "usa el PVT_ id como argumento");
+  assert.ok(projCall.includes("org"), "usa project_owner");
+  assert.equal(inv.notes, "");
+});
+
 test("readRepoInventory is resilient: gh failures degrade to [] with a note, never throw", async () => {
   const state = { repo: "org/repo", repo_path: "/repo", project_id: null };
   const inv = await readRepoInventory(state, {
@@ -2532,6 +2662,69 @@ test("intake command stores inventory in state (fake gh yields empty arrays)", a
     execFileAsync(process.execPath, [runnerPath, "intake", repo, "--dry"], { env: ghEnv(tempDir) }),
     (e) => e.code === 2,
   );
+});
+
+test("#267: entering each phase refreshes the inventory (fake gh), --no-intake and dry-run skip it", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-intake-phase-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  const repo = join(tempDir, "repo");
+  await mkdir(repo);
+  const logPath = join(tempDir, "gh-calls.log");
+  const eventsFile = join(repo, ".software-factory", "events.log");
+  const run = (...args) =>
+    execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
+
+  await run("init", repo, "--repo", "org/repo", "--rounds", "3");
+  await run("start", repo);
+  assert.equal((await loadState(repo)).inventory, null, "start por sí solo no ingesta nada");
+  assert.equal((await ghCalls(logPath)).length, 0, "init/start no invoca gh");
+
+  // discover -> plan: el advance refresca el inventory.
+  const a1 = JSON.parse((await run("advance", repo)).stdout);
+  assert.equal(a1.to, "plan");
+  assert.ok(a1.advanced);
+  assert.ok((await loadState(repo)).inventory, "entrar en plan refresca el inventory");
+  let calls = await ghCalls(logPath);
+  assert.ok(
+    calls.some((c) => c[0] === "issue" && c[1] === "list") &&
+      calls.some((c) => c[0] === "pr" && c[1] === "list"),
+  );
+  assert.match(await readFile(eventsFile, "utf8"), /intake fase plan \(round 1\)/);
+
+  // plan -> grill: refresco normal.
+  const a2 = JSON.parse((await run("advance", repo)).stdout);
+  assert.equal(a2.to, "grill");
+  const callsAfterGrill = (await ghCalls(logPath)).length;
+  assert.ok(callsAfterGrill > calls.length, "plan→grill refresca");
+
+  // grill -> issues con --no-intake: el refresh se omite.
+  const a3 = JSON.parse((await run("advance", repo, "--no-intake")).stdout);
+  assert.equal(a3.to, "issues");
+  assert.equal(
+    (await ghCalls(logPath)).length,
+    callsAfterGrill,
+    "--no-intake omite el refresh al entrar en issues",
+  );
+
+  // issues -> implement sin flag: refresca (crea issues del draft y avanza).
+  const a4 = JSON.parse((await run("advance", repo)).stdout);
+  assert.equal(a4.to, "implement");
+  assert.ok(
+    (await ghCalls(logPath)).length > callsAfterGrill,
+    "issues→implement refresca el inventory",
+  );
+  assert.match(await readFile(eventsFile, "utf8"), /intake fase implement/);
+
+  // implement -> review: refresca de nuevo.
+  const a5 = JSON.parse((await run("advance", repo)).stdout);
+  assert.equal(a5.to, "review");
+  assert.match(await readFile(eventsFile, "utf8"), /intake fase review/);
+
+  // dry-run: no invoca gh.
+  const callsBeforeDry = (await ghCalls(logPath)).length;
+  const dryOut = JSON.parse((await run("advance", repo, "--dry-run")).stdout);
+  assert.equal(dryOut.dryRun, true);
+  assert.equal((await ghCalls(logPath)).length, callsBeforeDry, "el dry-run no invoca gh");
 });
 
 test("discoverPrompt folds in the inventory when present and hints intake when absent", () => {
@@ -2853,12 +3046,16 @@ test("#126: un transitorio no-skipped bloquea la fase y, al agotarse (skipped), 
   t.after(() => rm(tempDir, { recursive: true, force: true }));
   const repo = join(tempDir, "repo");
   await mkdir(repo);
-  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir, "transient") });
+  const run = (...args) =>
+    execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir, "transient") });
   await run("init", repo, "--repo", "org/repo", "--rounds", "1");
   await run("start", repo);
-  await writeFile(join(repo, ".software-factory", "issues-draft.json"), JSON.stringify({
-    issues: [{ title: "Alpha" }],
-  }));
+  await writeFile(
+    join(repo, ".software-factory", "issues-draft.json"),
+    JSON.stringify({
+      issues: [{ title: "Alpha" }],
+    }),
+  );
   // Estado fijo en la fase issues, sin tareas abiertas: cada `next` invoca el gate.
   const st = await loadState(repo);
   st.phase = "issues";
@@ -2975,7 +3172,8 @@ test("sf pr avisa cuando se ejecuta fuera de la fase implement (#127)", async (t
   t.after(() => rm(tempDir, { recursive: true, force: true }));
   const repo = join(tempDir, "repo");
   await mkdir(repo);
-  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
+  const run = (...args) =>
+    execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
 
   await run("init", repo, "--repo", "org/repo", "--rounds", "1");
   await run("start", repo);
@@ -2985,22 +3183,34 @@ test("sf pr avisa cuando se ejecuta fuera de la fase implement (#127)", async (t
   const task = st0.tasks.find((x) => x.phase === st0.phase);
   assert.ok(task, "debe existir una task en la fase actual");
 
-  const out = JSON.parse((await run("pr", repo, task.id, "https://github.com/org/repo/pull/7")).stdout);
+  const out = JSON.parse(
+    (await run("pr", repo, task.id, "https://github.com/org/repo/pull/7")).stdout,
+  );
   assert.equal(out.ok, true, "el registro no se bloquea, solo se avisa");
   assert.equal(out.pr.number, 7);
   assert.ok(out.notice, "fuera de implement debe emitirse un notice visible");
   assert.match(out.notice, /fase 'discover'/, "el notice indica la fase real");
   assert.match(out.notice, /no en 'implement'/, "el notice aclara que no esta en implement");
-  assert.match(out.notice, /no cerrara la issue|no producira feedback ni cierre/i, "el notice avisa del efecto en el cierre");
+  assert.match(
+    out.notice,
+    /no cerrara la issue|no producira feedback ni cierre/i,
+    "el notice avisa del efecto en el cierre",
+  );
 
   const events = await readFile(join(repo, ".software-factory", "events.log"), "utf8");
-  assert.match(events, /AVISO: PR #7 registrado fuera de implement/, "el aviso queda en el log de eventos");
+  assert.match(
+    events,
+    /AVISO: PR #7 registrado fuera de implement/,
+    "el aviso queda en el log de eventos",
+  );
 
   // En fase implement NO debe aparecer el notice (regresion: el aviso solo es fuera de implement).
   const st1 = await loadState(repo);
   st1.phase = "implement";
   await saveState(repo, st1);
-  const ok = JSON.parse((await run("pr", repo, task.id, "https://github.com/org/repo/pull/8")).stdout);
+  const ok = JSON.parse(
+    (await run("pr", repo, task.id, "https://github.com/org/repo/pull/8")).stdout,
+  );
   assert.equal(ok.ok, true);
   assert.equal(ok.notice, undefined, "dentro de implement no se emite notice");
 });
