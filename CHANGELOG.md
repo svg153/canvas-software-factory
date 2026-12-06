@@ -71,6 +71,15 @@
 
 ### Fixed
 
+- **cmdPr no borra mapping_warning ante lectura fallida del body (#370)**: `cmdPr`
+  (`runner/sf.mjs`) borraba silenciosamente un `mapping_warning` previamente guardado
+  cuando `getPrBody` devolvía `null` (gh caído, red intermitente, PR inaccesible) porque
+  la llamada a `validateTaskPrMapping` con `null` devolvía `ok:true` (sin closes → sin
+  contradiction). Se introduce un flag `bodyRead` interno que solo se marca cuando
+  `getPrBody` retorna un string real (lectura exitosa). Con lectura fallida se omite la
+  actualizacion/borrado del warning y se conserva la senal de rounds anteriores. Tests en
+  `runner/test/mapping-warning-370.test.mjs`.
+
 - **syncMainCheckout no destruye trabajo local (#367)**: `syncMainCheckout()` en
   `runner/lib/git.mjs` hacía stash de ficheros trackeados y `git reset --hard origin/<target>`
   sin comprobar la rama actual ni los commits locales, con lo que perdía silenciosamente

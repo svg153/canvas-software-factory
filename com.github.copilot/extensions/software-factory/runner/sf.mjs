@@ -695,18 +695,31 @@ async function cmdPr() {
   // #324: valida que el "Closes #N" del PR apunte a la issue que la tarea declara.
   // Best-effort: si no se puede leer el body o no hay keyword de cierre, el registro
   // sigue adelante sin validación (nunca bloquea el alta del PR).
+  // #370: si getPrBody devuelve null (gh falló transitoriamente), no se borra ni
+  // actualiza el mapping_warning: se conserva la senal de rounds previos.
   const target = existing || entry;
   let mapping = { ok: true, warning: null, closes: [], expected: null };
+  let bodyRead = false;
   try {
     const slug = /^[\w.-]+\/[\w.-]+$/.test(state.repo || "") ? state.repo : null;
-    if (slug) mapping = validateTaskPrMapping(t, await getPrBody(slug, number), slug);
+    if (slug) {
+      const body = await getPrBody(slug, number);
+      // #370: solo una lectura con exito real (string) permite borrar un warning
+      // previo; con null el warning persiste (fallos transitorios de gh).
+      if (typeof body === "string") {
+        bodyRead = true;
+        mapping = validateTaskPrMapping(t, body, slug);
+      }
+    }
   } catch {
     /* sin body utilizable: se omite la validación */
   }
   // Solo se persiste el diagnóstico cuando hay señal (closes detectados o mismatch).
   if (mapping.closes.length) target.closes = mapping.closes;
-  if (mapping.ok) delete target.mapping_warning;
-  else target.mapping_warning = mapping.warning;
+  if (bodyRead) {
+    if (mapping.ok) delete target.mapping_warning;
+    else target.mapping_warning = mapping.warning;
+  }
 
   await logEvent(repoPath, `PR #${number} registrado en ${taskId} (round ${state.round})`);
   if (!mapping.ok) {
