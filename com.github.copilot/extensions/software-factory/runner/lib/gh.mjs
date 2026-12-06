@@ -4,10 +4,14 @@ import { promisify } from "node:util";
 import { readFile } from "node:fs/promises";
 import { isClosedPr, loadState, nowIso, sameIssue, updateState } from "./state.mjs";
 import { rebuildGraph } from "./graph.mjs";
+import { normalizeDraftItems, orderForMaterialization, linkSubIssue } from "./sub-issues.mjs";
+import { syncNativeDependencies, dependenciesSupported } from "./dependencies.mjs";
 
 const run = promisify(execFile);
 
-async function gh(args) {
+// Se exporta para que otros adaptadores (capabilities, #168) reutilicen el MISMO
+// criterio de error (solo exit code) y el mismo maxBuffer, en vez de duplicar execFile.
+export async function gh(args) {
   // El criterio de error es SOLO el exit code: execFile rechaza si != 0 (stderr
   // incluido en el error). Scannear stderr con /error|could not|failed/ falsaba
   // con avisos legítimos de gh (p. ej. "warning: ... failed to check for updates").
@@ -373,20 +377,10 @@ export async function readRepoInventory(state, { runGh = gh } = {}) {
     notes: "",
   };
   try {
-    inv.issues = parseJsonArray(
-      await runGh([
-        "issue",
-        "list",
-        "--repo",
-        slug,
-        "--state",
-        "open",
-        "--limit",
-        "200",
-        "--json",
-        "number,title,url,labels",
-      ]),
-    );
+    // El inventario pide un subconjunto distinto al de getGithubStatus (reviewDecision
+    // en PRs), así que construye sus args aquí; openIssuesArgs sí se reutiliza porque
+    // sus campos coinciden exactamente.
+    inv.issues = parseJsonArray(await runGh(openIssuesArgs(slug)));
   } catch (e) {
     inv.notes += `issue list: ${e.message}\n`;
   }
@@ -410,20 +404,25 @@ export async function readRepoInventory(state, { runGh = gh } = {}) {
   }
   if (state.project_id) {
     const owner = state.project_owner || slug.split("/")[0];
-    try {
-      inv.project = parseProjectItems(
-        await runGh([
-          "project",
-          "item-list",
-          String(state.project_id),
-          "--owner",
-          owner,
-          "--format",
-          "json",
-        ]),
-      );
-    } catch (e) {
-      inv.notes += `project item-list: ${e.message}\n`;
+    const projectsUnsupported = state.capabilities?.byName?.projectsV2 === false;
+    if (projectsUnsupported) {
+      inv.notes += "project item-list: omitido (projectsV2 no soportado)\n";
+    } else {
+      try {
+        inv.project = parseProjectItems(
+          await runGh([
+            "project",
+            "item-list",
+            String(state.project_id),
+            "--owner",
+            owner,
+            "--format",
+            "json",
+          ]),
+        );
+      } catch (e) {
+        inv.notes += `project item-list: ${e.message}\n`;
+      }
     }
   }
   return inv;
@@ -468,9 +467,74 @@ export async function createIssuesFromDraft(
     () => '{"issues":[]}',
   );
   const draft = JSON.parse(draftRaw);
+  // #169: normaliza el draft (id/parent_id/tipo/order estables) y ordena los ítems
+  // para que TODO padre se materialice antes que sus hijos (requisito de la REST de
+  // sub-issues: el padre debe existir para enlazar). En un draft plano (sin
+  // parent_id) el orden es el original: comportamiento idéntico al previo.
+  const normalized = normalizeDraftItems(draft.issues || []);
+  const { ordered, problems } = orderForMaterialization(normalized);
+  // Mapa clave-local-del-draft -> número real de issue. Se siembra con las issues ya
+  // persistidas (draft_id) para sobrevivir al borrado de caché / reimport: un padre
+  // creado en una pasada anterior se resuelve sin recrearlo.
+  const draftToNumber = new Map();
+  for (const iss of state.issues) {
+    const num = Number(iss.number);
+    if (iss.draft_id != null && Number.isInteger(num) && num > 0) {
+      draftToNumber.set(String(iss.draft_id), num);
+    }
+  }
+  // parent_id puede ser una clave del draft, o un número real (#164 / 164) de un issue
+  // ya existente (padre adoptado). Se resuelve a número o null.
+  const resolveParentNumber = (rec) => {
+    if (!rec.parentId) return null;
+    const m = /^#?(\d+)$/.exec(rec.parentId.trim());
+    if (m) return Number(m[1]);
+    return draftToNumber.get(rec.parentId) ?? null;
+  };
+  const hierarchy = {
+    created: 0,
+    linked: 0,
+    already: 0,
+    conflicts: 0,
+    unsupported: 0,
+    errors: 0,
+    planned: 0,
+  };
+  // Enlaza un hijo ya materializado bajo su padre usando la REST de sub-issues.
+  // Blando: registra el resultado en la nota, nunca aborta la fase.
+  const linkChild = async (childNumber, rec) => {
+    if (!rec.parentId) return;
+    const parentNumber = resolveParentNumber(rec);
+    if (parentNumber == null || parentNumber === childNumber) {
+      addNote(
+        `padre no resoluble para "${rec.raw.title}" (parent_id=${JSON.stringify(rec.parentId)}): se crea sin enlazar`,
+      );
+      return;
+    }
+    if (dryRun) {
+      hierarchy.planned += 1;
+      return;
+    }
+    const res = await linkSubIssue(repoSlug(state), childNumber, parentNumber, { runGh });
+    if (res.status === "linked") hierarchy.linked += 1;
+    else if (res.status === "already") hierarchy.already += 1;
+    else if (res.status === "blocked-conflict") {
+      hierarchy.conflicts += 1;
+      addNote(
+        `padre en conflicto en #${childNumber}: ${res.reason}; se respeta el padre actual (sin reparentar)`,
+      );
+    } else if (res.status === "unsupported") {
+      hierarchy.unsupported += 1;
+      addNote(`sub-issues no soportados para #${childNumber}: ${res.reason}`);
+    } else {
+      hierarchy.errors += 1;
+      addNote(`fallo al enlazar #${childNumber} como sub-issue: ${res.reason}`);
+    }
+    await persistState();
+  };
   const known = [...state.issues];
   const isKnown = (it) => known.some((k) => sameIssue(k, it));
-  const pending = (draft.issues || []).filter((it) => it?.title && !isKnown(it));
+  const pending = normalized.filter((rec) => rec.raw?.title && !isKnown(rec.raw));
   // Valida el slug antes de crear nada (también en dry-run): config inválida = fallo
   // accionable inmediato, nunca operación sobre el cwd del runner.
   if (pending.length > 0) repoSlug(state);
@@ -481,6 +545,11 @@ export async function createIssuesFromDraft(
   const addNote = (m) => {
     state.notes = (state.notes || "") + `\n${m}`;
   };
+  // Enlaces de jerarquía declarados pero imposibles (parent_id desconocido o ciclo):
+  // se anotan y se materializan sin enlazar, sin abortar la fase.
+  for (const pr of problems) {
+    addNote(`jerarquía: enlace descartado en "${pr.key}" (${pr.reason})`);
+  }
   // Pre-crea cada label (idempotente con --force); si no se puede, se filtra con nota.
   const ensureLabel = async (name) => {
     if (labelOk.has(name)) return labelOk.get(name);
@@ -513,7 +582,8 @@ export async function createIssuesFromDraft(
   // sembrada por pruebas) para no solaparse con issues existentes.
   let nextFakeNumber = state.issues.reduce((max, i) => Math.max(max, Number(i.number) || 0), 900);
 
-  for (const it of draft.issues || []) {
+  for (const rec of ordered) {
+    const it = rec.raw;
     if (!it?.title || isKnown(it)) continue;
     // Deduplicación DENTRO de la invocación (dry y real): dos títulos iguales en el
     // mismo draft se procesan una sola vez, no solo contra lo ya persistido.
@@ -526,8 +596,17 @@ export async function createIssuesFromDraft(
       const url =
         (typeof it.url === "string" && it.url) ||
         `https://github.com/${repoSlug(state)}/issues/${adoptNum}`;
+      if (rec.id) draftToNumber.set(rec.key, adoptNum);
       if (dryRun) {
-        created.push({ title: it.title, url, number: adoptNum, adopted: true, dry: true });
+        created.push({
+          title: it.title,
+          url,
+          number: adoptNum,
+          adopted: true,
+          type: rec.type,
+          dry: true,
+        });
+        await linkChild(adoptNum, rec);
         continue;
       }
       state.issues.push({
@@ -536,11 +615,15 @@ export async function createIssuesFromDraft(
         number: adoptNum,
         adopted: true,
         at: new Date().toISOString(),
+        type: rec.type,
+        draft_id: rec.id,
+        parent_id: rec.parentId ?? undefined,
       });
       await persistState();
       await logAndAdd(state, url, runGh);
       await persistState();
-      created.push({ title: it.title, url, number: adoptNum, adopted: true });
+      await linkChild(adoptNum, rec);
+      created.push({ title: it.title, url, number: adoptNum, adopted: true, type: rec.type });
       continue;
     }
     const wanted = Array.isArray(it.labels) ? it.labels : [];
@@ -562,7 +645,16 @@ export async function createIssuesFromDraft(
       // Los ficticios van SOLO al output (dry: true): si entraran en state.issues,
       // una ejecución real los omitiría por título y la fase implement crearía
       // work orders contra números de issue inexistentes.
-      created.push({ title: it.title, url: "(dry-run)", number: ++nextFakeNumber, dry: true });
+      const fakeNumber = ++nextFakeNumber;
+      if (rec.id) draftToNumber.set(rec.key, fakeNumber);
+      if (rec.parentId) hierarchy.planned += 1;
+      created.push({
+        title: it.title,
+        url: "(dry-run)",
+        number: fakeNumber,
+        type: rec.type,
+        dry: true,
+      });
       continue;
     }
     // Un fallo determinista (o un transitorio ya agotado) con los mismos args no se
@@ -612,18 +704,23 @@ export async function createIssuesFromDraft(
       continue;
     }
     delete state.issue_failures[it.title];
-    created.push({ title: it.title, url, number });
+    created.push({ title: it.title, url, number, type: rec.type });
+    hierarchy.created += 1;
+    if (rec.id) draftToNumber.set(rec.key, number);
     state.issues.push({
       title: it.title,
       url,
       number,
       at: new Date().toISOString(),
-      draft_id: it.id ? String(it.id) : undefined,
+      draft_id: rec.id,
+      type: rec.type,
+      parent_id: rec.parentId ?? undefined,
       depends_on: Array.isArray(it.depends_on) ? it.depends_on.map(String) : [],
     });
     await persistState();
     await logAndAdd(state, url, runGh);
     await persistState();
+    await linkChild(number, rec);
   }
   // Normaliza depends_on a números reales y asigna waves. En dry-run el state es
   // una copia de trabajo que se descarta, así que no persistimos.
@@ -638,11 +735,42 @@ export async function createIssuesFromDraft(
   }
   if (graph.changed && !dryRun) await persistState();
   created.graph = { waves: graph.waves, dropped: graph.dropped.length };
+  // #172 (GF-03): la DAG nativa blocked-by es la fuente de verdad. Tras materializar las
+  // issues y normalizar el grafo del draft, se persisten/releen las dependencias reales en
+  // GitHub y se reconcilia el state. Soft: un fallo degrada al grafo local sin romper el run.
+  // Se omite solo en dry-run y cuando la capability gate indica modo legacy.
+  // #242(b): ya NO se exige hasDeclaredDeps — las aristas blocked-by creadas a mano en
+  // GitHub deben ingestarse aunque ninguna issue del draft declare depends_on (si no,
+  // "la DAG nativa es la fuente de verdad" era falso: las manuales nunca se leían).
+  if (!dryRun && dependenciesSupported(state)) {
+    try {
+      const dep = await syncNativeDependencies(state, { runGh, onNote: addNote });
+      created.dependencies = {
+        legacy: dep.legacy,
+        tally: dep.tally,
+        problems: dep.problems.length,
+        cyclic: dep.cyclic.length,
+      };
+      if (dep.changed) await persistState();
+    } catch (e) {
+      addNote(`dependencies: fallo inesperado, se conserva el grafo local (${e.message})`);
+    }
+  }
+  created.hierarchy = hierarchy;
   return created;
 }
 
 async function logAndAdd(state, url, runGh = gh) {
   if (!state.project_id || !url || url === "(dry-run)") return;
+  // #168: si la detección de capacidades confirmó que projectsV2 NO está soportado,
+  // se omite el item-add (antes fallaría cada issue con una nota repetida). Sin
+  // detección previa (capabilities ausente) se intenta como siempre: compat hacia atrás.
+  if (state.capabilities?.byName?.projectsV2 === false) {
+    if (!state.notes?.includes("project add omitido")) {
+      state.notes = (state.notes || "") + "\nproject add omitido: projectsV2 no soportado";
+    }
+    return;
+  }
   const num = url.split("/").pop();
   try {
     await runGh(projectItemAddArgs(state, url));

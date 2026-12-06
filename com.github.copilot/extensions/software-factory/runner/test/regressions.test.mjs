@@ -382,6 +382,7 @@ test("persists created issues before a later failure so retry skips them", async
   delete state.issue_failures; // reset manual del registro de fallos para forzar el reintento
   const retriedTitles = [];
   const retryGh = async (args) => {
+    if (args[0] !== "issue") return "";
     const title = args[args.indexOf("--title") + 1];
     retriedTitles.push(title);
     return `https://github.com/org/repo/issues/${title === "First" ? 1 : 2}`;
@@ -497,9 +498,10 @@ test("created issue is added to the Project with the right owner and URL", async
   });
 
   assert.equal(created.length, 1);
-  assert.equal(calls.length, 2, "tras crear la issue se invoca project item-add");
+  const nonApiCalls = calls.filter((c) => c[0] !== "api");
+  assert.equal(nonApiCalls.length, 2, "tras crear la issue se invoca project item-add");
   assert.deepEqual(
-    calls[1],
+    nonApiCalls[1],
     [
       "project",
       "item-add",
@@ -2867,6 +2869,7 @@ test("#27: un fallo transitorio se reintenta en la siguiente pasada sin reset ma
   let ghDown = true;
   const titlesTried = [];
   const runGh = async (args) => {
+    if (args[0] !== "issue") return "{}";
     const title = args[args.indexOf("--title") + 1];
     titlesTried.push(title);
     if (ghDown) throw new Error("HTTP 502 Bad Gateway: temporarily unavailable");
