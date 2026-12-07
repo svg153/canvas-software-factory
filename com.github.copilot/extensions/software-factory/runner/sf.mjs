@@ -44,6 +44,14 @@ import { validateTaskPrMapping, closingKeywordWarning } from "./lib/mapping.mjs"
 import { syncMainCheckout } from "./lib/git.mjs";
 import { claimableIssues, blockedIssues } from "./lib/graph.mjs";
 import { startGuardError } from "./lib/actions.mjs";
+import {
+  acquireClaim,
+  renewClaim,
+  releaseClaim,
+  listClaims,
+  assertClaimCurrent,
+  claimKeyForTask,
+} from "./lib/claim.mjs";
 
 const [, , cmd, repoArg = ".", ...rest] = process.argv;
 const repoPath = resolve(repoArg);
@@ -56,7 +64,7 @@ const isDryRun = () => flags("dry") !== undefined || flags("dry-run") !== undefi
 // La simulación SOLO existe donde está implementada (clon aislado). init/start/
 // pause/complete/status no la implementan: deben rechazar la bandera en vez de
 // ignorarla en silencio y mutar el estado igualmente.
-const DRY_COMMANDS = new Set(["next", "advance", "issues"]);
+const DRY_COMMANDS = new Set(["next", "advance", "issues", "claim", "claims"]);
 
 function need(state) {
   if (!state) {
@@ -636,6 +644,19 @@ async function cmdComplete() {
     console.error(`task ${taskId} no existe`);
     process.exit(1);
   }
+  // #171: claim exclusivo por task; --attempt valida que este proceso lo posee.
+  const attemptToken = flags("attempt");
+  let claimKey = null;
+  if (typeof attemptToken === "string") {
+    const ck = flags("claim-key");
+    claimKey = typeof ck === "string" ? ck : claimKeyForTask(t);
+    try {
+      await assertClaimCurrent(repoPath, claimKey, attemptToken);
+    } catch (e) {
+      console.error(`complete rechazado: ${e.message}`);
+      process.exit(1);
+    }
+  }
   const fail = extra.includes("--fail");
   // Contract de la skill y de los work orders: cerrar "done" exige el informe
   // escrito en result_file. --force es la alternativa explícita y documentada.
@@ -650,10 +671,20 @@ async function cmdComplete() {
   t.completed_at = new Date().toISOString();
   await logEvent(repoPath, `task ${taskId} -> ${t.status}`);
   await saveState(repoPath, state);
+  // #171: liberar el claim si este proceso lo poseía
+  if (claimKey) {
+    await releaseClaim(repoPath, claimKey, attemptToken).catch(() => {});
+  }
   const remaining = openTasks(state);
   console.log(
     JSON.stringify(
-      { ok: true, task: taskId, status: t.status, open_in_phase: remaining.length },
+      {
+        ok: true,
+        task: taskId,
+        status: t.status,
+        open_in_phase: remaining.length,
+        ...(claimKey ? { claim_released: claimKey } : {}),
+      },
       null,
       2,
     ),
@@ -862,6 +893,82 @@ async function cmdIssues() {
   );
 }
 
+// #171: comandos de claims para runner/headless — adquirir, renovar, liberar y listar.
+async function cmdClaim() {
+  const key = rest.find((a) => !a.startsWith("--"));
+  if (!key) {
+    console.error("uso: node sf.mjs claim <repo> <key> [--owner OWNER] [--ttl SECONDS] [--dry]");
+    process.exit(2);
+  }
+  if (isDryRun()) {
+    const claims = await listClaims(repoPath);
+    const cur = claims.find((c) => c.key === key);
+    console.log(
+      JSON.stringify(
+        {
+          ok: true,
+          dry_run: true,
+          key,
+          would_acquire: !cur || cur.stale,
+          current: cur || null,
+        },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
+  const owner = typeof flags("owner") === "string" ? flags("owner") : `sf-cli:${process.pid}`;
+  const ttlArg = flags("ttl");
+  const ttl =
+    typeof ttlArg === "string" && !Number.isNaN(Number(ttlArg)) ? Number(ttlArg) * 1000 : undefined;
+  const result = await acquireClaim(repoPath, key, { owner, ttlMs: ttl });
+  await logEvent(repoPath, `claim ${key} -> ${result.acquired ? "acquired" : "denied"}`);
+  console.log(JSON.stringify(result, null, 2));
+  if (!result.acquired) process.exitCode = 3;
+}
+
+async function cmdRenew() {
+  const key = rest.find((a) => !a.startsWith("--"));
+  if (!key) {
+    console.error("uso: node sf.mjs renew <repo> <key> --attempt TOKEN [--ttl SECONDS]");
+    process.exit(2);
+  }
+  const token = flags("attempt");
+  if (typeof token !== "string") {
+    console.error("renew requiere --attempt TOKEN");
+    process.exit(2);
+  }
+  const ttlArg = flags("ttl");
+  const ttl =
+    typeof ttlArg === "string" && !Number.isNaN(Number(ttlArg)) ? Number(ttlArg) * 1000 : undefined;
+  const result = await renewClaim(repoPath, key, token, { ttlMs: ttl });
+  console.log(JSON.stringify(result, null, 2));
+  if (!result.renewed) process.exitCode = 3;
+}
+
+async function cmdRelease() {
+  const key = rest.find((a) => !a.startsWith("--"));
+  if (!key) {
+    console.error("uso: node sf.mjs release <repo> <key> --attempt TOKEN");
+    process.exit(2);
+  }
+  const token = flags("attempt");
+  if (typeof token !== "string") {
+    console.error("release requiere --attempt TOKEN");
+    process.exit(2);
+  }
+  const result = await releaseClaim(repoPath, key, token);
+  if (result.released) await logEvent(repoPath, `claim ${key} -> released`);
+  console.log(JSON.stringify(result, null, 2));
+  if (!result.released) process.exitCode = 3;
+}
+
+async function cmdClaims() {
+  const claims = await listClaims(repoPath);
+  console.log(JSON.stringify({ ok: true, claims }, null, 2));
+}
+
 async function main() {
   // Rechazo explícito ANTES de cualquier escritura: un comando sin previsualización
   // real no puede fingir que simula (antes start/pause/init/complete ignoraban la
@@ -900,6 +1007,14 @@ async function main() {
       return cmdSetStatus("paused");
     case "issues":
       return cmdIssues();
+    case "claim":
+      return cmdClaim();
+    case "renew":
+      return cmdRenew();
+    case "release":
+      return cmdRelease();
+    case "claims":
+      return cmdClaims();
     case "advance": {
       const s = need(await loadState(repoPath));
       const preview = await advance(s, {
@@ -928,8 +1043,9 @@ Comandos:
       (next/advance refrescan el inventory automaticamente al entrar en cada fase (#267);
        --no-intake omite ese refresh para ejecuciones manuales)
   serve <repo> [--port N] [--allow-repo <ruta>]  (panel web standalone, alias de runner/server.mjs)
-  complete <repo> <taskId> [--fail|--force]
-      (done exige informe no vacio en result_file; --force es la alternativa explicita)
+  complete <repo> <taskId> [--fail|--force] [--attempt TOKEN] [--claim-key KEY]
+      (done exige informe no vacio en result_file; --force es la alternativa explicita;
+       --attempt/--claim-key liberan el claim exclusivo de la task — solo runner)
   pr <repo> <taskId> <url-o-número>  (registra el PR abierto por una tarea de implement en
       state.prs y task.meta.pr; la fase implement emite entonces un work order de feedback
       por PR del round — un solo pase por PR y round — que consume reviews, comentarios e
@@ -938,9 +1054,15 @@ Comandos:
       no escribe en state.issues ni llama a gh: solo devuelve la previsualizacion)
   advance <repo> [--dry|--dry-run] (fuerza avance de fase; en simulacion solo previsualiza,
       NO avanza ni guarda: la fase real sigue intacta para la ejecucion posterior)
-Simulacion: --dry y --dry-run son equivalentes y se admiten SOLO en next/advance/issues.
-  En seco operan sobre un clon aislado: no modifican state.json, events.log ni work
-  orders. init/start/pause/complete/status rechazan la bandera (exit 2) sin escribir.
+  claim <repo> <key> [--owner OWNER] [--ttl SECONDS] [--dry|--dry-run]
+      (adquiere un claim exclusivo por issue/task; --dry devuelve info sin adquirir)
+  renew <repo> <key> --attempt TOKEN [--ttl SECONDS]  (renueva el TTL del claim)
+  release <repo> <key> --attempt TOKEN  (libera el claim; lo libera tambien el shutdown)
+  claims <repo>  (lista todos los claims activos; comando de solo lectura)
+Simulacion: --dry y --dry-run son equivalentes y se admiten en next/advance/issues/claim
+  (claims es de solo lectura, no muta estado). En seco operan sobre un clon aislado:
+  no modifican state.json, events.log ni work orders. init/start/pause/complete/status
+  rechazan la bandera (exit 2) sin escribir.
 Produccion no tiene modo simulado: ninguna variable de entorno desvia las llamadas a
   gh. Las pruebas e2e simulan gh con un preload exclusivo de tests
   (test-support/fake-gh-preload.mjs, via NODE_OPTIONS=--import) que sustituye execFile en el
@@ -953,4 +1075,3 @@ main().catch((e) => {
   console.error("ERROR:", e.message);
   process.exit(1);
 });
-
