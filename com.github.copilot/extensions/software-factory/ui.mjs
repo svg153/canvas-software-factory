@@ -30,6 +30,52 @@ export { deriveBoard, graphLayout };
 let selectedIssueNumber = null;
 let selectedNodeNumber = null;
 
+// #292: renderizado progresivo. Ventana de expansión por lista («Ver más»). Vive
+// en el módulo (mismo patrón que selectedIssueNumber) porque la expansión es solo
+// de presentación: sobrevive a los re-renders del poll y nunca requiere refetch.
+const expandedLists = new Map();
+
+// Topes visibles por superficie. Un repo grande ya no pinta cientos de nodos de
+// un golpe: se pintan los primeros N y el resto bajo demanda del usuario.
+const LIST_PAGE = {
+  issues: 15,
+  master: 15,
+  board: 12,
+  waves: 8,
+  order: 20,
+  inventory: 20,
+};
+
+// Solo para tests: limpia las ventanas expandidas entre casos.
+export function resetExpandedLists() {
+  expandedLists.clear();
+}
+
+// Pinta los primeros `pageSize` items + un botón «Ver más (X restantes)» que
+// amplía la ventana client-side y re-renderiza. Devuelve cuántos items pintó.
+function renderPaged(doc, container, items, key, pageSize, renderItem, rerender) {
+  const shown = Math.max(expandedLists.get(key) ?? pageSize, pageSize);
+  let rendered = 0;
+  for (const item of items) {
+    if (rendered >= shown) break;
+    container.appendChild(renderItem(item, rendered));
+    rendered += 1;
+  }
+  const remaining = items.length - rendered;
+  if (remaining > 0) {
+    const btn = doc.createElement("button");
+    btn.type = "button";
+    btn.className = "btn btn-secondary mini show-more";
+    btn.textContent = `Ver más (${remaining} restantes)`;
+    btn.addEventListener?.("click", () => {
+      expandedLists.set(key, (expandedLists.get(key) ?? pageSize) + pageSize);
+      rerender?.();
+    });
+    container.appendChild(btn);
+  }
+  return rendered;
+}
+
 const COLUMN_LABELS = {
   backlog: "Backlog",
   ready: "Listo",
@@ -301,22 +347,48 @@ export function renderState(state, doc = document, closedNumbers = null) {
   issueList.replaceChildren();
   const issues = Array.isArray(state?.issues) ? state.issues : [];
   if (issues.length) {
-    for (const issue of issues) {
-      const row = doc.createElement("div");
-      row.className = "issue";
-
-      const href = issueHref(issue.url);
-      const link = doc.createElement(href ? "a" : "span");
-      if (href) {
-        link.href = href;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-      }
-      link.textContent = `#${String(issue.number ?? "")} ${String(issue.title ?? "")}`;
-      link.title = link.textContent;
-      row.appendChild(link);
-      issueList.appendChild(row);
-    }
+    // #292: renderizado progresivo — fila + chips de ola/dependencias/estado en una
+    // sola pasada; los 15 primeros visibles y «Ver más» amplía sin refetch.
+    renderPaged(
+      doc,
+      issueList,
+      issues,
+      "pipeline-issues",
+      LIST_PAGE.issues,
+      (issue) => {
+        const row = doc.createElement("div");
+        row.className = "issue";
+        const href = issueHref(issue.url);
+        const link = doc.createElement(href ? "a" : "span");
+        if (href) {
+          link.href = href;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+        }
+        link.textContent = `#${String(issue.number ?? "")} ${String(issue.title ?? "")}`;
+        link.title = link.textContent;
+        row.appendChild(link);
+        if (Number.isFinite(Number(issue.wave))) {
+          const chip = doc.createElement("span");
+          chip.className = "chip";
+          chip.textContent = `W${Number(issue.wave)}`;
+          row.appendChild(chip);
+        }
+        for (const d of Array.isArray(issue.depends_on) ? issue.depends_on : []) {
+          const chip = doc.createElement("span");
+          chip.className = "chip";
+          chip.textContent = `←#${Number(d)}`;
+          row.appendChild(chip);
+        }
+        const col = issueColumn(state || {}, issue, closedNumbers || new Set());
+        const statusChip = doc.createElement("span");
+        statusChip.className = `chip col-chip-${col}`;
+        statusChip.textContent = COLUMN_LABELS[col] || col;
+        row.appendChild(statusChip);
+        return row;
+      },
+      () => renderState(state, doc, closedNumbers),
+    );
   } else {
     appendEmpty(issueList, "Ninguna todavía.", doc);
   }
@@ -341,30 +413,6 @@ export function renderState(state, doc = document, closedNumbers = null) {
     }
   }
 
-  // Chips de ola/dependencias en la lista de issues + paneles kanban/grafo/orden.
-  if (issues.length) {
-    for (const [index, issue] of issues.entries()) {
-      const row = issueList.children[index];
-      if (!row) break;
-      if (Number.isFinite(Number(issue.wave))) {
-        const chip = doc.createElement("span");
-        chip.className = "chip";
-        chip.textContent = `W${Number(issue.wave)}`;
-        row.appendChild(chip);
-      }
-      for (const d of Array.isArray(issue.depends_on) ? issue.depends_on : []) {
-        const chip = doc.createElement("span");
-        chip.className = "chip";
-        chip.textContent = `←#${Number(d)}`;
-        row.appendChild(chip);
-      }
-      const col = issueColumn(state || {}, issue, closedNumbers || new Set());
-      const statusChip = doc.createElement("span");
-      statusChip.className = `chip col-chip-${col}`;
-      statusChip.textContent = COLUMN_LABELS[col] || col;
-      row.appendChild(statusChip);
-    }
-  }
   renderDecisionQueue(state, doc, closedNumbers);
   renderRunningNow(state, doc);
   renderIssueMasterDetail(state, doc, closedNumbers);
@@ -387,17 +435,41 @@ export function renderState(state, doc = document, closedNumbers = null) {
       head.className = "issue";
       head.textContent = `Issues abiertas: ${issues.length} · PRs abiertas: ${prs.length} · Items Project: ${project.length}`;
       invEl.appendChild(head);
-      for (const it of issues.slice(0, 20)) {
-        const row = doc.createElement("div");
-        row.className = "issue";
-        row.textContent = `#${it.number} ${it.title}`;
-        invEl.appendChild(row);
-      }
-      for (const pr of prs.slice(0, 20)) {
-        const row = doc.createElement("div");
-        row.className = "issue";
-        row.textContent = `PR #${pr.number} ${pr.title}`;
-        invEl.appendChild(row);
+      // #292: inventario transparente — 20 filas visibles + «Ver más», y si el
+      // límite de gh (200) se alcanzó, inv.notes trae el aviso de truncado.
+      renderPaged(
+        doc,
+        invEl,
+        issues,
+        "inventory-issues",
+        LIST_PAGE.inventory,
+        (it) => {
+          const row = doc.createElement("div");
+          row.className = "issue";
+          row.textContent = `#${it.number} ${it.title}`;
+          return row;
+        },
+        () => renderState(state, doc, closedNumbers),
+      );
+      renderPaged(
+        doc,
+        invEl,
+        prs,
+        "inventory-prs",
+        LIST_PAGE.inventory,
+        (pr) => {
+          const row = doc.createElement("div");
+          row.className = "issue";
+          row.textContent = `PR #${pr.number} ${pr.title}`;
+          return row;
+        },
+        () => renderState(state, doc, closedNumbers),
+      );
+      if (inv.notes) {
+        const note = doc.createElement("div");
+        note.className = "inv-note";
+        note.textContent = inv.notes.trim();
+        invEl.appendChild(note);
       }
     } else {
       appendEmpty(invEl, "Sin ingesta todavía (pulsa Ingestar repo).", doc);
@@ -540,37 +612,46 @@ function renderIssueMasterDetail(state, doc, closedNumbers = null) {
   if (!selectedIssueNumber || !byNumber.has(selectedIssueNumber)) {
     selectedIssueNumber = Number(issues[0].number);
   }
-  for (const issue of issues) {
-    const n = Number(issue.number);
-    const col = issueColumn(state || {}, issue, closed);
-    const row = doc.createElement("div");
-    row.className = `issue-row${n === selectedIssueNumber ? " selected" : ""}`;
-    row.setAttribute?.("role", "button");
-    row.tabIndex = 0;
-    const num = doc.createElement("span");
-    num.className = "ir-num";
-    num.textContent = `#${n}`;
-    row.appendChild(num);
-    const title = doc.createElement("span");
-    title.className = "ir-title";
-    title.textContent = String(issue.title ?? "");
-    title.title = title.textContent;
-    row.appendChild(title);
-    row.appendChild(makePill(doc, `W${Number(issue.wave ?? 0)}`, "wave"));
-    row.appendChild(makePill(doc, COLUMN_LABELS[col] || col, `col-${col}`));
-    const select = () => {
-      selectedIssueNumber = n;
-      renderIssueMasterDetail(state, doc, closed);
-    };
-    row.addEventListener?.("click", select);
-    row.addEventListener?.("keydown", (ev) => {
-      if (ev.key === "Enter" || ev.key === " ") {
-        ev.preventDefault();
-        select();
-      }
-    });
-    list.appendChild(row);
-  }
+  // #292: lista «Por Issue» progresiva — 15 visibles + «Ver más».
+  renderPaged(
+    doc,
+    list,
+    issues,
+    "issue-master",
+    LIST_PAGE.master,
+    (issue) => {
+      const n = Number(issue.number);
+      const col = issueColumn(state || {}, issue, closed);
+      const row = doc.createElement("div");
+      row.className = `issue-row${n === selectedIssueNumber ? " selected" : ""}`;
+      row.setAttribute?.("role", "button");
+      row.tabIndex = 0;
+      const num = doc.createElement("span");
+      num.className = "ir-num";
+      num.textContent = `#${n}`;
+      row.appendChild(num);
+      const title = doc.createElement("span");
+      title.className = "ir-title";
+      title.textContent = String(issue.title ?? "");
+      title.title = title.textContent;
+      row.appendChild(title);
+      row.appendChild(makePill(doc, `W${Number(issue.wave ?? 0)}`, "wave"));
+      row.appendChild(makePill(doc, COLUMN_LABELS[col] || col, `col-${col}`));
+      const select = () => {
+        selectedIssueNumber = n;
+        renderIssueMasterDetail(state, doc, closed);
+      };
+      row.addEventListener?.("click", select);
+      row.addEventListener?.("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          select();
+        }
+      });
+      return row;
+    },
+    () => renderIssueMasterDetail(state, doc, closed),
+  );
 
   const issue = byNumber.get(selectedIssueNumber);
   const n = selectedIssueNumber;
@@ -670,26 +751,35 @@ function renderWavesView(state, doc, closedNumbers = null) {
     lane.appendChild(head);
     const cards = doc.createElement("div");
     cards.className = "wave-cards";
-    for (const issue of issues) {
-      const card = doc.createElement("div");
-      card.className = "wcard";
-      const num = doc.createElement("span");
-      num.className = "ir-num";
-      num.textContent = `#${Number(issue.number)}`;
-      card.appendChild(num);
-      const title = doc.createElement("span");
-      title.className = "ir-title";
-      title.textContent = String(issue.title ?? "");
-      card.appendChild(title);
-      card.appendChild(
-        makePill(
-          doc,
-          COLUMN_LABELS[issueColumn(state || {}, issue, closed)] || "",
-          `col-${issueColumn(state || {}, issue, closed)}`,
-        ),
-      );
-      cards.appendChild(card);
-    }
+    // #292: una ola con decenas de issues no pinta todo de un golpe.
+    renderPaged(
+      doc,
+      cards,
+      issues,
+      `waves-${wave}`,
+      LIST_PAGE.waves,
+      (issue) => {
+        const card = doc.createElement("div");
+        card.className = "wcard";
+        const num = doc.createElement("span");
+        num.className = "ir-num";
+        num.textContent = `#${Number(issue.number)}`;
+        card.appendChild(num);
+        const title = doc.createElement("span");
+        title.className = "ir-title";
+        title.textContent = String(issue.title ?? "");
+        card.appendChild(title);
+        card.appendChild(
+          makePill(
+            doc,
+            COLUMN_LABELS[issueColumn(state || {}, issue, closed)] || "",
+            `col-${issueColumn(state || {}, issue, closed)}`,
+          ),
+        );
+        return card;
+      },
+      () => renderState(state, doc, closedNumbers),
+    );
     lane.appendChild(cards);
     host.appendChild(lane);
   }
@@ -708,28 +798,37 @@ function renderBoardView(state, doc, closedNumbers) {
     const cards = q ? col.cards.filter((card) => issueMatches(card, q)) : col.cards;
     head.textContent = `${col.label} (${cards.length})`;
     section.appendChild(head);
-    for (const card of cards) {
-      const el = doc.createElement("div");
-      el.className = "card";
-      const href = issueHref(card.url);
-      const link = doc.createElement(href ? "a" : "span");
-      if (href) {
-        link.href = href;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-      }
-      link.textContent = `#${card.number} ${card.title}`;
-      el.appendChild(link);
-      const chips = [`W${card.wave}`];
-      for (const d of card.depends_on) chips.push(`←#${d}`);
-      for (const text of chips) {
-        const chip = doc.createElement("span");
-        chip.className = "chip";
-        chip.textContent = text;
-        el.appendChild(chip);
-      }
-      section.appendChild(el);
-    }
+    // #292: columna kanban progresiva — 12 tarjetas visibles + «Ver más».
+    renderPaged(
+      doc,
+      section,
+      cards,
+      `board-${col.key}`,
+      LIST_PAGE.board,
+      (card) => {
+        const el = doc.createElement("div");
+        el.className = "card";
+        const href = issueHref(card.url);
+        const link = doc.createElement(href ? "a" : "span");
+        if (href) {
+          link.href = href;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+        }
+        link.textContent = `#${card.number} ${card.title}`;
+        el.appendChild(link);
+        const chips = [`W${card.wave}`];
+        for (const d of card.depends_on) chips.push(`←#${d}`);
+        for (const text of chips) {
+          const chip = doc.createElement("span");
+          chip.className = "chip";
+          chip.textContent = text;
+          el.appendChild(chip);
+        }
+        return el;
+      },
+      () => renderState(state, doc, closedNumbers),
+    );
     if (!cards.length) appendEmpty(section, "—", doc);
     host.appendChild(section);
   }
@@ -904,16 +1003,24 @@ function renderOrderView(state, doc) {
   }
   const train = doc.createElement("div");
   train.className = "train";
-  let step = 0;
+  // #292: el tren de merge es progresivo (20 pasos visibles + «Ver más»).
+  const flat = [];
   for (const { wave: w, issues } of blocks) {
-    for (const i of issues) {
-      step += 1;
+    for (const i of issues) flat.push({ w, i });
+  }
+  renderPaged(
+    doc,
+    train,
+    flat,
+    "merge-order",
+    LIST_PAGE.order,
+    ({ w, i }, index) => {
       const art = doc.createElement("article");
       art.className = "train-step";
       if (art.style) art.style.marginLeft = `${(Number(w) - 1) * 24}px`;
       const numEl = doc.createElement("span");
       numEl.className = "step-num";
-      numEl.textContent = String(step);
+      numEl.textContent = String(index + 1);
       art.appendChild(numEl);
       const body = doc.createElement("div");
       body.className = "step-body";
@@ -928,8 +1035,9 @@ function renderOrderView(state, doc) {
         : `Ola ${w} · raíz de ola (paralelo)`;
       body.appendChild(meta);
       art.appendChild(body);
-      train.appendChild(art);
-    }
-  }
+      return art;
+    },
+    () => renderOrderView(state, doc),
+  );
   host.appendChild(train);
 }

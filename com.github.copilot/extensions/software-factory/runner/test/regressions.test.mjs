@@ -2568,6 +2568,27 @@ test("readRepoInventory parses issues/PRs/project arrays from gh json", async ()
   assert.ok(projCall.includes("org"), "usa project_owner si está definido");
 });
 
+// #292: el límite de 200 del inventario ya no es silencioso — cuando una fuente
+// devuelve exactamente el límite, se anota el truncado en inv.notes.
+test("readRepoInventory anota el truncado en notes al alcanzar el límite 200 (#292)", async () => {
+  const bigIssues = Array.from({ length: 200 }, (_, k) => ({
+    number: 1000 + k,
+    title: `Issue ${k}`,
+    url: `u${k}`,
+    labels: [],
+  }));
+  const smallPrs = [
+    { number: 9, title: "Add dark mode", url: "u9", labels: [], reviewDecision: "" },
+  ];
+  const state = { repo: "org/repo", repo_path: "/repo" };
+  const inv = await readRepoInventory(state, {
+    runGh: makeRunGh({ issues: bigIssues, prs: smallPrs }),
+  });
+  assert.equal(inv.issues.length, 200);
+  assert.match(inv.notes, /issue list: límite de 200 alcanzado/);
+  assert.ok(!inv.notes.includes("pr list: límite"), "PRs bajo el límite no anotan truncado");
+});
+
 test("readRepoInventory fetches Project items when project_id is a PVT_ node id (#268)", async () => {
   const calls = [];
   const state = {

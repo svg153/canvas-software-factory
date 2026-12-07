@@ -244,7 +244,7 @@ test("syncMainCheckout omite reset si HEAD tiene commits ahead de origin (no pus
 });
 
 test("syncMainCheckout omite reset con HEAD detached (no pierde commits)", async (t) => {
-  const { repo, remote } = await fixture(t);
+  const { repo } = await fixture(t);
   await git(repo, "fetch", "origin");
   const headBefore = await sha(repo);
   await git(repo, "checkout", "--detach", headBefore);

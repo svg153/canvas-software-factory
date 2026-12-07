@@ -1,5 +1,13 @@
 // #211 — Test de fuga de credenciales: asserts de que ningún secreto acaba
-// en cuerpos de issue/PR de la fábrica.
+// en las salidas a disco que controla el runner.
+//
+// Salidas a disco redactadas por el runner (embudo forzado):
+//   - state.json  → writeStateUnlocked/redactStateSecrets (#209)
+//   - events.log  → logEvent (#119)
+//   - pending/*.md (work orders) → writeWorkOrder (#220)
+// NO las cubre el runner porque las escribe directamente el proceso del agente
+// (subproceso del harness) con writeFile: results/*.md, plan.md, issues-draft.json.
+// Esa superficie queda fuera del embudo y se documenta como límite en docs/logging.md.
 //
 // Recorre TODOS los campos de texto libre de state.json (notes, inventory.notes,
 // seeds[*].text, tasks[*].title, issues[*].title, issue_failures[*].error y las
@@ -28,7 +36,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
-import { saveState, updateState, redactSecrets } from "../lib/state.mjs";
+import { saveState, updateState, redactSecrets, writeWorkOrder } from "../lib/state.mjs";
 
 const fill = (c, n) => c.repeat(n);
 
@@ -91,7 +99,7 @@ const SECRET_REGEXES = [
   /(?<![A-Za-z0-9_])sk-[A-Za-z0-9_-]{20,}/,
   /(?<![A-Za-z0-9_])npm_[A-Za-z0-9]{36,}/,
   /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/,
-  /(?<![A-Za-z0-9_])Bearer\s+[A-Za-z0-9._~+\/-]{16,}={0,2}/i,
+  /(?<![A-Za-z0-9_])Bearer\s+[A-Za-z0-9._~+/-]{16,}={0,2}/i,
   /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|$)/,
   // base64 (#190/#210): blob >=64 con + o =, bordes no base64.
   /(?<![A-Za-z0-9+/])(?=[A-Za-z0-9+/]*[+=])[A-Za-z0-9+/]{64,}={0,2}(?![A-Za-z0-9+/=])/,
@@ -124,11 +132,15 @@ test("#211: ningún token de la matriz sobrevive en state.json tras saveState", 
         { id: "t2", status: "done", title: `task con ${FAKE.bearer}` },
       ],
       issues: [
-        { number: 1, title: `issue con ${FAKE.openaiKey}`, url: "https://github.com/test/repo/issues/1" },
+        {
+          number: 1,
+          title: `issue con ${FAKE.openaiKey}`,
+          url: "https://github.com/test/repo/issues/1",
+        },
       ],
       issue_failures: {
-        "1": { error: `fallo ${FAKE.fineGrained}` },
-        "2": { error: `fallo ${FAKE.pemKey}` },
+        1: { error: `fallo ${FAKE.fineGrained}` },
+        2: { error: `fallo ${FAKE.pemKey}` },
       },
     };
     // Clave de issue_failures que ES un token (debe redactarse como clave).
@@ -179,7 +191,7 @@ test("#211: updateState también redacta todos los campos de texto libre", async
       s.notes = `update con ${FAKE.awsKey}`;
       s.seeds = [{ text: `seed con ${FAKE.slack}`, status: "new" }];
       s.tasks = [{ id: "t1", status: "open", title: `task con ${FAKE.jwt}` }];
-      s.issue_failures = { "1": { error: `error ${FAKE.anthropicKey}` } };
+      s.issue_failures = { 1: { error: `error ${FAKE.anthropicKey}` } };
       s.round = 2;
       return s;
     });
@@ -197,7 +209,11 @@ test("#211: updateState también redacta todos los campos de texto libre", async
     }
 
     // La copia devuelta por updateState también debe estar redactada.
-    assert.equal(newState.notes.includes("[REDACTED]"), true, "updateState devolvió copia sin redactar");
+    assert.equal(
+      newState.notes.includes("[REDACTED]"),
+      true,
+      "updateState devolvió copia sin redactar",
+    );
     assert.equal(newState.round, 2, "el contador sobrevive");
   } finally {
     await rm(repo, { recursive: true, force: true });
@@ -208,7 +224,11 @@ test("#211: redactSecrets detecta todos los formatos de la matriz", () => {
   // Verificación directa del módulo canónico: cada token debe ser redactado.
   for (const [name, token] of Object.entries(FAKE)) {
     const redacted = redactSecrets(`contexto ${token} más texto`);
-    assert.equal(redacted.includes("[REDACTED]"), true, `${name} no fue redactado por redactSecrets`);
+    assert.equal(
+      redacted.includes("[REDACTED]"),
+      true,
+      `${name} no fue redactado por redactSecrets`,
+    );
     assert.equal(redacted.includes(token), false, `${name} quedó en claro tras redactSecrets`);
     // Ningún patrón de detección debe casar con el resultado.
     for (const re of SECRET_REGEXES) {
@@ -225,8 +245,11 @@ test("#211: el kv con prefijo (#190) conserva la clave al redactar", () => {
   assert.equal(redacted.includes("tiny11"), false, "el valor entrecomillado sobrevive");
   assert.equal(redacted.includes("[REDACTED]"), true, "no se redactó el kv entrecomillado");
   // La clave client_secret debe preservarse (no el valor).
-  assert.equal(/client_secret:\s*\[REDACTED\]/.test(redacted), true,
-    `#190 no preservó la clave: ${redacted}`);
+  assert.equal(
+    /client_secret:\s*\[REDACTED\]/.test(redacted),
+    true,
+    `#190 no preservó la clave: ${redacted}`,
+  );
 });
 
 test("#211: texto normal del runner no se ve afectado", () => {
@@ -238,7 +261,7 @@ test("#211: texto normal del runner no se ve afectado", () => {
     "task r3-implement-76 -> done",
     "intake: 12 issues abiertas, 3 PRs abiertas, 0 items de Project",
     'issue create failed for "test" (determinista): HTTP 422',
-    "dependencia descartada en #45: \"w1-auth\" (ciclo roto)",
+    'dependencia descartada en #45: "w1-auth" (ciclo roto)',
   ];
   for (const m of normalMsgs) {
     assert.equal(redactSecrets(m), m, `mensaje normal fue modificado: ${m}`);
@@ -266,7 +289,11 @@ const MATRIX_225 = [
   ["ghp clásico", `ghp_${fill("a", 36)}`, true],
   ["JWT eyJ", `eyJ${fill("r", 20)}.${fill("s", 20)}.${fill("t", 20)}`, true],
   ["kv aws_secret_access_key", `aws_secret_access_key=${fill("w", 20)}`, true],
-  ["bloque PEM", `-----BEGIN RSA PRIVATE KEY-----\n${fill("A", 64)}\n-----END RSA PRIVATE KEY-----`, true],
+  [
+    "bloque PEM",
+    `-----BEGIN RSA PRIVATE KEY-----\n${fill("A", 64)}\n-----END RSA PRIVATE KEY-----`,
+    true,
+  ],
   ["Bearer header", `Bearer ${fill("k", 30)}.mC0_2ab==`, true],
   ["gcp private_key_id (vía #190)", `private_key_id: ${fill("d", 40)}`, true],
   ["kv entre comillas simples", `password='${fill("x", 10)}'`, true],
@@ -287,7 +314,11 @@ const MATRIX_225 = [
   ["Linear lin_api_", `lin_api_${fill("l", 24)}`, true],
   ["SendGrid SG.", `SG.${fill("b", 20)}.segmenttwo`, true],
   ["Vault hvs.", `hvs.${fill("v", 24)}`, true],
-  ["Azure SAS sig=", `https://acct.blob.core.windows.net/c?sv=2024&sig=${fill("s", 30)}%2Fabc`, true],
+  [
+    "Azure SAS sig=",
+    `https://acct.blob.core.windows.net/c?sv=2024&sig=${fill("s", 30)}%2Fabc`,
+    true,
+  ],
   ["Authorization Basic", `Authorization: Basic ${fill("Y", 24)}==`, true],
   ["JSON kv comillas dobles", `{"password": "sup3rs3cretpw"}`, true],
   ["clave pegada apisecret=", `apisecret=SuperSecret123`, true],
@@ -315,8 +346,11 @@ test("#225: el kv JSON con comillas dobles conserva la clave", () => {
   // clave y separador como el kv de #190.
   const redacted = redactSecrets(`payload {"password": "sup3rs3cretpw"} end`);
   assert.equal(redacted.includes("sup3rs3cretpw"), false, "el valor JSON sobrevive");
-  assert.equal(/"password":\s*\[REDACTED\]/.test(redacted), true,
-    `no se preservó la clave JSON: ${redacted}`);
+  assert.equal(
+    /"password":\s*\[REDACTED\]/.test(redacted),
+    true,
+    `no se preservó la clave JSON: ${redacted}`,
+  );
 });
 
 test("#225: el DSN conserva el scheme al redactar credenciales", () => {
@@ -325,8 +359,11 @@ test("#225: el DSN conserva el scheme al redactar credenciales", () => {
   const redacted = redactSecrets("connect postgres://user:s3cretPw@db:5432/prod fin");
   assert.equal(redacted.includes("postgres://"), true, "el scheme debe sobrevivir");
   assert.equal(redacted.includes("s3cretPw"), false, "la password debe desaparecer");
-  assert.equal(/postgres:\/\/\[REDACTED\]db:5432/.test(redacted), true,
-    `formato inesperado: ${redacted}`);
+  assert.equal(
+    /postgres:\/\/\[REDACTED\]db:5432/.test(redacted),
+    true,
+    `formato inesperado: ${redacted}`,
+  );
 });
 
 test("#225: URLs y paths normales del runner no se ven afectados", () => {
@@ -339,5 +376,59 @@ test("#225: URLs y paths normales del runner no se ven afectados", () => {
   ];
   for (const m of normal) {
     assert.equal(redactSecrets(m), m, `URL/path normal fue modificado: ${m}`);
+  }
+});
+
+// #220 — El work order (pending/*.md) es superficie a disco controlada por el
+// runner: writeWorkOrder debe redactar antes de escribir. Tokens sintéticos.
+test("#220: writeWorkOrder no persiste un secreto en claro en pending/*.md", async () => {
+  const repo = await mkdtemp(join(tmpdir(), "sf-leak-220-"));
+  try {
+    const promptFile = join(repo, ".software-factory", "pending", "r1-implement-01.md");
+    const task = { id: "r1-implement-01", prompt_file: promptFile };
+    const prompt = [
+      "# Work order r1-implement-01",
+      `token ghp: ${FAKE.ghpClassic}`,
+      `jwt: ${FAKE.jwt}`,
+      `dsn: postgres://user:s3cretPw@db:5432/prod`,
+      `kv: ${FAKE.kvSecret}`,
+      "El resto del texto no sensible debe conservarse.",
+    ].join("\n");
+    await writeWorkOrder(task, prompt);
+    const raw = await readFile(promptFile, "utf8");
+
+    for (const [name, token] of Object.entries(FAKE)) {
+      const forms = token.includes("\n") ? [token, token.replace(/\n/g, "\\n")] : [token];
+      for (const form of forms) {
+        assert.equal(raw.includes(form), false, `${name} en claro en pending/*.md`);
+      }
+    }
+    for (const re of SECRET_REGEXES) {
+      assert.equal(re.test(raw), false, `patrón ${re} coincide en pending/*.md`);
+    }
+    assert.equal(raw.includes("[REDACTED]"), true, "no se aplicó redacción al work order");
+    assert.equal(
+      raw.includes("El resto del texto no sensible debe conservarse."),
+      true,
+      "se perdió texto no sensible del work order",
+    );
+    assert.equal(raw.includes("# Work order"), true, "se perdió la estructura del work order");
+    assert.equal(task.status, "awaiting_agent");
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
+test("#220: writeWorkOrder deja intacto un prompt sin secretos", async () => {
+  const repo = await mkdtemp(join(tmpdir(), "sf-leak-220-clean-"));
+  try {
+    const promptFile = join(repo, ".software-factory", "pending", "r1-plan-02.md");
+    const task = { id: "r1-plan-02", prompt_file: promptFile };
+    const prompt = "fase -> plan (round 1)\nLee docs/logging.md y abre PR #220.";
+    await writeWorkOrder(task, prompt);
+    const raw = await readFile(promptFile, "utf8");
+    assert.equal(raw, prompt, "un prompt inocente no debe modificarse");
+  } finally {
+    await rm(repo, { recursive: true, force: true });
   }
 });

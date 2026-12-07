@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { deriveBoard, graphLayout, renderState } from "../../ui.mjs";
+import { deriveBoard, graphLayout, renderState, resetExpandedLists } from "../../ui.mjs";
 
 class El {
   constructor(tag) {
@@ -16,30 +16,66 @@ class El {
     this._text = "";
     this.innerHTMLSet = false;
   }
-  get textContent() { return this._text + this.children.map((c) => c.textContent).join(""); }
-  set textContent(v) { this._text = String(v); this.children = []; }
-  set innerHTML(_v) { this.innerHTMLSet = true; }
-  appendChild(c) { this.children.push(c); }
-  replaceChildren() { this.children = []; this._text = ""; }
-  setAttribute(k, v) { this.attrs[k] = String(v); if (k === "class") this.className = String(v); }
+  get textContent() {
+    return this._text + this.children.map((c) => c.textContent).join("");
+  }
+  set textContent(v) {
+    this._text = String(v);
+    this.children = [];
+  }
+  set innerHTML(_v) {
+    this.innerHTMLSet = true;
+  }
+  appendChild(c) {
+    this.children.push(c);
+  }
+  replaceChildren() {
+    this.children = [];
+    this._text = "";
+  }
+  setAttribute(k, v) {
+    this.attrs[k] = String(v);
+    if (k === "class") this.className = String(v);
+  }
+  addEventListener(k, fn) {
+    (this.listeners ||= {})[k] = fn;
+  }
 }
 function fakeDoc() {
   const els = {};
   return {
     els,
-    getElementById(id) { return (els[id] ||= new El("div")); },
-    createElement(tag) { return new El(tag); },
-    createElementNS(ns, tag) { const e = new El(tag); e.ns = ns; return e; },
+    getElementById(id) {
+      return (els[id] ||= new El("div"));
+    },
+    createElement(tag) {
+      return new El(tag);
+    },
+    createElementNS(ns, tag) {
+      const e = new El(tag);
+      e.ns = ns;
+      return e;
+    },
   };
 }
-const walk = (el, out = []) => { out.push(el); el.children.forEach((c) => walk(c, out)); return out; };
+const walk = (el, out = []) => {
+  out.push(el);
+  el.children.forEach((c) => walk(c, out));
+  return out;
+};
 
 const state = {
   phase: "implement",
   round: 1,
   tasks: [
     { id: "t1", phase: "implement", title: "Implementar A", status: "done", issue: { number: 1 } },
-    { id: "t2", phase: "implement", title: "Implementar B", status: "awaiting_agent", issue: { number: 2 } },
+    {
+      id: "t2",
+      phase: "implement",
+      title: "Implementar B",
+      status: "awaiting_agent",
+      issue: { number: 2 },
+    },
   ],
   issues: [
     { number: 1, title: "A", wave: 0, depends_on: [], url: "https://github.com/o/r/issues/1" },
@@ -57,7 +93,12 @@ test("deriveBoard (ui.mjs → graph.mjs) coincide con las columnas del runner", 
   assert.deepEqual(col("ready"), [3]);
   assert.deepEqual(col("backlog"), [4]);
   assert.deepEqual(col("done"), []);
-  assert.deepEqual(deriveBoard(state, new Set([3])).columns.find((c) => c.key === "done").cards.map((i) => i.number), [3]);
+  assert.deepEqual(
+    deriveBoard(state, new Set([3]))
+      .columns.find((c) => c.key === "done")
+      .cards.map((i) => i.number),
+    [3],
+  );
 });
 
 test("graphLayout: olas de arriba a abajo con coordenadas estables", () => {
@@ -69,7 +110,9 @@ test("graphLayout: olas de arriba a abajo con coordenadas estables", () => {
   assert.equal(byNum.get(3).x, 220); // dentro de la ola, ordenado por número (2→col0, 3→col1)
   assert.equal(byNum.get(4).y, 20 + 2 * (46 + 90)); // ola 2 abajo
   assert.deepEqual(layout.edges, [
-    { from: 1, to: 2 }, { from: 1, to: 3 }, { from: 3, to: 4 },
+    { from: 1, to: 2 },
+    { from: 1, to: 3 },
+    { from: 3, to: 4 },
   ]);
   assert.ok(layout.width >= 170 && layout.height >= 3 * 46 + 2 * 90);
 });
@@ -81,8 +124,16 @@ test("renderState pinta tablero, grafo SVG y orden sin innerHTML", () => {
   assert.equal(board.children.length, 5); // 5 columnas
   assert.match(board.textContent, /Backlog \(1\)/);
   assert.match(board.textContent, /In Review \(1\)/);
-  const all = [...walk(board), ...walk(doc.els.graph), ...walk(doc.els.order), ...walk(doc.els.issues)];
-  assert.ok(all.every((e) => !e.innerHTMLSet), "solo textContent");
+  const all = [
+    ...walk(board),
+    ...walk(doc.els.graph),
+    ...walk(doc.els.order),
+    ...walk(doc.els.issues),
+  ];
+  assert.ok(
+    all.every((e) => !e.innerHTMLSet),
+    "solo textContent",
+  );
   // Título malicioso llega como texto literal, no como HTML.
   assert.ok(board.textContent.includes("<img src=x onerror=alert(1)>"));
   // URL javascript: no se enlaza.
@@ -112,4 +163,70 @@ test("renderState con doc sin createElementNS omite el grafo sin reventar", () =
   delete doc.createElementNS;
   assert.doesNotThrow(() => renderState(state, doc, null));
   assert.equal(doc.els.graph.children.length, 0);
+});
+
+// #292: renderizado progresivo — un repo con cientos de issues no puede pintar
+// todo de un golpe; cada superficie tiene un tope visible + «Ver más».
+test("#292: listas grandes se renderizan progresivas con «Ver más» que expande", () => {
+  resetExpandedLists();
+  const many = Array.from({ length: 30 }, (_, k) => ({
+    number: 100 + k,
+    title: `Issue ${k}`,
+    wave: 0,
+    depends_on: [],
+    url: `https://github.com/o/r/issues/${100 + k}`,
+  }));
+  const big = { phase: "implement", round: 1, tasks: [], issues: many };
+  const doc = fakeDoc();
+  renderState(big, doc, null);
+
+  // Pipeline: 15 filas + botón con el contador correcto.
+  const rows = doc.els.issues.children.filter((c) => c.className === "issue");
+  assert.equal(rows.length, 15);
+  const btn = doc.els.issues.children.find((c) => c.className.includes("show-more"));
+  assert.ok(btn, "hay botón «Ver más» en la lista del pipeline");
+  assert.match(btn.textContent, /Ver más \(15 restantes\)/);
+
+  // Tablero: ninguna columna pinta más de 12 tarjetas.
+  for (const col of doc.els.board.children) {
+    const cards = col.children.filter((c) => c.className === "card");
+    assert.ok(cards.length <= 12, `columna ${col.className} pintó ${cards.length} tarjetas`);
+  }
+
+  // Master-detail «Por Issue»: 15 filas + botón.
+  const listRows = doc.els.issueList.children.filter((c) =>
+    String(c.className).startsWith("issue-row"),
+  );
+  assert.equal(listRows.length, 15);
+  assert.match(doc.els.issueList.textContent, /Ver más \(15 restantes\)/);
+
+  // Orden de merge: 20 pasos del tren + botón.
+  const train = walk(doc.els.order).find((e) => e.className === "train");
+  const steps = train.children.filter((c) => c.className === "train-step");
+  assert.equal(steps.length, 20);
+  assert.match(doc.els.order.textContent, /Ver más \(10 restantes\)/);
+
+  // Clic en «Ver más» expande la ventana client-side y re-renderiza sin refetch.
+  btn.listeners.click();
+  const rows2 = doc.els.issues.children.filter((c) => c.className === "issue");
+  assert.equal(rows2.length, 30);
+  assert.ok(
+    !doc.els.issues.children.some((c) => c.className.includes("show-more")),
+    "el botón desaparece al agotar la lista",
+  );
+  resetExpandedLists();
+});
+
+test("#292: listas pequeñas no muestran botón «Ver más»", () => {
+  resetExpandedLists();
+  const doc = fakeDoc();
+  renderState(state, doc, null);
+  const all = [
+    ...walk(doc.els.issues),
+    ...walk(doc.els.board),
+    ...walk(doc.els.order),
+    ...walk(doc.els.issueList),
+  ];
+  assert.ok(all.every((e) => !String(e.className).includes("show-more")));
+  resetExpandedLists();
 });

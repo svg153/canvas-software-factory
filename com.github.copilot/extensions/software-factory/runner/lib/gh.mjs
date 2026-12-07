@@ -365,6 +365,11 @@ function parseProjectItems(out) {
   }
 }
 
+// #292: tope de `--limit` del inventario. Al alcanzarse ya no hay visibilidad de
+// lo que queda, así que se anota en `inv.notes` para que el truncado sea
+// transparente (antes era silencioso y un repo con >200 issues parecía completo).
+export const INVENTORY_LIMIT = 200;
+
 // Ingesta mecánica del repo: snapshot del trabajo ya abierto (issues abiertas, PRs
 // abiertas e items del Project). Es de SOLO LECTURA y resiliente: cada fuente que
 // falla se degrada a [] y anota el motivo; nunca lanza salvo slug inválido (que
@@ -382,10 +387,23 @@ export async function readRepoInventory(state, { runGh = gh } = {}) {
     // Se construyen los args inline (no openIssuesArgs) para preservar el comportamiento
     // exacto del inventario: openIssuesArgs añade assertRepoSlug y degradaría a [] slugs
     // que gh sí acepta (p. ej. nombre con "-" inicial), asimetría con la lista de PRs.
-    inv.issues = parseJsonArray(await runGh([
-      "issue", "list", "--repo", slug, "--state", "open", "--limit", "200",
-      "--json", "number,title,url,labels",
-    ]));
+    inv.issues = parseJsonArray(
+      await runGh([
+        "issue",
+        "list",
+        "--repo",
+        slug,
+        "--state",
+        "open",
+        "--limit",
+        String(INVENTORY_LIMIT),
+        "--json",
+        "number,title,url,labels",
+      ]),
+    );
+    if (inv.issues.length >= INVENTORY_LIMIT) {
+      inv.notes += `issue list: límite de ${INVENTORY_LIMIT} alcanzado; puede haber más issues abiertos no listados\n`;
+    }
   } catch (e) {
     inv.notes += `issue list: ${e.message}\n`;
   }
@@ -399,11 +417,14 @@ export async function readRepoInventory(state, { runGh = gh } = {}) {
         "--state",
         "open",
         "--limit",
-        "200",
+        String(INVENTORY_LIMIT),
         "--json",
         "number,title,url,labels,reviewDecision",
       ]),
     );
+    if (inv.prs.length >= INVENTORY_LIMIT) {
+      inv.notes += `pr list: límite de ${INVENTORY_LIMIT} alcanzado; puede haber más PRs abiertas no listadas\n`;
+    }
   } catch (e) {
     inv.notes += `pr list: ${e.message}\n`;
   }
@@ -911,11 +932,17 @@ export async function syncProjectStatuses(
     if (!url || url === "(dry-run)" || !wanted.has(status)) continue;
     try {
       await runGh([
-        "project", "item-edit", state.project_id,
-        "--owner", owner,
-        "--url", url,
-        "--field", "Status",
-        "--value", status,
+        "project",
+        "item-edit",
+        state.project_id,
+        "--owner",
+        owner,
+        "--url",
+        url,
+        "--field",
+        "Status",
+        "--value",
+        status,
       ]);
       updated += 1;
     } catch (e) {
