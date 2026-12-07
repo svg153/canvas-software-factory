@@ -16,7 +16,11 @@
 import { isContainerType } from "./sub-issues.mjs";
 
 export function normTitle(title) {
-  return String(title ?? "").normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+  return String(title ?? "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 // Una issue es reclamable si no tiene tarea implement, o si la última terminó en
@@ -27,7 +31,7 @@ export function normTitle(title) {
 // implement, así claimableIssues/blockedIssues nunca los emiten como work order.
 export function unclaimedIssues(state) {
   const latest = new Map();
-  for (const task of state.tasks.filter((t) => t.phase === "implement")) {
+  for (const task of (state.tasks || []).filter((t) => t.phase === "implement")) {
     const n = task.issue?.number || task.meta?.issue?.number;
     if (n) latest.set(Number(n), task);
   }
@@ -86,7 +90,10 @@ export function rebuildGraph(state) {
     const deps = new Set();
     for (const raw of Array.isArray(it.depends_on) ? it.depends_on : []) {
       const d = resolveDepRef(raw, { byDraftId, numbers, byTitle });
-      if (d === null || d === n) { dropped.push({ issue: n, ref: String(raw ?? "") }); continue; }
+      if (d === null || d === n) {
+        dropped.push({ issue: n, ref: String(raw ?? "") });
+        continue;
+      }
       if (deps.has(d)) continue;
       deps.add(d);
     }
@@ -102,10 +109,16 @@ export function rebuildGraph(state) {
       let w = 0;
       let ready = true;
       for (const d of deps) {
-        if (!wave.has(d)) { ready = false; break; }
+        if (!wave.has(d)) {
+          ready = false;
+          break;
+        }
         w = Math.max(w, wave.get(d) + 1);
       }
-      if (ready) { wave.set(n, w); progress = true; }
+      if (ready) {
+        wave.set(n, w);
+        progress = true;
+      }
     }
     if (!progress && edges.size > wave.size) {
       // Remaining nodes form (or feed) cycles. Prefer breaking an edge that
@@ -118,7 +131,10 @@ export function rebuildGraph(state) {
       const stuck = [];
       const stuckSet = new Set();
       for (const n of edges.keys()) {
-        if (!wave.has(n)) { stuck.push(n); stuckSet.add(n); }
+        if (!wave.has(n)) {
+          stuck.push(n);
+          stuckSet.add(n);
+        }
       }
       stuck.sort((a, b) => a - b);
       const node = stuck[0];
@@ -276,7 +292,11 @@ export function deriveBoard(state, closedNumbers) {
 // abajo. Coordenadas listas para SVG; la UI solo las dibuja.
 export function graphLayout(state) {
   const issues = (state?.issues || []).filter((i) => Number.isFinite(Number(i.number)));
-  const nodeW = 170, nodeH = 46, gapX = 30, gapY = 90, pad = 20;
+  const nodeW = 170,
+    nodeH = 46,
+    gapX = 30,
+    gapY = 90,
+    pad = 20;
   const byWave = new Map();
   for (const i of issues) {
     const w = Number(i.wave ?? 0);
@@ -310,7 +330,8 @@ export function graphLayout(state) {
   return {
     nodes: [...nodes.values()],
     edges,
-    nodeW, nodeH,
+    nodeW,
+    nodeH,
     width: pad * 2 + Math.max(1, widest) * nodeW + Math.max(0, widest - 1) * gapX,
     height: pad * 2 + Math.max(1, waves.length) * nodeH + Math.max(0, waves.length - 1) * gapY,
     waves: waves.length,
@@ -496,13 +517,23 @@ export function reconcileDependencies(state, nativeMap, { isDone } = {}) {
     const num = Number(numStr);
     if (!Number.isFinite(num) || !desired.has(num)) continue;
     if (rec?.status && rec.status !== "ok") {
-      problems.push({ issue: num, number: null, state: rec.status, reason: "fallo al leer blocked_by" });
+      problems.push({
+        issue: num,
+        number: null,
+        state: rec.status,
+        reason: "fallo al leer blocked_by",
+      });
       continue;
     }
     for (const d of Array.isArray(rec?.deps) ? rec.deps : []) {
       const dn = Number(d?.number);
       if (!Number.isFinite(dn)) {
-        problems.push({ issue: num, number: null, state: "unknown", reason: "dependencia sin número" });
+        problems.push({
+          issue: num,
+          number: null,
+          state: "unknown",
+          reason: "dependencia sin número",
+        });
         continue;
       }
       const st = DEP_STATES.includes(d.state) ? d.state : "unknown";
@@ -518,7 +549,8 @@ export function reconcileDependencies(state, nativeMap, { isDone } = {}) {
   const cyclic = cyclicNodes(edges);
   for (const num of desired.keys()) {
     for (const dn of desired.get(num).keys()) {
-      if (cyclic.has(num) && cyclic.has(dn) && edges.get(num)?.has(dn)) desired.get(num).set(dn, "cyclic");
+      if (cyclic.has(num) && cyclic.has(dn) && edges.get(num)?.has(dn))
+        desired.get(num).set(dn, "cyclic");
     }
   }
   const { wave } = topoOrderStable(edges);
@@ -533,9 +565,9 @@ export function reconcileDependencies(state, nativeMap, { isDone } = {}) {
     // que "ausente/unresolved" no se interprete como satisfecho.
     const nativeDeps = [...map.keys()];
     const manual = Array.isArray(it.depends_on) && it.dep_manual ? it.depends_on.map(Number) : [];
-    const dependsOn = [...new Set([...nativeDeps, ...manual].filter((x) => Number.isFinite(x)))].sort(
-      (a, b) => a - b,
-    );
+    const dependsOn = [
+      ...new Set([...nativeDeps, ...manual].filter((x) => Number.isFinite(x))),
+    ].sort((a, b) => a - b);
     const depState = {};
     for (const dn of dependsOn) {
       const native = map.get(dn);

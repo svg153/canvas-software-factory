@@ -50,8 +50,9 @@ const SECURITY_HEADERS = {
 // atributos inline style="" (2 ocurrencias); moverlos a styles.css es trabajo
 // de una issue aparte. frame-ancestors restringido a 'self' (antes *): el
 // canvas no debe poder incrustarse en otros orígenes.
+// #146: añadido Google Fonts para compatibilidad con MD3 redesign.
 const buildCsp = (nonce) =>
-  `default-src 'self'; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'`;
+  `default-src 'self'; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'`;
 
 // #188: asigna el nonce del request a los scripts inline (sin src). Los
 // externos (src=...) quedan cubiertos por 'self'; los que ya traen nonce
