@@ -3061,10 +3061,17 @@ test("#221: el loop-guard determinista sigue activo tras reload con titulo redac
     calls += 1;
     throw new Error("error: gh auth could not complete"); // determinista
   };
-  const first = await createIssuesFromDraft(state, { runGh, persistState: () => saveState(tempDir, state) });
+  const first = await createIssuesFromDraft(state, {
+    runGh,
+    persistState: () => saveState(tempDir, state),
+  });
   assert.equal(first.failures[0].skipped, undefined);
   const onDisk = JSON.parse(await readFile(paths(tempDir).state, "utf8"));
-  assert.deepEqual(Object.keys(onDisk.issue_failures), [key], "la clave persistida es la normalizada");
+  assert.deepEqual(
+    Object.keys(onDisk.issue_failures),
+    [key],
+    "la clave persistida es la normalizada",
+  );
 
   // Reload desde disco y segunda pasada: el loop-guard debe seguir saltandose el item.
   const reloaded = await loadState(tempDir);
@@ -3148,7 +3155,9 @@ test("#221: titulos que colisionan al redactar tienen registros independientes",
   // se ve afectado por el registro de t1 (volveria a crearse si se reintentara).
   let calls = 0;
   const okSecond = async (args) => {
-    calls += 1;
+    // Solo contar llamadas `issue create` (el loop-guard de #221 las ignora);
+    // main tiene syncNativeDependencies que agrega llamadas gh api extra.
+    if (args[0] === "issue" && args[1] === "create") calls += 1;
     if (args.includes(t1)) throw new Error("no deberia llamarse para t1");
     return "https://github.com/org/repo/issues/10";
   };
@@ -3186,7 +3195,11 @@ test("#221: titulo acabado en clave=valor mantiene su clave estable tras reload"
   };
   await createIssuesFromDraft(state, { runGh, persistState: () => saveState(tempDir, state) });
   const onDisk = JSON.parse(await readFile(paths(tempDir).state, "utf8"));
-  assert.deepEqual(Object.keys(onDisk.issue_failures), [key], "la clave persistida conserva el digest");
+  assert.deepEqual(
+    Object.keys(onDisk.issue_failures),
+    [key],
+    "la clave persistida conserva el digest",
+  );
   const reloaded = await loadState(tempDir);
   const second = await createIssuesFromDraft(reloaded, {
     runGh,
@@ -3210,9 +3223,18 @@ test("#221: registros legacy con clave redactada se migran a la clave con digest
   );
   // Estado como lo dejaria la version anterior: clave redactada, firma de JSON crudo.
   const state = {
-    repo_path: tempDir, repo: "org/repo", project_id: "", issues: [],
+    repo_path: tempDir,
+    repo: "org/repo",
+    project_id: "",
+    issues: [],
     issue_failures: {
-      [legacyKey]: { signature: JSON.stringify(["issue", "create", "--title", title]), error: "boom", transient: false, attempts: 3, last_at: new Date().toISOString() },
+      [legacyKey]: {
+        signature: JSON.stringify(["issue", "create", "--title", title]),
+        error: "boom",
+        transient: false,
+        attempts: 3,
+        last_at: new Date().toISOString(),
+      },
     },
   };
   let calls = 0;
@@ -3220,7 +3242,10 @@ test("#221: registros legacy con clave redactada se migran a la clave con digest
     calls += 1;
     throw new Error("error: gh auth could not complete");
   };
-  const first = await createIssuesFromDraft(state, { runGh, persistState: () => saveState(tempDir, state) });
+  const first = await createIssuesFromDraft(state, {
+    runGh,
+    persistState: () => saveState(tempDir, state),
+  });
   assert.equal(calls, 1, "la firma legacy descasada cuesta un unico reintento");
   assert.equal(first.failures[0].skipped, undefined);
   assert.equal(state.issue_failures[legacyKey], undefined, "la clave legacy no queda huerfana");
@@ -3562,14 +3587,20 @@ test("#189: redactSecrets cubre tokens GitHub, AWS, OpenAI, Slack, Bearer y PEM"
   assert.equal(redactSecrets("sk-proj-abcdef0123456789"), "[REDACTED]");
   assert.equal(redactSecrets("xoxb-1234567890-abcdef"), "[REDACTED]");
   // El patrón de main sustituye "Bearer <token>" completo por [REDACTED].
-  assert.equal(redactSecrets("Authorization: Bearer abcdefghijklmnopqrst"), "Authorization: [REDACTED]");
+  assert.equal(
+    redactSecrets("Authorization: Bearer abcdefghijklmnopqrst"),
+    "Authorization: [REDACTED]",
+  );
   const pem = "-----BEGIN RSA PRIVATE KEY-----\nZm9v\n-----END RSA PRIVATE KEY-----";
   assert.equal(redactSecrets(pem), "[REDACTED]");
   // claves truncadas y bloques PGP (común en errores cortados a mitad)
   assert.equal(redactSecrets("-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBFfoo"), "[REDACTED]");
   assert.equal(redactSecrets("-----BEGIN OPENSSH PRIVATE KEY-----\nYmFy"), "[REDACTED]");
   // bordes: token pegado a "_suffix" sí se redacta; palabra guionificada no
-  assert.equal(redactSecrets("token ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_suffix"), "token [REDACTED]_suffix");
+  assert.equal(
+    redactSecrets("token ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_suffix"),
+    "token [REDACTED]_suffix",
+  );
   assert.equal(redactSecrets("mascota-sk-1234567890123456"), "mascota-sk-1234567890123456");
   // texto inocente intacto; no-strings tolerados
   assert.equal(redactSecrets("añadir OAuth con Google"), "añadir OAuth con Google");
@@ -3582,7 +3613,8 @@ test("#189: una idea con un token no se persiste en claro en state.json ni event
   t.after(() => rm(tempDir, { recursive: true, force: true }));
   const repo = join(tempDir, "repo");
   await mkdir(repo);
-  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
+  const run = (...args) =>
+    execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
   const secret = "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
   await run("init", repo, "--repo", "org/repo", "--rounds", "1");
@@ -3591,7 +3623,11 @@ test("#189: una idea con un token no se persiste en claro en state.json ni event
 
   const state = await loadState(repo);
   assert.equal(state.seeds.length, 1);
-  assert.equal(state.seeds[0].text.includes(secret), false, "el token no queda en claro en la semilla");
+  assert.equal(
+    state.seeds[0].text.includes(secret),
+    false,
+    "el token no queda en claro en la semilla",
+  );
   assert.match(state.seeds[0].text, /deploy con \[REDACTED\] y mas tarde/);
   const raw = await readFile(paths(repo).state, "utf8");
   assert.equal(raw.includes(secret), false, "el token no aparece en el state.json crudo");

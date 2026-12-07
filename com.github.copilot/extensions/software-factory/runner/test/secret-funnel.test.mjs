@@ -69,10 +69,10 @@ test("saveState no deja pasar ningún formato en TODOS los campos de texto libre
       notes: `nota con ${FAKE.github} y ${FAKE.jwt}`,
       inventory: { notes: `inventario con ${FAKE.google} / ${FAKE.slack}` },
       issue_failures: {
-        "1": { error: `fallo ${FAKE.anthropic}` },
-        "2": { error: `fallo ${FAKE.npmToken}` },
-        "3": { error: `fallo ${FAKE.awsKey}` },
-        "4": { error: `fallo ${FAKE.pemKey}` },
+        1: { error: `fallo ${FAKE.anthropic}` },
+        2: { error: `fallo ${FAKE.npmToken}` },
+        3: { error: `fallo ${FAKE.awsKey}` },
+        4: { error: `fallo ${FAKE.pemKey}` },
       },
       // #209/Hallazgo 1: seeds y títulos también deben redactarse.
       seeds: [{ text: `idea ${FAKE.github}` }],
@@ -100,15 +100,24 @@ test("saveState no deja pasar ningún formato en TODOS los campos de texto libre
     assert.equal(raw.includes("[REDACTED]"), true, "la redacción no se aplicó a state.json");
     // Los campos no sensibles y la estructura sobreviven intactos.
     assert.equal(raw.includes("nota con"), true, "se perdió el texto no sensible de notes");
-    assert.equal(raw.includes('"issue_failures"'), true, "se perdió la estructura de issue_failures");
+    assert.equal(
+      raw.includes('"issue_failures"'),
+      true,
+      "se perdió la estructura de issue_failures",
+    );
     assert.equal(raw.includes('"tasks"'), true, "se perdieron las tareas");
     assert.equal(raw.includes('"seeds"'), true, "se perdieron las semillas");
     const parsed = JSON.parse(raw);
-    assert.equal(Object.keys(parsed.issue_failures).length, 5, "se perdió una entrada de issue_failures");
+    assert.equal(
+      Object.keys(parsed.issue_failures).length,
+      5,
+      "se perdió una entrada de issue_failures",
+    );
     assert.equal(parsed.tasks.length, 1, "se perdió la tarea");
     // El token de GitHub no aparece en la clave de issue_failures.
     const keys = Object.keys(parsed.issue_failures);
-    for (const k of keys) assert.equal(k.includes(FAKE.slack), false, `clave de issue_failures con token: ${k}`);
+    for (const k of keys)
+      assert.equal(k.includes(FAKE.slack), false, `clave de issue_failures con token: ${k}`);
   } finally {
     await rm(repo, { recursive: true, force: true });
   }
@@ -144,7 +153,11 @@ test("updateState redacta secretos igual que saveState", async () => {
     }
     // updateState devuelve la copia redactada (la misma que se escribe a disco
     // y se broadcastea por SSE): no puede contener el token en claro.
-    assert.equal(newState.notes, "actualización con [REDACTED]", "updateState devolvió la copia sin redactar");
+    assert.equal(
+      newState.notes,
+      "actualización con [REDACTED]",
+      "updateState devolvió la copia sin redactar",
+    );
     assert.equal(newState.round, 1, "el contador sobrevive intacto");
   } finally {
     await rm(repo, { recursive: true, force: true });
@@ -159,20 +172,20 @@ test("kv pattern no false-positive en valores como bypass= y compass:", async ()
       "compass: xyz123",
       "enabled=false",
       "verbose=true",
-      "debug_mode=off"
+      "debug_mode=off",
     ];
-    
+
     for (const text of falsePositives) {
       await logEvent(repo, text);
     }
-    
+
     const log = await readFile(join(repo, ".software-factory", "events.log"), "utf8");
-    
+
     // Verificar que ninguno se redactó (deben aparecer en claro).
     for (const text of falsePositives) {
       assert.equal(log.includes(text), true, `falso positivo redactado: ${text}`);
     }
-    
+
     // Verificar que NO hay [REDACTED] para estos casos.
     assert.equal(log.includes("[REDACTED]"), false, "se redactó un falso positivo");
   } finally {
@@ -186,12 +199,12 @@ test("base64 pattern no false-positive en URLs largas sin + o =", async () => {
     // URL larga sin caracteres + o = que NO debe activar la heurística base64.
     const longUrl = "https://example.com/api/v1/resources/" + "x".repeat(60);
     const longHash = "a".repeat(64);
-    
+
     await logEvent(repo, longUrl);
     await logEvent(repo, longHash);
-    
+
     const log = await readFile(join(repo, ".software-factory", "events.log"), "utf8");
-    
+
     // Ambos deben aparecer en claro (no se activó la heurística base64).
     assert.equal(log.includes(longUrl), true, "URL larga fue redactada falsamente");
     assert.equal(log.includes(longHash), true, "hash largo fue redactado falsamente");
@@ -215,14 +228,17 @@ test("token alfanumérico corto sin separador no se redacta (límite base64 #210
   }
 });
 
-// #210: la heurística base64 ahora exige + o = (no /), así que un blob >=64 cuyo
-// ÚNICO carácter distintivo es "/" queda intacto (trade-off documentado en
-// docs/logging.md). Test que FIJA ese límite para que un cambio futuro no lo
-// "arregle" reabriendo el FP de URLs largas.
-test("blob >=64 cuyo único char base64-específico es / no se redacta (límite #210)", () => {
+// #210→#225: la heurística base64 original exigía + o = (no /), pero #225
+// añadió un patrón complementario que SÍ redacta blobs >=64 con / como único
+// char distintivo (sin + ni =). El límite #210 queda sustituido por #225.
+test("blob >=64 con / como único char distintivo SÍ se redacta (#225)", () => {
   const onlySlash = "Q".repeat(40) + "/" + "R".repeat(30); // 71 chars, solo /
   assert.equal(onlySlash.length >= 64, true, "sanity: cadena < 64");
-  assert.equal(redactSecrets(onlySlash), onlySlash, "blob solo-/ se redactó (límite no fijado)");
+  assert.equal(
+    redactSecrets(onlySlash).includes("[REDACTED]"),
+    true,
+    "blob solo-/ no se redactó (patrón #225 no aplicado)",
+  );
   // Un blob base64 real con padding = sí se redacta (cobertura positiva).
   const withPad = "Q".repeat(64) + "=="; // 64 chars de cuerpo + padding =
   assert.equal(redactSecrets(withPad).includes("[REDACTED]"), true, "blob con = no se redactó");
@@ -243,4 +259,3 @@ test("secretos reales kv siguen redactados tras el anclaje (#210)", () => {
     assert.equal(redactSecrets(c).includes("[REDACTED]"), true, `secreto real NO redactado: ${c}`);
   }
 });
-
