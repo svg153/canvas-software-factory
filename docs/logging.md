@@ -210,3 +210,35 @@ en `runner/lib/state.mjs` con su test de regresión en
 `runner/test/regressions.test.mjs`; tras tocar los patrones, ejecuta la suite
 (`node --test runner/test/` desde `com.github.copilot/extensions/software-factory`) y
 comprueba que los tests de falsos positivos de #189/#190 siguen verdes.
+
+## Permisos de los ficheros escritos (#223)
+
+Toda escritura atómica del estado (`state.json`, `pending/*.md` y el work order vía
+`writeWorkOrder`) pasa por `atomicWrite()` en `runner/lib/state.mjs`, y el lock
+(`state.json.lock`) y `events.log` se crean con `mode: 0o600`: sin permisos de grupo ni
+otros para el usuario que los escribe. El temporal `${file}.${pid}.${rand}.tmp` se crea ya
+en 0600 y se refuerza con `chmod` explícito (el modo de `writeFile` se enmascara con el
+umask, pero 0600 no tiene bits de grupo/otros que ese pueda recortar). `rename` conserva
+el modo, así que el fichero definitivo queda en 0600.
+
+`atomicWrite()` también llama a `cleanupStaleTmp()` sobre el directorio de destino, y
+`withStateLock()` la invoca sobre el directorio `.software-factory/` al abrir el estado.
+Esto barre los `.tmp` huérfanos que un crash entre `writeFile` y `rename` podía dejar con
+contenido pre-rename (en `prompt_file`, potencialmente sin redactar). La limpieza es
+conservadora: **nunca borra** un `.tmp` cuyo `pid` embebido está vivo **y** es reciente
+(escritura en curso, la ventana `writeFile → rename` es de milisegundos) ni el del propio
+proceso; un `.tmp` cuyo `pid` ya no existe se elimina de inmediato, y uno con pid vivo pero
+demasiado viejo (pid reciclado por otro proceso) o sin `pid` reconocible y viejo, se borra
+pasado el umbral (`maxAgeMs`, por defecto 60 s).
+
+`events.log` es append-only, así que además del `mode: 0o600` de creación se le aplica un
+`chmod(0o600)` en cada `logEvent` para cubrir logs preexistentes creados con el umask antes
+de este fix.
+
+**Límite en Windows:** los bits de modo POSIX no son vinculantes en NTFS — los permisos
+los define el ACL del fichero y `chmod` solo puede marcar/desmarcar el atributo de
+solo-lectura, no restringir el acceso a un usuario concreto. Por eso en Windows el `0o600`
+es una cortesía, no una garantía de aislamiento; la protección real del ACL depende de la
+configuración del directorio (herencia de permisos) y del usuario que ejecuta el runner.
+En POSIX (Linux/macOS) el endurecimiento sí es efectivo. La limpieza de `.tmp` huérfanos
+funciona igual en ambas plataformas.
