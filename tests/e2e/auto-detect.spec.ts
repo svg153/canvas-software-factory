@@ -147,6 +147,11 @@ test('se puede agregar una idea (seed) sin repo explícito', async ({ page }) =>
 test('el intake lee el repo correctamente (degradando con nota si gh falla)', async ({ page }) => {
   await page.goto(serverUrl);
   await page.locator('.docktab[data-tab="intake"]').click();
+  // loadRepo pliega la tarjeta de arranque cuando ya hay estado (init previo en
+  // otro test) y #intakeBtn vive dentro de ella: la reabrimos con «Ajustes».
+  await expect(page.locator('#configToggle')).toHaveAttribute('aria-expanded', 'false', { timeout: 15_000 });
+  await page.locator('#configToggle').click();
+  await expect(page.locator('#intakeBtn')).toBeVisible();
   await page.locator('#intakeBtn').click();
   // Contra el repo fake las fuentes gh fallan, pero intake es resiliente:
   // escribe state.inventory con notas en lugar de romper el bucle.

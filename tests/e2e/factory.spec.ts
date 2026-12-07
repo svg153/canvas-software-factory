@@ -129,6 +129,11 @@ test('flujo init → idea → intake vía runner', { timeout: 180_000 }, async (
   // ── intake ──
   // Las fuentes gh fallan contra el repo fake, pero intake degrada a [] con nota
   // y escribe state.inventory igualmente (cmdIntake es resiliente).
+  // Tras init, el handler de acción pliega la tarjeta de arranque (app.mjs) y
+  // #intakeBtn vive dentro: la reabrimos con «Ajustes» antes de pulsarla.
+  await expect(page.locator('#configToggle')).toHaveAttribute('aria-expanded', 'false', { timeout: 15_000 });
+  await page.locator('#configToggle').click();
+  await expect(page.locator('#intakeBtn')).toBeVisible();
   await page.locator('.docktab[data-tab="intake"]').click();
   await page.locator('#intakeBtn').click();
   await expect

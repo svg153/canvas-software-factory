@@ -20,7 +20,6 @@ import {
   listBlockedBy,
   persistBlockedBy,
   dependenciesSupported,
-  probeDependenciesCapability,
   syncNativeDependencies,
 } from "../lib/dependencies.mjs";
 
@@ -598,7 +597,17 @@ test("#242(c): external deps fuera del run se descartan (no deadlock)", async ()
   const issues = issuesMap({ 1: { id: 100 }, 2: { id: 200 }, 3: { id: 300 } });
   // parseBlockedBy extrae repo de repository_url o repository.full_name, no de "repo".
   const edges = new Map([
-    [3, [{ id: 400, number: 99, repository_url: "https://api.github.com/repos/other/repo", state: "open" }]],
+    [
+      3,
+      [
+        {
+          id: 400,
+          number: 99,
+          repository_url: "https://api.github.com/repos/other/repo",
+          state: "open",
+        },
+      ],
+    ],
   ]);
   const gh = makeGh({ issues, edges });
   const state = {
