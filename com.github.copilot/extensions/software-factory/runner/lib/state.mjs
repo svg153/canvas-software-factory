@@ -23,6 +23,9 @@ export function paths(repoPath) {
     state: join(root, "state.json"),
     pending: join(root, "pending"),
     results: join(root, "results"),
+    // Claims locales exclusivas (#171): un fichero JSON por clave (issue-N /
+    // task-<id>) con dueño + token de intento. Canvas, runner y headless.
+    claims: join(root, "claims"),
     log: join(root, "events.log"),
     plan: join(root, "plan.md"),
     draft: join(root, "issues-draft.json"),
@@ -182,7 +185,10 @@ const SECRET_PATTERNS = [
   // sean cortos) o sin comillas de >=6 chars. Va ANTES del kv genérico para que la
   // variante con prefijo gane; el genérico sigue cubriendo términos desnudos.
   // Entrada [regex, replacement]: conserva clave y separador ($1$2).
-  [/\b([A-Za-z0-9_-]*(?:pass(?:word|wd)?|pwd|secret|token|api[-_]?key|apikey|access[-_]?key|accesskey|private[-_]?key|privatekey|client[-_]?secret|credential)[A-Za-z0-9_-]*)([ \t]*[=:][ \t]*)(?:"[^"\n]*"|'[^'\n]*'|[^\s"',;]{6,})/gi, "$1$2[REDACTED]"],
+  [
+    /\b([A-Za-z0-9_-]*(?:pass(?:word|wd)?|pwd|secret|token|api[-_]?key|apikey|access[-_]?key|accesskey|private[-_]?key|privatekey|client[-_]?secret|credential)[A-Za-z0-9_-]*)([ \t]*[=:][ \t]*)(?:"[^"\n]*"|'[^'\n]*'|[^\s"',;]{6,})/gi,
+    "$1$2[REDACTED]",
+  ],
   // Par clave-valor genérico: "api_key=...", "access_token: ...", "password=..."
   // El lookahead evita re-redactar el valor "[REDACTED]" que ya produjo el kv
   // con prefijo de #190 cuando va seguido de >=12 chars sin espacio.
