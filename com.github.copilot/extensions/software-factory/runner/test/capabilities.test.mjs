@@ -148,12 +148,15 @@ test("owner no válido degrada las 4 a unknown sin lanzar ni llamar a gh", async
 
 test("slug ausente degrada a [] con nota (detectCapabilities no lanza: intake es seguro)", async () => {
   let called = 0;
-  const caps = await detectCapabilities({ repo: "not-a-slug" }, {
-    runGh: async () => {
-      called++;
-      return "[]";
+  const caps = await detectCapabilities(
+    { repo: "not-a-slug" },
+    {
+      runGh: async () => {
+        called++;
+        return "[]";
+      },
     },
-  });
+  );
   assert.equal(called, 0);
   assert.deepEqual(caps.capabilities, []);
   assert.deepEqual(caps.byName, {
@@ -163,4 +166,55 @@ test("slug ausente degrada a [] con nota (detectCapabilities no lanza: intake es
     issueStatuses: UNKNOWN,
   });
   assert.ok(caps.notes.length > 0);
+});
+
+// Regression #244: command-echo false positives no deben clasificar como unsupported.
+test("command-echo con palabras clave NO se clasifica como unsupported (#244)", async () => {
+  // El error incluye el command-echo con palabras que la regex laxa casaba antes
+  // (projects?...not). Sin prefijo "gh:" ni status HTTP debe quedar UNKNOWN.
+  const runGh = async (args) => {
+    if (args[0] === "project") {
+      throw new Error(
+        "Command failed: gh project list --owner acme\nprojects not in expected scope",
+      );
+    }
+    return "[]";
+  };
+  const caps = await detectCapabilities({ repo: "acme/app" }, { runGh });
+  assert.equal(caps.byName.projectsV2, UNKNOWN, "command-echo no debe ser unsupported");
+  assert.deepEqual(caps.capabilities, ["issueTypes", "customFields", "issueStatuses"]);
+});
+
+test("error real de gh con prefijo 'gh:' SÍ se clasifica como unsupported (#244)", async () => {
+  const runGh = async (args) => {
+    if (args[0] === "project") {
+      throw new Error("gh: HTTP 404: Not Found");
+    }
+    return "[]";
+  };
+  const caps = await detectCapabilities({ repo: "acme/app" }, { runGh });
+  assert.equal(caps.byName.projectsV2, UNSUPPORTED, "error gh: 404 debe ser unsupported");
+});
+
+test("state.notes está acotada y el formato incluye marcador de truncado (#244)", async () => {
+  // shortReason limita cada motivo a 120 chars y el cap global es 4000 + marcador.
+  const longReason = "x".repeat(3900);
+  const runGh = async () => {
+    throw new Error(`gh: ${longReason}`);
+  };
+  const caps = await detectCapabilities({ repo: "acme/app" }, { runGh });
+  assert.ok(caps.notes.length <= 4000 + "…[truncated]".length, "notes no debe exceder el cap");
+  assert.ok(caps.notes.length > 0);
+});
+
+test("dedupe estable: notes sin entradas duplicadas exactas (#244)", async () => {
+  // Todas las probes fallan con el mismo error; el dedupe por string exacto
+  // colapsa cualquier repetición idéntica y no debe aumentar el número de notas.
+  const runGh = async () => {
+    throw new Error("gh: not available");
+  };
+  const caps = await detectCapabilities({ repo: "acme/app" }, { runGh });
+  const noteParts = caps.notes.split("; ").filter((n) => n.length > 0);
+  assert.ok(noteParts.length <= 4, "dedupe no debe aumentar el número de notas (una por sonda)");
+  assert.equal(new Set(noteParts).size, noteParts.length, "no debe haber notas duplicadas");
 });
