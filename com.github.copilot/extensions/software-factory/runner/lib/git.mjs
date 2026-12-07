@@ -18,13 +18,20 @@ export function parseRemoteUrl(url) {
     /^https?:\/\/(?:[^/@]+@)?github\.com\/(.+)$/i.exec(s);
   if (!m) return "";
   const slug = m[1];
-  return /^[\w.-]+\/[\w.-]+$/.test(slug) && !slug.split("/")[1].startsWith("-") ? slug : "";
+  // #121: validar que el slug tenga exactamente dos segmentos (owner/repo) sin '-' inicial
+  const parts = slug.split("/");
+  if (parts.length !== 2) return "";
+  const [owner, repo] = parts;
+  if (!/^[\w.-]+$/.test(owner) || !/^[\w.-]+$/.test(repo)) return "";
+  if (owner.startsWith("-") || repo.startsWith("-")) return "";
+  return slug;
 }
 
-export async function deriveGithubRepo(repoDir, { exec = run } = {}) {
+export async function deriveGithubRepo(repoDir, { exec = run, timeout = 5000 } = {}) {
   try {
     const { stdout } = await exec("git", ["-C", repoDir, "remote", "get-url", "origin"], {
       windowsHide: true,
+      timeout,
     });
     return parseRemoteUrl(stdout);
   } catch {

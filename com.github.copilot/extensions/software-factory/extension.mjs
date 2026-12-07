@@ -64,8 +64,10 @@ const applyAction = (repoDir, name, input) =>
     if (e instanceof ActionError) throw new CanvasError(e.code, e.message);
     // El host de extensiones no es una sesión de chat: sin repo válido no hay fábrica.
     if (name !== "get_state" && !repoIsGitWorkspace(repoDir)) {
-      throw new CanvasError("sf_repo_no_permitido",
-        "El panel no tiene un repo de trabajo. Escribe la ruta absoluta de tu workspace (git) en el campo «Repo» y pulsa «Usar repo».");
+      throw new CanvasError(
+        "sf_repo_no_permitido",
+        "El panel no tiene un repo de trabajo. Escribe la ruta absoluta de tu workspace (git) en el campo «Repo» y pulsa «Usar repo».",
+      );
     }
     throw e;
   });
@@ -77,7 +79,11 @@ const factoryCanvas = createCanvas({
   inputSchema: {
     type: "object",
     properties: {
-      repo: { type: "string", description: "Ruta absoluta del repo a gestionar (opcional: se auto-detecta del cwd de la sesión si se omite)." },
+      repo: {
+        type: "string",
+        description:
+          "Ruta absoluta del repo a gestionar (opcional: se auto-detecta del cwd de la sesión si se omite).",
+      },
       title: { type: "string" },
     },
   },
@@ -112,7 +118,10 @@ const factoryCanvas = createCanvas({
           repo: { type: "string" },
           github_repo: { type: "string", description: "owner/name en GitHub" },
           project: { type: "string" },
-          project_owner: { type: "string", description: "Owner del GitHub Project (por defecto, el owner del repo)" },
+          project_owner: {
+            type: "string",
+            description: "Owner del GitHub Project (por defecto, el owner del repo)",
+          },
           rounds: { type: "number" },
         },
       },
@@ -182,14 +191,16 @@ const factoryCanvas = createCanvas({
     },
     {
       name: "create_project",
-      description: "Crea el GitHub Project (tablero kanban) para el run si no existe y lo enlaza al repo.",
+      description:
+        "Crea el GitHub Project (tablero kanban) para el run si no existe y lo enlaza al repo.",
       handler({ input }) {
         return applyAction(repoFrom(input), "create_project");
       },
     },
     {
       name: "sync_project",
-      description: "Sincroniza el campo Status del Project con el tablero derivado del estado (Backlog/Todo/In Progress/In Review/Done).",
+      description:
+        "Sincroniza el campo Status del Project con el tablero derivado del estado (Backlog/Todo/In Progress/In Review/Done).",
       handler({ input }) {
         return applyAction(repoFrom(input), "sync_project");
       },
@@ -208,7 +219,10 @@ const factoryCanvas = createCanvas({
       isGitWorkspace: repoIsGitWorkspace,
       log: (msg, opts) => session?.log(msg, opts),
     });
-    session.log(`Canvas abierto instanceId=${instanceId}${repoDir ? " repo=" + repoDir : " (sin repo)"}`, { level: "info" });
+    session?.log(
+      `Canvas abierto instanceId=${instanceId}${repoDir ? " repo=" + repoDir : " (sin repo)"}`,
+      { level: "info" },
+    );
     return {
       url: `${baseUrl}/?instanceId=${encodeURIComponent(instanceId)}&repo=${encodeURIComponent(repoDir)}`,
       title: input?.title || "Software Factory",
