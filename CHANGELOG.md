@@ -17,6 +17,14 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- Renderizado progresivo en el canvas (#292): las listas grandes ya no pintan todo
+  de un golpe. Pipeline de issues, master-detail, tablero kanban, olas, orden de
+  merge e inventario muestran una ventana inicial acotada (15/15/12/8/20/20) con
+  botón «Ver más (X restantes)» que expande client-side sin refetch. Además el
+  truncado del inventario a 200 items ya no es silencioso: `readRepoInventory`
+  anota en `inv.notes` cuando una fuente alcanza el límite y el canvas muestra
+  ese aviso.
+
 - Documentación de usuario y operador (#117): `docs/api.md` (comandos del runner CLI,
   servidor HTTP, autenticación, endpoints y acciones), `docs/architecture.md` (diagrama de
   componentes, flujo de datos y layout del estado `.software-factory/`) y
@@ -107,6 +115,7 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
   fase avanza registrando el resultado.
 
 ### Fixed
+
 - **`issue_failures` sobrevive la redacción de claves en state.json (#221)**:
   `writeStateUnlocked` redacta claves y valores (`out[redactSecrets(k)] = walk(v)`),
   pero `runner/lib/gh.mjs` indexaba y consultaba `issue_failures` por el título crudo:
@@ -125,6 +134,7 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
   igual, títulos acabados en `clave=valor` y migración de registros legacy).
 
 ### Security
+
 - **Endurecer `atomicWrite`: modo 0o600 y limpieza de `.tmp` huérfanos (#223)**:
   `atomicWrite()` (vía `saveState`/`updateState`/`writeWorkOrder`) crea el temporal en
   `0o600` y refuerza con `chmod` explícito (el `mode` de `writeFile` se enmascara con el
