@@ -14,7 +14,12 @@ import { loadState, newTask, saveState } from "../lib/state.mjs";
 
 const execFileAsync = promisify(execFile);
 const runnerPath = resolve(dirname(fileURLToPath(import.meta.url)), "..", "sf.mjs");
-const prBodyPreload = resolve(dirname(fileURLToPath(import.meta.url)), "..", "test-support", "fake-gh-pr-body.mjs");
+const prBodyPreload = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "test-support",
+  "fake-gh-pr-body.mjs",
+);
 
 function envWithBody(tempDir, body) {
   return {
@@ -24,7 +29,7 @@ function envWithBody(tempDir, body) {
   };
 }
 
-function envWithFail(tempDir) {
+function envWithFail() {
   return {
     ...process.env,
     NODE_OPTIONS: `--import=${pathToFileURL(prBodyPreload).href}`,
@@ -37,9 +42,13 @@ async function setupImplementTask(t) {
   t.after(() => rm(tempDir, { recursive: true, force: true }));
   const repo = join(tempDir, "repo");
   await mkdir(repo);
-  await execFileAsync(process.execPath, [runnerPath, "init", repo, "--repo", "org/repo", "--rounds", "1"], {
-    env: envWithBody(tempDir, ""),
-  });
+  await execFileAsync(
+    process.execPath,
+    [runnerPath, "init", repo, "--repo", "org/repo", "--rounds", "1"],
+    {
+      env: envWithBody(tempDir, ""),
+    },
+  );
   const state = await loadState(repo);
   state.status = "running";
   state.phase = "implement";
@@ -61,7 +70,9 @@ test("#370 sf pr: lectura fallida del body NO borra mapping_warning previo", asy
     execFileAsync(process.execPath, [runnerPath, ...args], {
       env: envWithBody(tempDir, "Arreglo\n\nCloses #308"),
     });
-  const out1 = JSON.parse((await runMismatch("pr", repo, impl.id, "https://github.com/org/repo/pull/314")).stdout);
+  const out1 = JSON.parse(
+    (await runMismatch("pr", repo, impl.id, "https://github.com/org/repo/pull/314")).stdout,
+  );
   assert.equal(out1.ok, true);
   assert.ok(out1.notice, "el mismatch genera un notice");
   assert.match(out1.notice, /#306/);
@@ -76,7 +87,9 @@ test("#370 sf pr: lectura fallida del body NO borra mapping_warning previo", asy
     execFileAsync(process.execPath, [runnerPath, ...args], {
       env: envWithFail(tempDir),
     });
-  const out2 = JSON.parse((await runFail("pr", repo, impl.id, "https://github.com/org/repo/pull/314")).stdout);
+  const out2 = JSON.parse(
+    (await runFail("pr", repo, impl.id, "https://github.com/org/repo/pull/314")).stdout,
+  );
   assert.equal(out2.ok, true, "el registro no se bloquea aunque el body sea ilegible");
   assert.equal(out2.notice, undefined, "sin lectura no se afirma mismatch nuevo");
 
@@ -138,7 +151,11 @@ test("#370 sf pr: lectura OK posterior sí actualiza el warning (regresión cami
     });
   await runOk("pr", repo, impl.id, "https://github.com/org/repo/pull/314");
   st = await loadState(repo);
-  assert.equal(st.prs[0].mapping_warning, undefined, "mapeo correcto con lectura exitosa: warning eliminado");
+  assert.equal(
+    st.prs[0].mapping_warning,
+    undefined,
+    "mapeo correcto con lectura exitosa: warning eliminado",
+  );
 });
 
 test("#370 sf pr: primer registro con lectura fallida no crea mapping_warning (no hay senal previa)", async (t) => {
@@ -149,7 +166,9 @@ test("#370 sf pr: primer registro con lectura fallida no crea mapping_warning (n
     execFileAsync(process.execPath, [runnerPath, ...args], {
       env: envWithFail(tempDir),
     });
-  const out = JSON.parse((await runFail("pr", repo, impl.id, "https://github.com/org/repo/pull/500")).stdout);
+  const out = JSON.parse(
+    (await runFail("pr", repo, impl.id, "https://github.com/org/repo/pull/500")).stdout,
+  );
   assert.equal(out.ok, true);
   assert.equal(out.notice, undefined, "sin lectura no se afirma mismatch");
 
