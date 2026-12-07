@@ -105,7 +105,7 @@ export function openIssuesArgs(slug) {
     "--limit",
     "200",
     "--json",
-    "number,title,url,labels",
+    "number,title,url,labels,author",
   ];
 }
 
@@ -143,6 +143,7 @@ export function parseIssueList(stdout) {
       labels: (Array.isArray(n.labels) ? n.labels : [])
         .map((l) => String(l?.name ?? ""))
         .filter(Boolean),
+      author: String(n?.author?.login ?? ""),
     }));
 }
 
@@ -205,8 +206,14 @@ export async function importOpenIssues(state, { runGh = gh, persistState = async
   if (!Array.isArray(state.issues)) state.issues = [];
   const known = [...state.issues];
   let imported = 0;
+  // #272: filtro de autor por defecto — solo adoptar issues del owner del repo.
+  // Si state.adoptAll === true, no filtrar (útil en repos de equipo o para testing).
+  const defaultOwner = slug.split("/")[0];
+  const shouldAdoptAll = state.adoptAll === true;
   for (const it of list) {
     if (known.some((k) => sameIssue(k, it))) continue;
+    // Si no se adoptan todos, filtrar por autor del repo
+    if (!shouldAdoptAll && it.author && it.author !== defaultOwner) continue;
     state.issues.push({
       title: it.title,
       url: it.url,

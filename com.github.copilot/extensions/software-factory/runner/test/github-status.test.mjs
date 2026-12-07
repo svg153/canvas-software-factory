@@ -29,35 +29,80 @@ test("openIssuesArgs/openPullsArgs construyen los comandos list y validan el slu
 
 test("parseIssueList mapea labels y descarta basura sin lanzar", () => {
   const stdout = JSON.stringify([
-    { number: 5, title: "Algo", url: "https://github.com/o/r/issues/5", labels: [{ name: "bug" }, { name: "" }, null] },
-    { number: "6", title: "Otro", url: "", labels: null },
+    {
+      number: 5,
+      title: "Algo",
+      url: "https://github.com/o/r/issues/5",
+      labels: [{ name: "bug" }, { name: "" }, null],
+      author: { login: "owner" },
+    },
+    { number: "6", title: "Otro", url: "", labels: null, author: { login: "contributor" } },
     { title: "sin número" },
     null,
   ]);
   assert.deepEqual(parseIssueList(stdout), [
-    { number: 5, title: "Algo", url: "https://github.com/o/r/issues/5", labels: ["bug"] },
-    { number: 6, title: "Otro", url: "", labels: [] },
+    {
+      number: 5,
+      title: "Algo",
+      url: "https://github.com/o/r/issues/5",
+      labels: ["bug"],
+      author: "owner",
+    },
+    { number: 6, title: "Otro", url: "", labels: [], author: "contributor" },
   ]);
   assert.deepEqual(parseIssueList("no json"), []);
   assert.deepEqual(parseIssueList("{}"), []);
 });
 
 test("parsePullList simplifica checks: fail > pending > pass, vacío = none", () => {
-  const mk = (rollup) => JSON.stringify([{ number: 1, title: "t", url: "u", isDraft: false, mergeable: "MERGEABLE", headRefName: "b", statusCheckRollup: rollup }]);
+  const mk = (rollup) =>
+    JSON.stringify([
+      {
+        number: 1,
+        title: "t",
+        url: "u",
+        isDraft: false,
+        mergeable: "MERGEABLE",
+        headRefName: "b",
+        statusCheckRollup: rollup,
+      },
+    ]);
   assert.equal(parsePullList(mk([{ state: "SUCCESS" }, { state: "FAILURE" }]))[0].checks, "fail");
-  assert.equal(parsePullList(mk([{ state: "SUCCESS" }, { status: "IN_PROGRESS" }]))[0].checks, "pending");
+  assert.equal(
+    parsePullList(mk([{ state: "SUCCESS" }, { status: "IN_PROGRESS" }]))[0].checks,
+    "pending",
+  );
   assert.equal(parsePullList(mk([{ state: "SUCCESS" }, { state: "SKIPPED" }]))[0].checks, "pass");
   assert.equal(parsePullList(mk([]))[0].checks, "none");
   assert.equal(parsePullList(mk(null))[0].checks, "none");
   const one = parsePullList(mk([{ state: "SUCCESS" }]))[0];
-  assert.deepEqual(one, { number: 1, title: "t", url: "u", isDraft: false, mergeable: "MERGEABLE", head: "b", checks: "pass" });
+  assert.deepEqual(one, {
+    number: 1,
+    title: "t",
+    url: "u",
+    isDraft: false,
+    mergeable: "MERGEABLE",
+    head: "b",
+    checks: "pass",
+  });
   assert.deepEqual(parsePullList("basura"), []);
 });
 
 test("getGithubStatus es blando: un fallo parcial no vacía la otra lista", async () => {
   const runGh = async (args) => {
-    if (args[0] === "issue") return JSON.stringify([{ number: 1, title: "a", url: "u", labels: [] }]);
-    return JSON.stringify([{ number: 2, title: "p", url: "v", isDraft: true, mergeable: "CONFLICTING", headRefName: "x", statusCheckRollup: [] }]);
+    if (args[0] === "issue")
+      return JSON.stringify([{ number: 1, title: "a", url: "u", labels: [] }]);
+    return JSON.stringify([
+      {
+        number: 2,
+        title: "p",
+        url: "v",
+        isDraft: true,
+        mergeable: "CONFLICTING",
+        headRefName: "x",
+        statusCheckRollup: [],
+      },
+    ]);
   };
   const ok = await getGithubStatus("o/r", { runGh });
   assert.equal(ok.note, "");
@@ -84,12 +129,30 @@ test("importOpenIssues vincula abiertas sin duplicar y persiste solo si hay nove
       { title: "Mismo título", url: "", number: 0 },
     ],
   };
-  const runGh = async () => JSON.stringify([
-    { number: 5, title: "Ya conocida", url: "https://github.com/o/r/issues/5", labels: [] },
-    { number: 9, title: "Nueva", url: "https://github.com/o/r/issues/9", labels: [] },
-    { number: 0, title: "Mismo título", url: "", labels: [] },
-  ]);
-  const out = await importOpenIssues(state, { runGh, persistState: async () => { saves += 1; } });
+  const runGh = async () =>
+    JSON.stringify([
+      {
+        number: 5,
+        title: "Ya conocida",
+        url: "https://github.com/o/r/issues/5",
+        labels: [],
+        author: { login: "o" },
+      },
+      {
+        number: 9,
+        title: "Nueva",
+        url: "https://github.com/o/r/issues/9",
+        labels: [],
+        author: { login: "o" },
+      },
+      { number: 0, title: "Mismo título", url: "", labels: [], author: { login: "o" } },
+    ]);
+  const out = await importOpenIssues(state, {
+    runGh,
+    persistState: async () => {
+      saves += 1;
+    },
+  });
   assert.deepEqual(out, { imported: 1, open: 3 });
   assert.equal(state.issues.length, 3);
   assert.equal(state.issues.at(-1).number, 9);
@@ -97,7 +160,12 @@ test("importOpenIssues vincula abiertas sin duplicar y persiste solo si hay nove
   assert.equal(saves, 1);
 
   // Sin novedades: no escribe.
-  const again = await importOpenIssues(state, { runGh, persistState: async () => { saves += 1; } });
+  const again = await importOpenIssues(state, {
+    runGh,
+    persistState: async () => {
+      saves += 1;
+    },
+  });
   assert.deepEqual(again, { imported: 0, open: 3 });
   assert.equal(saves, 1);
 
@@ -106,4 +174,88 @@ test("importOpenIssues vincula abiertas sin duplicar y persiste solo si hay nove
     importOpenIssues({ repo: "no-es-slug", issues: [] }, { runGh }),
     /repo GitHub válido/,
   );
+});
+
+test("importOpenIssues filtra por autor del repo por defecto (#272)", async () => {
+  let saves = 0;
+  const state = {
+    repo: "owner/repo",
+    issues: [],
+  };
+  const runGh = async () =>
+    JSON.stringify([
+      {
+        number: 1,
+        title: "Del owner",
+        url: "https://github.com/owner/repo/issues/1",
+        labels: [],
+        author: { login: "owner" },
+      },
+      {
+        number: 2,
+        title: "De externo",
+        url: "https://github.com/owner/repo/issues/2",
+        labels: [],
+        author: { login: "stranger" },
+      },
+      {
+        number: 3,
+        title: "Otro externo",
+        url: "https://github.com/owner/repo/issues/3",
+        labels: [],
+        author: { login: "random" },
+      },
+    ]);
+  const out = await importOpenIssues(state, {
+    runGh,
+    persistState: async () => {
+      saves += 1;
+    },
+  });
+  assert.deepEqual(out, { imported: 1, open: 3 });
+  assert.equal(state.issues.length, 1);
+  assert.equal(state.issues[0].number, 1);
+  assert.equal(saves, 1);
+});
+
+test("importOpenIssues adopta todas las issues con adoptAll=true (#272)", async () => {
+  let saves = 0;
+  const state = {
+    repo: "owner/repo",
+    issues: [],
+    adoptAll: true,
+  };
+  const runGh = async () =>
+    JSON.stringify([
+      {
+        number: 1,
+        title: "Del owner",
+        url: "https://github.com/owner/repo/issues/1",
+        labels: [],
+        author: { login: "owner" },
+      },
+      {
+        number: 2,
+        title: "De externo",
+        url: "https://github.com/owner/repo/issues/2",
+        labels: [],
+        author: { login: "stranger" },
+      },
+      {
+        number: 3,
+        title: "Otro externo",
+        url: "https://github.com/owner/repo/issues/3",
+        labels: [],
+        author: { login: "random" },
+      },
+    ]);
+  const out = await importOpenIssues(state, {
+    runGh,
+    persistState: async () => {
+      saves += 1;
+    },
+  });
+  assert.deepEqual(out, { imported: 3, open: 3 });
+  assert.equal(state.issues.length, 3);
+  assert.equal(saves, 1);
 });
