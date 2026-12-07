@@ -255,3 +255,89 @@ test("#211: PEM en forma JSON-escapada también se detecta", () => {
   assert.equal(redacted.includes(fill("A", 64)), false, "PEM escapado: cuerpo en claro");
   assert.equal(redacted.includes("[REDACTED]"), true, "PEM escapado: no se redactó");
 });
+
+// ---------------------------------------------------------------------------
+// #225 — Matriz de regresión de redactSecrets (31 casos, >= los 22 exigidos).
+// Los gaps del hallazgo (#225, complemento de #190) quedaron corregidos en
+// SECRET_PATTERNS; cada caso exige redacción, o passthrough deliberado
+// documentado (expectRedacted=false). Tokens sintéticos — ningún secreto real.
+const MATRIX_225 = [
+  // Controles: formatos ya cubiertos antes de #225 (deben seguir redactándose).
+  ["ghp clásico", `ghp_${fill("a", 36)}`, true],
+  ["JWT eyJ", `eyJ${fill("r", 20)}.${fill("s", 20)}.${fill("t", 20)}`, true],
+  ["kv aws_secret_access_key", `aws_secret_access_key=${fill("w", 20)}`, true],
+  ["bloque PEM", `-----BEGIN RSA PRIVATE KEY-----\n${fill("A", 64)}\n-----END RSA PRIVATE KEY-----`, true],
+  ["Bearer header", `Bearer ${fill("k", 30)}.mC0_2ab==`, true],
+  ["gcp private_key_id (vía #190)", `private_key_id: ${fill("d", 40)}`, true],
+  ["kv entre comillas simples", `password='${fill("x", 10)}'`, true],
+  ["base64 con + y padding", `${fill("W", 60)}+abc==`, true],
+  ["kv SQL Server=;Password=", `Server=db01;Password=${fill("P", 16)};`, true],
+  // Gaps #225 — formatos nuevos: ahora exigen redacción.
+  ["base64 slash-only (#210 lo dejaba fuera)", `token ${fill("Q", 63)}/${fill("Z", 10)}`, true],
+  ["DSN postgres", `postgres://user:s3cretPw@db.example.com:5432/prod`, true],
+  ["DSN mysql", `mysql://admin:longpass123@mysql.host:3306/app`, true],
+  ["DSN redis (user vacío)", `redis://:tok3nvalue@cache.internal:6379`, true],
+  ["DATABASE_URL con DSN", `DATABASE_URL=postgres://deployer:S3cr3tPw@db.prod:5432/app`, true],
+  ["Stripe sk_live_", `sk_live_${fill("s", 24)}`, true],
+  ["Stripe rk_live_", `rk_live_${fill("r", 24)}`, true],
+  ["GitLab glpat-", `glpat-${fill("g", 24)}`, true],
+  ["HuggingFace hf_", `hf_${fill("h", 24)}`, true],
+  ["PyPI pypi-", `pypi-${fill("p", 24)}`, true],
+  ["Slack app xapp-", `xapp-${fill("x", 12)}`, true],
+  ["Linear lin_api_", `lin_api_${fill("l", 24)}`, true],
+  ["SendGrid SG.", `SG.${fill("b", 20)}.segmenttwo`, true],
+  ["Vault hvs.", `hvs.${fill("v", 24)}`, true],
+  ["Azure SAS sig=", `https://acct.blob.core.windows.net/c?sv=2024&sig=${fill("s", 30)}%2Fabc`, true],
+  ["Authorization Basic", `Authorization: Basic ${fill("Y", 24)}==`, true],
+  ["JSON kv comillas dobles", `{"password": "sup3rs3cretpw"}`, true],
+  ["clave pegada apisecret=", `apisecret=SuperSecret123`, true],
+  ["clave api_secret=", `api_secret=${fill("a", 14)}`, true],
+  // Passthroughs deliberados (documentados en docs/logging.md): NO se redactan.
+  ["hash hex 64 (exclusión por diseño)", fill("0123456789abcdef", 4), false],
+  ["URL larga sin credenciales", `https://example.com/${fill("p", 80)}`, false],
+  ["YAML block scalar (gap justificado)", `apiSecret:|\n  ${fill("y", 30)}`, false],
+];
+
+test("#225: matriz de regresión de redactSecrets (31 casos)", () => {
+  for (const [name, input, expectRedacted] of MATRIX_225) {
+    const out = redactSecrets(input);
+    if (expectRedacted) {
+      assert.equal(out.includes("[REDACTED]"), true, `${name}: no fue redactado`);
+      assert.notEqual(out, input, `${name}: quedó sin modificar`);
+    } else {
+      assert.equal(out, input, `${name}: passthrough deliberado pero fue modificado: ${out}`);
+    }
+  }
+});
+
+test("#225: el kv JSON con comillas dobles conserva la clave", () => {
+  // La fix de #225 (comilla de cierre opcional tras la clave) debe preservar
+  // clave y separador como el kv de #190.
+  const redacted = redactSecrets(`payload {"password": "sup3rs3cretpw"} end`);
+  assert.equal(redacted.includes("sup3rs3cretpw"), false, "el valor JSON sobrevive");
+  assert.equal(/"password":\s*\[REDACTED\]/.test(redacted), true,
+    `no se preservó la clave JSON: ${redacted}`);
+});
+
+test("#225: el DSN conserva el scheme al redactar credenciales", () => {
+  // La credencial user:pass@ se sustituye por [REDACTED] pero el scheme y el
+  // host sobreviven (legibilidad del log).
+  const redacted = redactSecrets("connect postgres://user:s3cretPw@db:5432/prod fin");
+  assert.equal(redacted.includes("postgres://"), true, "el scheme debe sobrevivir");
+  assert.equal(redacted.includes("s3cretPw"), false, "la password debe desaparecer");
+  assert.equal(/postgres:\/\/\[REDACTED\]db:5432/.test(redacted), true,
+    `formato inesperado: ${redacted}`);
+});
+
+test("#225: URLs y paths normales del runner no se ven afectados", () => {
+  // Sin credenciales y con puntuación de path: la heurística slash-only de #225
+  // no debe dispararse (el borde izquierdo excluye ".", ":" y "/").
+  const normal = [
+    "https://github.com/svg153/canvas-software-factory/pull/227",
+    "com.github.copilot/extensions/software-factory/runner/lib/state.mjs",
+    "PR #225 registrado en r4-implement-43",
+  ];
+  for (const m of normal) {
+    assert.equal(redactSecrets(m), m, `URL/path normal fue modificado: ${m}`);
+  }
+});

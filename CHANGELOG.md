@@ -31,6 +31,21 @@
   igual, títulos acabados en `clave=valor` y migración de registros legacy).
 
 ### Security
+- **Endurecer `atomicWrite`: modo 0o600 y limpieza de `.tmp` huérfanos (#223)**:
+  `atomicWrite()` (vía `saveState`/`updateState`/`writeWorkOrder`) crea el temporal en
+  `0o600` y refuerza con `chmod` explícito (el `mode` de `writeFile` se enmascara con el
+  umask); tras el `rename` el fichero definitivo queda sin permisos de grupo/otros.
+  `events.log` y `state.json.lock` también se crean en `0o600`. Nuevo `cleanupStaleTmp()`
+  barre los `.tmp` huérfanos de un crash entre `writeFile` y `rename` (contenido que en
+  `prompt_file` puede estar sin redactar) invocándose tanto en cada escritura como al
+  abrir el estado en `withStateLock()`; es conservadora: no toca el tmp de un `pid` vivo
+  **y** reciente (escritura en curso) ni el del propio proceso, borra de inmediato los de
+  `pid` muerto y barre los de `pid` reciclado (vivo pero viejo) o sin `pid` pasados 60 s;
+  `events.log` además se `chmod`-a en cada `logEvent` para cubrir logs previos al fix.
+  En Windows los bits POSIX
+  no son vinculantes (manda el ACL de NTFS): límite documentado en `docs/logging.md`.
+  Tests de regresión en `runner/test/regressions.test.mjs` (modo POSIX, limpieza de
+  huérfanos sin tocar vivos, umbral de edad) verificados por mutación.
 - **Falsos positivos de redacción kv/base64 (#210)**: `SECRET_PATTERNS` en
   `runner/lib/state.mjs` dejaba redactar valores que no son secretos. El patrón kv con
   prefijo usaba `[A-Za-z0-9_-]*` antes de la lista de palabras clave, por lo que `pass`
@@ -78,6 +93,23 @@
   con `+`, `/` o `=`; heurística, no decodifica). Nuevo `docs/logging.md` con la
   matriz de patrones, los límites de detección y mitigaciones. Tests kv multilínea y
   falsos positivos en `regressions.test.mjs`.
+
+- **Huecos de cobertura de secretos (#225)**: matriz empírica de 31 casos sobre
+  `redactSecrets()` detectó y corrigió huecos: (1) prefijos de proveedor fuera del
+  listado clásico — Stripe `sk_live_/rk_*/pk_*`, GitLab `glpat-`, HuggingFace `hf_`,
+  PyPI `pypi-`, Slack app-level `xapp-`, Linear `lin_api_`, SendGrid `SG.`, Vault
+  `hvs.`; (2) firma Azure SAS `sig=…`; (3) cabecera `Authorization: Basic <b64>`
+  (conserva el nombre del header); (4) credenciales en DSNs de conexión
+  (`scheme://user:password@host`, postgres/mysql/redis/`DATABASE_URL`; scheme y host
+  sobreviven, password mínimo 4 chars, user vacío permitido); (5) kv JSON con comillas
+  dobles (`{"password": "…"` — la clave admite comilla de cierre opcional) y claves
+  pegadas `apisecret=`/`api_secret=` (alternancia `api[-_]?secret`); (6) blobs base64
+  cuyo único char distintivo es `/` — el narrowing de #210 los dejaba fuera; patrón
+  complementario que excluye contexto URL en el borde izquierdo. Huecos justificados
+  documentados en `docs/logging.md`: block scalars YAML, hashes hex puros, passwords
+  DSN <4 chars. Nueva matriz de regresión de 31 casos en
+  `runner/test/credential-leak.test.mjs` (controles preexistentes + huecos de #225 +
+  passthroughs deliberados).
 
 ### Added
 - Documentación de usuario y operador (#117): `docs/api.md` (comandos del runner CLI,
