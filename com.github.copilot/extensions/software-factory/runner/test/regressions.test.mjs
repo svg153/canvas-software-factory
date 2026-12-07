@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { exec, execFile } from "node:child_process";
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile, stat, unlink } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
@@ -14,6 +14,7 @@ import { createRepoAllowlist } from "../lib/allowlist.mjs";
 import { symlink } from "node:fs/promises";
 import {
   createIssuesFromDraft,
+  failureKey,
   isTransientIssueError,
   projectItemAddArgs,
   readRepoInventory,
@@ -35,6 +36,7 @@ import {
   newTask,
   writeWorkOrder,
   redactSecrets,
+  cleanupStaleTmp,
 } from "../lib/state.mjs";
 import { bootstrapPrompt, discoverPrompt, grillPrompt, planPrompt } from "../lib/prompts.mjs";
 import { createInitPayload, renderState, routeWithRepo } from "../../ui.mjs";
@@ -2447,6 +2449,80 @@ test("crash mid-write leaves state.json parseable and writeWorkOrder is atomic",
   assert.match(src, /atomicWrite\(task\.prompt_file/);
 });
 
+// ---------- #223: atomicWrite endurecido (modo 0o600 + limpieza de .tmp huérfanos) ----------
+
+test("#223 atomicWrite deja state.json sin permisos de grupo/otros en POSIX", async (t) => {
+  const repo = await mkdtemp(join(tmpdir(), "sf-mode-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  await saveState(repo, { status: "idle", repo_path: repo, round: 1, tasks: [] });
+  // En Windows los bits de modo POSIX no son vinculantes (manda el ACL de NTFS); el
+  // endurecimiento real ahí es una cortesía, así que solo verificamos el código.
+  if (process.platform === "win32") {
+    const src = await readFile(join(extensionDir, "runner", "lib", "state.mjs"), "utf8");
+    assert.match(src, /writeFile\(tmp, data, \{ mode: 0o600 \}\)/);
+    assert.match(src, /chmod\(tmp, 0o600\)/);
+    return;
+  }
+  const st = await stat(paths(repo).state);
+  assert.equal(st.mode & 0o077, 0, "state.json no debe dar permisos a grupo/otros");
+  assert.equal(st.mode & 0o700, 0o600, "state.json debe quedar en 0600 para el owner");
+});
+
+test("#223 atomicWrite limpia .tmp huérfanos de procesos muertos sin tocar los vivos", async (t) => {
+  const repo = await mkdtemp(join(tmpdir(), "sf-orphan-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const sfDir = join(repo, ".software-factory");
+  await mkdir(sfDir, { recursive: true });
+  await saveState(repo, { status: "idle", repo_path: repo, round: 1, tasks: [] });
+  // Huérfano: pid imposible (proceso muerto) -> debe borrarse en la próxima escritura.
+  const deadPid = 2_000_000_000;
+  const orphan = `${paths(repo).state}.${deadPid}.dead.tmp`;
+  await writeFile(orphan, '{"status":"run');
+  // tmp de un proceso vivo AJENO -> NO debe borrarse. Se usa process.ppid (distinto del
+  // propio) para que la protección pase por isPidAlive, no por el early-return de self.
+  const foreignLive = `${paths(repo).state}.${process.ppid}.foreign.tmp`;
+  await writeFile(foreignLive, "otro runner vivo");
+  await saveState(repo, { status: "running", repo_path: repo, round: 1, tasks: [] });
+  const names = await readdir(sfDir);
+  assert.ok(!names.includes(basename(orphan)), "el .tmp huérfano (proceso muerto) se limpia");
+  assert.ok(
+    names.includes(basename(foreignLive)),
+    "el .tmp de un proceso vivo ajeno se conserva (isPidAlive)",
+  );
+  await unlink(foreignLive).catch(() => {});
+});
+
+test("#223 cleanupStaleTmp barre pid vivos demasiado viejos (pid reciclado) y fresh se conserva", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "sf-recycle-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { utimes } = await import("node:fs/promises");
+  const old = new Date(Date.now() - 5 * 60_000);
+  // pid vivo (ppid) pero fichero viejo: no puede ser una escritura en curso -> se barre.
+  const recycled = join(dir, `state.json.${process.ppid}.x.tmp`);
+  await writeFile(recycled, "resto con pid reciclado");
+  await utimes(recycled, old, old);
+  // pid vivo (ppid) y fichero reciente: escritura concurrente legítima -> se conserva.
+  const fresh = join(dir, `state.json.${process.ppid}.y.tmp`);
+  await writeFile(fresh, "escritura en curso");
+  await cleanupStaleTmp(dir, 60_000);
+  assert.ok(!existsSync(recycled), "un tmp vivo demasiado viejo (pid reciclado) se limpia");
+  assert.ok(existsSync(fresh), "un tmp vivo reciente (escritura en curso) se conserva");
+});
+
+test("#223 cleanupStaleTmp borra tmp sin pid reconocible solo si es viejo", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "sf-tmpage-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const fresh = join(dir, "weirdfile.tmp");
+  await writeFile(fresh, "x");
+  await cleanupStaleTmp(dir, 60_000);
+  assert.ok(existsSync(fresh), "un tmp reciente sin pid reconocible NO se borra");
+  const old = new Date(Date.now() - 5 * 60_000);
+  const { utimes } = await import("node:fs/promises");
+  await utimes(fresh, old, old);
+  await cleanupStaleTmp(dir, 60_000);
+  assert.ok(!existsSync(fresh), "un tmp viejo sin pid reconocible SÍ se limpia");
+});
+
 // ---------- Ingesta del repo (continuar un repo "a medias") ----------
 
 function makeRunGh(canned, calls = []) {
@@ -2964,6 +3040,228 @@ test("#27: clasificacion transitorio vs determinista", () => {
   assert.ok(!isTransientIssueError("salida de gh issue create no utilizable para Alpha"));
 });
 
+// ---------- #221: issue_failures sobrevive la redaccion de claves en state.json ----------
+
+test("#221: el loop-guard determinista sigue activo tras reload con titulo redactable", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-221-guard-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  await mkdir(join(tempDir, ".software-factory"));
+  // Titulo con PAT falso: writeStateUnlocked redacta la CLAVE al persistir
+  // (out[redactSecrets(k)]), asi que la lookup por titulo crudo fallaba post-reload.
+  const title = `Fix ghp_${"a".repeat(36)} leak`;
+  const key = failureKey(title);
+  assert.notEqual(key, title, "precondicion: el patron cambia el titulo al redactar");
+  await writeFile(
+    join(tempDir, ".software-factory", "issues-draft.json"),
+    JSON.stringify({ issues: [{ title }] }),
+  );
+  const state = { repo_path: tempDir, repo: "org/repo", project_id: "", issues: [] };
+  let calls = 0;
+  const runGh = async () => {
+    calls += 1;
+    throw new Error("error: gh auth could not complete"); // determinista
+  };
+  const first = await createIssuesFromDraft(state, {
+    runGh,
+    persistState: () => saveState(tempDir, state),
+  });
+  assert.equal(first.failures[0].skipped, undefined);
+  const onDisk = JSON.parse(await readFile(paths(tempDir).state, "utf8"));
+  assert.deepEqual(
+    Object.keys(onDisk.issue_failures),
+    [key],
+    "la clave persistida es la normalizada",
+  );
+
+  // Reload desde disco y segunda pasada: el loop-guard debe seguir saltandose el item.
+  const reloaded = await loadState(tempDir);
+  const second = await createIssuesFromDraft(reloaded, {
+    runGh,
+    persistState: () => saveState(tempDir, reloaded),
+  });
+  assert.equal(calls, 1, "el determinista no vuelve a llamar a gh tras el reload");
+  assert.equal(second.failures[0].skipped, true);
+  assert.equal(second.failures[0].attempts, 1);
+});
+
+test("#221: el delete post-exito de issue_failures es efectivo tras reload", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-221-delete-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  await mkdir(join(tempDir, ".software-factory"));
+  const title = `Rotate ghp_${"b".repeat(36)} token`;
+  const key = failureKey(title);
+  await writeFile(
+    join(tempDir, ".software-factory", "issues-draft.json"),
+    JSON.stringify({ issues: [{ title }] }),
+  );
+  const state = { repo_path: tempDir, repo: "org/repo", project_id: "", issues: [] };
+  const transientGh = async () => {
+    throw new Error("429 Too Many Requests: secondary rate limit");
+  };
+  const first = await createIssuesFromDraft(state, {
+    runGh: transientGh,
+    persistState: () => saveState(tempDir, state),
+  });
+  assert.equal(first.failures[0].transient, true);
+  assert.equal(first.failures[0].attempts, 1);
+
+  // Reload y pasada con exito: el registro debe borrarse tambien EN DISCO
+  // (antes del fix el delete por titulo crudo era noop y la entrada sobrevivía).
+  const reloaded = await loadState(tempDir);
+  const okGh = async () => "https://github.com/org/repo/issues/7";
+  const second = await createIssuesFromDraft(reloaded, {
+    runGh: okGh,
+    persistState: () => saveState(tempDir, reloaded),
+  });
+  assert.equal(second.failures.length, 0, "el transitorio pendiente se reintenta y tiene exito");
+  assert.equal(reloaded.issue_failures[key], undefined, "el registro se limpia al tener exito");
+  const onDisk = JSON.parse(await readFile(paths(tempDir).state, "utf8"));
+  assert.equal(onDisk.issue_failures[key], undefined, "la limpieza llega a state.json tras reload");
+});
+
+test("#221: titulos que colisionan al redactar tienen registros independientes", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-221-collide-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  await mkdir(join(tempDir, ".software-factory"));
+  // redactSecrets no es inyectiva: ambos titulos colapsan a "Fix [REDACTED] leak".
+  // Cada item debe tener su propio registro en issue_failures: el exito de t2 no
+  // borra el fallo de t1, y el loop-guard de t1 no se salta a t2.
+  const t1 = `Fix ghp_${"a".repeat(36)} leak`;
+  const t2 = `Fix ghp_${"b".repeat(36)} leak`;
+  assert.equal(redactSecrets(t1), redactSecrets(t2), "precondicion: colisionan al redactar");
+  const k1 = failureKey(t1);
+  const k2 = failureKey(t2);
+  assert.notEqual(k1, k2, "failureKey desambigua con el digest del titulo crudo");
+  await writeFile(
+    join(tempDir, ".software-factory", "issues-draft.json"),
+    JSON.stringify({ issues: [{ title: t1 }, { title: t2 }] }),
+  );
+  const state = { repo_path: tempDir, repo: "org/repo", project_id: "", issues: [] };
+  const failFirstOnly = async (args) => {
+    if (args.includes(t1)) throw new Error("error: gh auth could not complete"); // determinista
+    return "https://github.com/org/repo/issues/9";
+  };
+  const first = await createIssuesFromDraft(state, {
+    runGh: failFirstOnly,
+    persistState: () => saveState(tempDir, state),
+  });
+  assert.equal(first.failures.length, 1);
+  assert.equal(first.failures[0].title, t1);
+  const reloaded = await loadState(tempDir);
+  assert.ok(reloaded.issue_failures[k1], "el registro de t1 sobrevive el reload");
+  assert.equal(reloaded.issue_failures[k2], undefined, "t2 tuvo exito y no dejo registro");
+
+  // Segunda pasada tras reload: t1 se sigue saltando (loop-guard intacto) y t2 no
+  // se ve afectado por el registro de t1 (volveria a crearse si se reintentara).
+  let calls = 0;
+  const okSecond = async (args) => {
+    // Solo contar llamadas `issue create` (el loop-guard de #221 las ignora);
+    // main tiene syncNativeDependencies que agrega llamadas gh api extra.
+    if (args[0] === "issue" && args[1] === "create") calls += 1;
+    if (args.includes(t1)) throw new Error("no deberia llamarse para t1");
+    return "https://github.com/org/repo/issues/10";
+  };
+  const second = await createIssuesFromDraft(reloaded, {
+    runGh: okSecond,
+    persistState: () => saveState(tempDir, reloaded),
+  });
+  assert.equal(second.failures.length, 1, "t1 sigue en loop-guard");
+  assert.equal(second.failures[0].skipped, true);
+  assert.equal(second.failures[0].title, t1);
+  // El exito de t2 no debe borrar el registro de t1 (colision habria hecho noop cruzado).
+  assert.ok(reloaded.issue_failures[k1], "el exito de t2 no borra el registro de t1");
+  assert.equal(calls, 1, "solo t2 vuelve a gh; t1 se salta por su propio registro");
+});
+
+test("#221: titulo acabado en clave=valor mantiene su clave estable tras reload", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-221-kv-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  await mkdir(join(tempDir, ".software-factory"));
+  // El patron kv de #190 retiene "clave=" y consume todo el valor sin whitespace:
+  // un sufijo "#digest" pegado a un titulo acabado en "token=..." se lo tragaba.
+  const title = "Rotate token=Abcdef123456"; // valor falso
+  const key = failureKey(title);
+  assert.notEqual(key, title, "precondicion: el patron kv altera el titulo al redactar");
+  assert.equal(redactSecrets(key), key, "precondicion: la clave es punto fijo del embudo");
+  await writeFile(
+    join(tempDir, ".software-factory", "issues-draft.json"),
+    JSON.stringify({ issues: [{ title }] }),
+  );
+  const state = { repo_path: tempDir, repo: "org/repo", project_id: "", issues: [] };
+  let calls = 0;
+  const runGh = async () => {
+    calls += 1;
+    throw new Error("error: gh auth could not complete"); // determinista
+  };
+  await createIssuesFromDraft(state, { runGh, persistState: () => saveState(tempDir, state) });
+  const onDisk = JSON.parse(await readFile(paths(tempDir).state, "utf8"));
+  assert.deepEqual(
+    Object.keys(onDisk.issue_failures),
+    [key],
+    "la clave persistida conserva el digest",
+  );
+  const reloaded = await loadState(tempDir);
+  const second = await createIssuesFromDraft(reloaded, {
+    runGh,
+    persistState: () => saveState(tempDir, reloaded),
+  });
+  assert.equal(calls, 1, "el loop-guard sigue vivo tras reload con titulo kv");
+  assert.equal(second.failures[0].skipped, true);
+});
+
+test("#221: registros legacy con clave redactada se migran a la clave con digest", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-221-legacy-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  await mkdir(join(tempDir, ".software-factory"));
+  const title = "Fix ghp_" + "a".repeat(36) + " leak";
+  const legacyKey = redactSecrets(title); // forma pre-fix (y punto fijo del embudo)
+  const key = failureKey(title);
+  assert.notEqual(key, legacyKey, "precondicion: la forma nueva anade digest");
+  await writeFile(
+    join(tempDir, ".software-factory", "issues-draft.json"),
+    JSON.stringify({ issues: [{ title }] }),
+  );
+  // Estado como lo dejaria la version anterior: clave redactada, firma de JSON crudo.
+  const state = {
+    repo_path: tempDir,
+    repo: "org/repo",
+    project_id: "",
+    issues: [],
+    issue_failures: {
+      [legacyKey]: {
+        signature: JSON.stringify(["issue", "create", "--title", title]),
+        error: "boom",
+        transient: false,
+        attempts: 3,
+        last_at: new Date().toISOString(),
+      },
+    },
+  };
+  let calls = 0;
+  const runGh = async () => {
+    calls += 1;
+    throw new Error("error: gh auth could not complete");
+  };
+  const first = await createIssuesFromDraft(state, {
+    runGh,
+    persistState: () => saveState(tempDir, state),
+  });
+  assert.equal(calls, 1, "la firma legacy descasada cuesta un unico reintento");
+  assert.equal(first.failures[0].skipped, undefined);
+  assert.equal(state.issue_failures[legacyKey], undefined, "la clave legacy no queda huerfana");
+  assert.ok(state.issue_failures[key], "el registro vive ahora bajo la clave con digest");
+  const onDisk = JSON.parse(await readFile(paths(tempDir).state, "utf8"));
+  assert.deepEqual(Object.keys(onDisk.issue_failures), [key], "la migracion llega a state.json");
+  // Pasada tras reload: con firma ya coincidente, el determinista se salta (no reintentos infinitos).
+  const reloaded = await loadState(tempDir);
+  const second = await createIssuesFromDraft(reloaded, {
+    runGh,
+    persistState: () => saveState(tempDir, reloaded),
+  });
+  assert.equal(calls, 1, "tras migrar, el loop-guard determinista vuelve a ser efectivo");
+  assert.equal(second.failures[0].skipped, true);
+});
+
 test("#27 e2e: la fase issues se bloquea con fallo transitorio y avanza al reintentar con exito", async (t) => {
   const tempDir = await mkdtemp(join(tmpdir(), "sf-27-e2e-flaky-"));
   t.after(() => rm(tempDir, { recursive: true, force: true }));
@@ -3289,14 +3587,20 @@ test("#189: redactSecrets cubre tokens GitHub, AWS, OpenAI, Slack, Bearer y PEM"
   assert.equal(redactSecrets("sk-proj-abcdef0123456789"), "[REDACTED]");
   assert.equal(redactSecrets("xoxb-1234567890-abcdef"), "[REDACTED]");
   // El patrón de main sustituye "Bearer <token>" completo por [REDACTED].
-  assert.equal(redactSecrets("Authorization: Bearer abcdefghijklmnopqrst"), "Authorization: [REDACTED]");
+  assert.equal(
+    redactSecrets("Authorization: Bearer abcdefghijklmnopqrst"),
+    "Authorization: [REDACTED]",
+  );
   const pem = "-----BEGIN RSA PRIVATE KEY-----\nZm9v\n-----END RSA PRIVATE KEY-----";
   assert.equal(redactSecrets(pem), "[REDACTED]");
   // claves truncadas y bloques PGP (común en errores cortados a mitad)
   assert.equal(redactSecrets("-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBFfoo"), "[REDACTED]");
   assert.equal(redactSecrets("-----BEGIN OPENSSH PRIVATE KEY-----\nYmFy"), "[REDACTED]");
   // bordes: token pegado a "_suffix" sí se redacta; palabra guionificada no
-  assert.equal(redactSecrets("token ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_suffix"), "token [REDACTED]_suffix");
+  assert.equal(
+    redactSecrets("token ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_suffix"),
+    "token [REDACTED]_suffix",
+  );
   assert.equal(redactSecrets("mascota-sk-1234567890123456"), "mascota-sk-1234567890123456");
   // texto inocente intacto; no-strings tolerados
   assert.equal(redactSecrets("añadir OAuth con Google"), "añadir OAuth con Google");
@@ -3309,7 +3613,8 @@ test("#189: una idea con un token no se persiste en claro en state.json ni event
   t.after(() => rm(tempDir, { recursive: true, force: true }));
   const repo = join(tempDir, "repo");
   await mkdir(repo);
-  const run = (...args) => execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
+  const run = (...args) =>
+    execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
   const secret = "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
   await run("init", repo, "--repo", "org/repo", "--rounds", "1");
@@ -3318,7 +3623,11 @@ test("#189: una idea con un token no se persiste en claro en state.json ni event
 
   const state = await loadState(repo);
   assert.equal(state.seeds.length, 1);
-  assert.equal(state.seeds[0].text.includes(secret), false, "el token no queda en claro en la semilla");
+  assert.equal(
+    state.seeds[0].text.includes(secret),
+    false,
+    "el token no queda en claro en la semilla",
+  );
   assert.match(state.seeds[0].text, /deploy con \[REDACTED\] y mas tarde/);
   const raw = await readFile(paths(repo).state, "utf8");
   assert.equal(raw.includes(secret), false, "el token no aparece en el state.json crudo");

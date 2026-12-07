@@ -1,164 +1,67 @@
 # Changelog
 
-## v0.1.8
+<!--
+Convención CHANGELOG (estilo Keep a Changelog, issue #224):
+  - `## [Unreleased]` es el ancla canónica: va siempre justo debajo del título y
+    por encima de la última versión publicada.
+  - Toda entrada nueva en desarrollo se añade bajo `## [Unreleased]`, nunca bajo
+    una versión publicada — así los PRs apilados no generan conflictos de merge
+    en cascada sobre este archivo.
+  - Subsecciones canónicas, en este orden y una sola vez cada una:
+    `### Added`, `### Changed`, `### Fixed`, `### Security`, `### Tests`.
+  - Al liberar: `node tools/bump-version.mjs patch|minor|major` renombra el ancla
+    al nuevo `## vX.Y.Z` y deja un `## [Unreleased]` vacío en la parte superior.
+-->
 
-### Changed
-
-- **Rediseño completo del canvas Software Factory (#103–#106)**:
-  - **R1 — Shell nuevo**: header con pipeline pill (indicador de fase actual), drawer de ajustes deslizable, tab Ideas para vocal ideas, dock colapsable con 6 paneles (tablero/grafo/orden/GitHub/ingesta/log) y sistema de toasts para notificaciones.
-  - **R2 — Dock plegable**: panel lateral replegable con navegación por pestañas, estados vacíos mejorados (flex-column centrado con iconografía), y toasts con auto-dismiss.
-  - **R3 — Dedupe de lógica**: `graph.mjs` como fuente canónica de `graphLayout`, `deriveBoard` y `mergeOrder`; `ui.mjs` y `state.mjs` re-exportan; endpoints HTTP `/board`, `/graph`, `/order` expuestos por el runner.
-  - **R4 — Design tokens**: sistema de espaciado (`--space-1..5`), radios (`--radius-sm/md/lg/xl/full`) y gaps (`--gap-sm/md/lg`) aplicados en ~15 selectores; dark mode y `prefers-reduced-motion` ya cubiertos por tokens previos.
-- **CSS extraído a archivo externo** (`styles.css`): 17 KB de estilos con 91 referencias a tokens, llaves balanceadas 163/163.
-- **Validación**: 197/197 tests verdes (`node --test runner/test/`), preview verificado con Playwright (carga OK, sin errores de consola).
-
-## Unreleased
-
-### Changed
-
-- **Mapping regex: filtro por repo y referencias cualificadas
-  (svg153/copilot-model-router#371)**: `runner/lib/mapping.mjs` acepta ahora la forma
-  cualificada `owner/repo#N` en los bodies de PR (antes `Closes owner/repo#123` producía
-  `closes=[]`) y, cuando el runner pasa su repo configurado como tercer argumento de
-  `validateTaskPrMapping`, descarta las referencias cualificadas y las URLs de issue de
-  OTROS repos, eliminando los avisos falsos de mapeo cuando un body cita PRs/issus de
-  terceros. Sin repo configurado el comportamiento es idéntico al de #324 (todas las
-  referencias cuentan). `sf pr` propaga `state.repo` al validador. Tests en
-  `runner/test/task-issue-mapping.test.mjs`.
-
-### Security
-
-- **events.log sin secretos (#119)**: auditoría de todos los puntos de escritura
-  (único embudo `logEvent()` en `runner/lib/state.mjs`); `gh.mjs` y `service.mjs` no
-  loggean y el runner no maneja tokens (auth gestionada por el `gh` CLI). Nueva
-  redacción `redactSecrets()` aplicada en `logEvent` y antes de truncar la idea en
-  `sf.mjs` (tokens GitHub clásico/fine-grained, Slack, AWS, Google, Anthropic, npm,
-  JWT, Bearer, pares clave-valor genéricos como `api_key=`/`password=`, y bloques PEM
-  completos incl. truncados), con delimitadores de lookbehind para tokens pegados a
-  separadores; test en `runner/test/logging-redaction.test.mjs` y documentación en
-  `docs/logging.md` (incl. exposición residual conocida en `state.json`).
-- **Gate de auditoría de dependencias en CI (#226)**: nuevo paso bloqueante en
-  `validate.yml` (sin `continue-on-error`) que ejecuta `npm audit` con política
-  `--audit-level=high` y rompe el build ante vulnerabilidades high/critical. Cubre el
-  árbol e2e raíz y la extensión (`com.github.copilot/extensions/software-factory`),
-  generando lockfiles desechables (el repo no los versiona, ver #113). Herramienta
-  `tools/audit-deps.mjs` con decisión pura (`evaluateAudit`) y seam de prueba
-  (`AUDIT_INPUT_FILE`); tests con fixtures que demuestran que un high/critical inyectado
-  hace fallar el paso (`tools/test/audit-deps.test.mjs`). Complementario de #208
-  (dependabot), que actualiza pero no bloquea.
+## [Unreleased]
 
 ### Added
-
-- **Adapter de detección de capacidades vía gh CLI (#168)**: nuevo módulo
-  `runner/lib/capabilities.mjs` que sondea en una sola pasada qué soporta el destino
-  (`projectsV2`, `issueTypes`, `customFields`) y degrada con seguridad si `gh` falla
-  (auth, CLI sin el comando, 404): la capacidad no se marca y se anota el motivo sin
-  lanzar (mismo patrón blando que `parseIssueList`/`getGithubStatus`). Integrado en la
-  fase `issues/intake` (`cmdIntake`), que guarda `state.capabilities` y `readRepoInventory`
-  /`logAndAdd` usan para omitir las llamadas de Project (`item-list`/`item-add`) cuando
-  `projectsV2` no está soportado, en lugar de dispersar llamadas `gh` directas. Compatible
-  hacia atrás sin detección previa. Tests `node --test` en `runner/test/capabilities.test.mjs`.
-
-- **Persistencia de la jerarquía como sub-issues nativas (#169)**: nuevo módulo
-  `runner/lib/sub-issues.mjs` que normaliza el borrador (`normalizeDraftItems`: id lógico
-  estable, `type` epic/phase/task, `parent_id`, `order`), calcula el orden de materialización
-  con padres antes que hijos y detección de ciclos (`orderForMaterialization`), y enlaza vía
-  la API REST de sub-issues de `gh` (`linkSubIssue`, `listSubIssueIds` con paginación; el POST
-  usa el `issue_id` interno, no el número). `createIssuesFromDraft` (`gh.mjs`) crea los padres
-  antes que los hijos, persiste `type`/`parent_id` en `state.issues` y enlaza las sub-issues de
-  forma blanda (conflicto de padre → se bloquea el enlace y se anota, nunca se re-asigna en
-  silencio); en dry-run planifica el enlace sin llamar a `gh`. La jerarquía NO introduce aristas de
-  bloqueo: `rebuildGraph` solo lee `depends_on`. `unclaimedIssues` (`graph.mjs`) excluye los
-  contenedores (epic/phase) del trabajo ejecutable. El prompt de plan documenta `type`/
-  `parent_id`/`order` y aclara que `parent_id` no es una dependencia. Se sirve
-  `sub-issues.mjs` por HTTP (`http.mjs`, misma ruta fija que `graph.mjs`) porque `graph.mjs`
-  lo importa. Tests `node --test` en `runner/test/sub-issues.test.mjs`.
-
-- **DAG nativa de dependencias como fuente de verdad (#172)**: nuevo módulo
-  `runner/lib/dependencies.mjs` que lee/escribe la API REST de `blocked_by` de `gh`
-  (`listBlockedBy` con paginación; `persistBlockedBy` resuelve el `issue_id` interno de ambos
-  extremos antes de escribir — el cuerpo usa el ID, nunca el número) y clasifica cada arista
-  en un estado explícito (`linked`/`already`/`external`/`inaccessible`/`unknown`/`removed`/
-  `cyclic`/`unsupported`). `syncNativeDependencies` persiste las aristas declaradas (solo con
-  ambos extremos confirmados como issues reales del mismo repo), relee la DAG nativa como
-  fuente de verdad y la reconcilia en el `state`. `graph.mjs` aporta la lógica pura:
-  `topoOrderStable` (Kahn sobre condensación de SCC, orden estable, no destructivo),
-  `cyclicNodes` (Tarjan iterativo) y `reconcileDependencies`, que reconstruye
-  `depends_on`/`wave`/`dep_state` honrando las ediciones manuales (`dep_manual`) y MARCANDO los
-  ciclos sin romperlos; `depsSatisfied` ya no asume "ausente => satisfecha": un estado
-  no confirmable bloquea salvo que la dependencia esté en el run con su tarea hecha. Modo
-  legacy conservador (`dependenciesSupported`) si la capability `dependencies` está a `false`
-  o la superficie responde 415/422: se conserva el grafo local del draft. `createIssuesFromDraft`
-  integra el sincronizado de forma blanda (dry-run y runs sin `depends_on` no tocan la REST;
-  un fallo degrada sin romper el run). Tests `node --test` en `runner/test/dependencies.test.mjs`.
 
 - Documentación de usuario y operador (#117): `docs/api.md` (comandos del runner CLI,
   servidor HTTP, autenticación, endpoints y acciones), `docs/architecture.md` (diagrama de
   componentes, flujo de datos y layout del estado `.software-factory/`) y
   `docs/troubleshooting.md` (fallos comunes del runner, HTTP y tests). El README enlaza
   ahora los cinco documentos de `docs/` en una nueva sección "Documentation".
-- Sync del checkout principal al inicio de cada round (svg153/copilot-model-router#325):
-  `advance()` (review→discover) ejecuta `fetch` + `reset --hard origin/<default>` sobre el
-  checkout principal del repo objetivo vía nuevo helper `syncMainCheckout()` en
-  `runner/lib/git.mjs`. Loguea SHA antes/después (events.log y stderr), hace stash del
-  estado sucio rastreado (nunca untracked: `.software-factory/` sobrevive al sync),
-  rechaza linked worktrees, y degrada a warning sin abortar el bucle si falta `origin` o
-  falla `fetch`/`reset`. `--dry-run` no ejecuta git: anuncia `sync.planned` en la preview.
-  Tests en `runner/test/round-sync.test.mjs` (9 casos con repos git temporales offline).
 
-- **Triage de deuda round 3 documentado (#207)**: `docs/triage-round3.md` registra las decisiones
-  fechadas sobre los 5 PRs grandes abiertos (#123/#139/#196 cerrados como cubiertos por main;
-  #146/#149 keep-rebase), la issue #194 (cerrada, orden 17/17 ejecutado) y la serie Graph-first
-  #162–#182 (15 candidatas round 4 etiquetadas `round-4-candidate`, 6 contenedores cerrados como
-  tracking). Los comentarios de decisión ya están publicados en GitHub con fecha 2026-12-05.
+- Bucle de feedback de PRs abiertos (#33): nuevo comando `sf pr <url|número> [--task ID]`
+  registra PRs en `state.prs` (idempotente por número, enlaza con la tarea implement si
+  existe) y `sf next` emite mientras el PR siga abierto un work order «Feedback PR #N»
+  dentro de la fase `implement`: el agente lee la revisión del PR (o la deja si no hay),
+  aplica los cambios de `main`, empuja, y los puntos fuera de alcance se acumulan en
+  `issues-draft.json` con label `deferred-feedback`. Un pase por PR y ronda (loop guard
+  vía `pendingPrs`); sin PRs registrados `sf next` se comporta igual que antes.
+- Ronda 2 de mejoras UI/UX del canvas (#98): persistencia en `localStorage` de la
+  configuración, la pestaña activa y el estado de la tarjeta de arranque (se restauran al
+  abrir y la carpeta guardada se aplica sola); sincronización de la pestaña con el hash de
+  la URL (`#tab=board`); atajos globales `1-4` (pestañas), `Ctrl+Enter` (aplicar/arrancar)
+  y `Esc` (plegar ajustes); filtro único en la barra de pestañas que recorta Tablero y
+  Orden y atenúa el Grafo; barra de progreso de tareas de la fase actual sobre el pipeline;
+  marcas de tiempo relativas («hace 2 min») en el registro con botón «Limpiar» y
+  auto-scroll inteligente; spinner `busy` en el botón de acción durante la petición y
+  banner de error con botón ✕ y autocierre a los 8 s.
 
-- **Estado del tren round 3 documentado (#204)**: `docs/merge-order.md` añade la sección del
-  tren rebasado sobre `main` (#187/#188/#189/#190/#191/#193 → PRs #195/#197/#198/#201/#199/#200,
-  todos MERGEABLE tras rebase con `git merge-tree` verificado y suite verde), con el orden de
-  merge recomendado por issue/PR (#189→#190 primero; #188 y #191 no son independientes en
-  CHANGELOG y requieren rebase entre merges).
+- **Skills instalables por skills.sh y APM**: `skills/software-factory/` y
+  `skills/software-factory-ops/` ahora incluyen `apm.yml`, por lo que ambas skills
+  pueden instalarse sin el canvas vía `npx skills add svg153/canvas-software-factory`
+  o `apm install <repo>/skills/<nombre> --target agent-skills`. El README documenta
+  la nueva Opción D (solo skills). `tools/bump-version.mjs` aún no reescribe las
+  versiones de `apm.yml`; mantenerlas sincronizadas a mano al liberar.
 
 ### Changed
-- **`docs/merge-order.md` reescrito (#194)**: registro real de la ejecución del
-  orden de merge del round 1 (17 PRs, #136→…→#153), conflictos resueltos por PR
-  y advertencias operativas; sustituye al registro obsoleto del linaje de PRs
-  #45–#56 y #65–#72.
+
+- `PHASES` con fuente de verdad única (#32): el runner ya importaba el `PHASES` exportado
+  por `runner/lib/state.mjs`; la copia local de `ui.mjs` queda declarada como vigilada y
+  dos tests en `runner/test/ui-gaps.test.mjs` fallan si diverge del orden autoritativo o
+  si reaparecen copias extra en `extension.mjs`/`app.mjs`.
+
+- Canvas panel redesigned to match the awesome-copilot reference canvases (#85): host-theme
+  variables with light/dark fallback, live status dot and per-state counters in the header,
+  pipeline phases as a connected stepper, task rows as cards, and the log as a timestamped
+  feed. Accessibility: `aria-live` regions, `focus-visible` outlines, `prefers-reduced-motion`,
+  state dots distinguished by color _and_ shape. Action buttons now disable while a request is
+  in flight and init validates the `owner/repo` format. DOM ids and action payloads unchanged.
 
 ### Fixed
-
-- **cmdPr no borra mapping_warning ante lectura fallida del body (#370)**: `cmdPr`
-  (`runner/sf.mjs`) borraba silenciosamente un `mapping_warning` previamente guardado
-  cuando `getPrBody` devolvía `null` (gh caído, red intermitente, PR inaccesible) porque
-  la llamada a `validateTaskPrMapping` con `null` devolvía `ok:true` (sin closes → sin
-  contradiction). Se introduce un flag `bodyRead` interno que solo se marca cuando
-  `getPrBody` retorna un string real (lectura exitosa). Con lectura fallida se omite la
-  actualizacion/borrado del warning y se conserva la senal de rounds anteriores. Tests en
-  `runner/test/mapping-warning-370.test.mjs`.
-
-- **syncMainCheckout no destruye trabajo local (#367)**: `syncMainCheckout()` en
-  `runner/lib/git.mjs` hacía stash de ficheros trackeados y `git reset --hard origin/<target>`
-  sin comprobar la rama actual ni los commits locales, con lo que perdía silenciosamente
-  trabajo (`ok:true`, `warnings:[]`). Dos guards antes del reset: (a) si
-  `symbolic-ref --short HEAD` difiere de `target` (o hay HEAD detached) se OMITE el reset con
-  warning, sin stashear ni tocar el worktree de otra rama; (b) si `rev-list --count
-origin/<target>..HEAD > 0` (commits sin pushear) se OMITE el reset con warning y se crea una
-  rama `rescue/sync-<fecha>` como ref de seguridad (desactivable con `rescue:false`). El campo
-  `warnings` del resultado refleja ambos casos; se exponen además `current`, `ahead` y `rescue`.
-  Camino feliz (rama=target, sin ahead) intacto. Tests en
-  `runner/test/sync-guard-367.test.mjs` (5 casos con repos git temporales offline).
-
-- **Validación del mapeo task↔issue↔PR (#324)**: la fase implement puede quedar
-  asociada a un PR que cierra una issue distinta de la que declara la tarea (round 15:
-  task r15-implement-275 → PR #314 mapeado a #306 cuando el PR cerraba #308), y el merge
-  cerraría la issue equivocada. Nuevo helper puro `runner/lib/mapping.mjs`
-  (`extractClosingIssueNumbers` / `taskIssueNumber` / `validateTaskPrMapping`) que compara
-  la issue declarada por la tarea con los keywords `Closes #N` del body del PR. `sf pr`
-  (`cmdPr`) lee el body best-effort vía `getPrBody` y, si detecta contradicción, registra
-  `mapping_warning` en el PR, lo loggea como `AVISO` en `events.log` y lo añade al `notice`
-  de salida; `feedbackPrompt` propaga el aviso al work order de feedback para que el agente
-  confirme la issue real antes de cerrar nada. Sin cambios de contrato: si no hay body o no
-  hay keyword de cierre no se inventa ningún mismatch. Tests en
-  `runner/test/task-issue-mapping.test.mjs`.
 
 - **Suite E2E de auto-detección sin repo explícito (#122)**: 5 tests Playwright
   (`tests/e2e/auto-detect.spec.ts`) que arrancan el servidor standalone SIN `--repo`
@@ -182,25 +85,6 @@ origin/<target>..HEAD > 0` (commits sin pushear) se OMITE el reset con warning y
   CI con `npx playwright test` (paso "Run canvas E2E tests" de `validate.yml`), con
   screenshots subidos como artefacto. Root `package.json` nuevo (solo
   `@playwright/test`, sin lockfile por política del repo).
-- **Skills instalables por skills.sh y APM**: `skills/software-factory/` y
-  `skills/software-factory-ops/` ahora incluyen `apm.yml`, por lo que ambas skills
-  pueden instalarse sin el canvas vía `npx skills add svg153/canvas-software-factory`
-  o `apm install <repo>/skills/<nombre> --target agent-skills`. El README documenta
-  la nueva Opción D (solo skills). `tools/bump-version.mjs` aún no reescribe las
-  versiones de `apm.yml`; mantenerlas sincronizadas a mano al liberar.
-
-### Tests
-
-- **Cobertura desktop Tauri ampliada (#120)**: nuevos `desktop/test/sidecar-paths.test.mjs`
-  (DEFAULT_SERVER existe y resuelve al runner standalone, DEFAULT_PORT, boundaries de
-  `sidecarUrl`, `buildSidecarArgs` con override de `allowRepo` y puertos inválidos,
-  precedencia flags > env en `parseCliArgs`) y `desktop/test/tauri-integration.test.mjs`
-  (puerto consistente entre `tauri.conf.json`, `main.rs` y el sidecar; contrato de args
-  del spawn Rust espeja `buildSidecarArgs`; spawn real del entrypoint standalone con
-  puerto efímero y verificación HTTP). Suite desktop: 18/18; CI ya descubre los archivos
-  con `node --test desktop/test/`.
-
-### Fixed
 
 - **Panel mostraba «Sin carpeta asignada» sin `?repo=` (#122)**: `showRepoPath` en
   `app.mjs` decidía con el parámetro `repo` de la URL en vez de la ruta resuelta por el
@@ -222,40 +106,127 @@ origin/<target>..HEAD > 0` (commits sin pushear) se OMITE el reset con warning y
   bucle no avanza a `implement` con 0 issues creados; al agotar o no quedar fallos, la
   fase avanza registrando el resultado.
 
+### Fixed
+- **`issue_failures` sobrevive la redacción de claves en state.json (#221)**:
+  `writeStateUnlocked` redacta claves y valores (`out[redactSecrets(k)] = walk(v)`),
+  pero `runner/lib/gh.mjs` indexaba y consultaba `issue_failures` por el título crudo:
+  tras un reload, una clave alterada al persistir rompía la lookup (el loop-guard se
+  reseteaba y el `delete` post-éxito era noop). Ahora las claves se normalizan con la
+  misma función del embudo y, como `redactSecrets` no es inyectiva (dos títulos con
+  secretos distintos colapsan al mismo valor), `failureKey` añade un digest SHA-256 del
+  título crudo cuando la redacción lo altera (separado por " #" y validado como punto
+  fijo del embudo, con fallback al digest a secas). La `signature` pasa a ser un digest
+  del JSON de `args` (el título crudo embebido se redactaba en el valor persistido y
+  rompía la comparación post-reload). Para títulos sin pinta de secreto la normalización
+  es identidad, así que registros previos siguen siendo compatibles; los que quedaron
+  bajo la clave redactada antigua se migran a la nueva (un único reintento inofensivo,
+  sin entradas huérfanas). Tests de regresión en `runner/test/regressions.test.mjs`
+  (loop-guard determinista, delete post-reload, no-colisión entre títulos que redactan
+  igual, títulos acabados en `clave=valor` y migración de registros legacy).
+
+### Security
+- **Endurecer `atomicWrite`: modo 0o600 y limpieza de `.tmp` huérfanos (#223)**:
+  `atomicWrite()` (vía `saveState`/`updateState`/`writeWorkOrder`) crea el temporal en
+  `0o600` y refuerza con `chmod` explícito (el `mode` de `writeFile` se enmascara con el
+  umask); tras el `rename` el fichero definitivo queda sin permisos de grupo/otros.
+  `events.log` y `state.json.lock` también se crean en `0o600`. Nuevo `cleanupStaleTmp()`
+  barre los `.tmp` huérfanos de un crash entre `writeFile` y `rename` (contenido que en
+  `prompt_file` puede estar sin redactar) invocándose tanto en cada escritura como al
+  abrir el estado en `withStateLock()`; es conservadora: no toca el tmp de un `pid` vivo
+  **y** reciente (escritura en curso) ni el del propio proceso, borra de inmediato los de
+  `pid` muerto y barre los de `pid` reciclado (vivo pero viejo) o sin `pid` pasados 60 s;
+  `events.log` además se `chmod`-a en cada `logEvent` para cubrir logs previos al fix.
+  En Windows los bits POSIX
+  no son vinculantes (manda el ACL de NTFS): límite documentado en `docs/logging.md`.
+  Tests de regresión en `runner/test/regressions.test.mjs` (modo POSIX, limpieza de
+  huérfanos sin tocar vivos, umbral de edad) verificados por mutación.
+- **Falsos positivos de redacción kv/base64 (#210)**: `SECRET_PATTERNS` en
+  `runner/lib/state.mjs` dejaba redactar valores que no son secretos. El patrón kv con
+  prefijo usaba `[A-Za-z0-9_-]*` antes de la lista de palabras clave, por lo que `pass`
+  matcheaba como subcadena dentro de palabras como `bypass` (`bypass=whatever1` →
+  `bypass=[REDACTED]`) y `compass:`; el prefijo libre se elimina y la palabra clave debe
+  iniciar el match (anclado por `(?<![A-Za-z0-9])`), preservando claves compuestas reales
+  como `db_secret=`. El kv genérico se alinea al mismo anclaje (`\b` →
+  `(?<![A-Za-z0-9])`); los FP de `bypass=`/`compass:` venían del kv de prefijo, no del
+  genérico. El patrón base64 exigía un `[+/=]` en el lookahead y redactaba URLs largas
+  inofensivas; ahora exige `[+=]` — a costa de no detectar blobs base64 cuyo único char
+  específico es `/` (límite ampliado, documentado en `docs/logging.md`). Tests de
+  regresión en `runner/test/secret-funnel.test.mjs` (falsos positivos kv y base64 no se
+  redactan; secretos reales siguen redactados).
+- **Embudo forzado de redacción en state.json (#209)**: `writeStateUnlocked` (vía
+  `saveState`/`updateState`) aplica `redactStateSecrets()`: un deep-clone del estado
+  con `redactSecrets()` sobre **toda cadena**, valores y claves, sin importar la forma
+  (string, array u objeto anidado) — cubre `notes`, `inventory.notes`,
+  `issue_failures[*].error`, `seeds[*].text`, títulos de tasks/issues y las claves de
+  `issue_failures` — sin mutar el estado en memoria; el objeto devuelto es la copia
+  redactada, de modo que el broadcast/SSE no muestra lo que en disco está redactado.
+  Todos los writers (gh.mjs `addNote`, `inv.notes`, `logAndAdd`; service.mjs
+  `sync_project`) pasan por el embudo sin necesitar redactar por su cuenta. Nuevo test
+  de matriz `runner/test/secret-funnel.test.mjs` (8 formatos: GitHub, Google,
+  Anthropic, npm, JWT, Slack, AWS, PEM) que verifica que ninguno aparece en claro en
+  `events.log` ni en `state.json`, y que `updateState` no muta el estado en memoria.
+- **Redacción de secretos antes de persistir seeds y notes (#189)**: `redactSecrets()`
+  (centralizado en `runner/lib/state.mjs`, #157) se aplica ahora también al `notes` de
+  tareas fallidas (`sf-run.mjs`) y a la idea del comando `idea` (`sf.mjs cmdIdea`) antes
+  de `saveState`/`logEvent`, de modo que ningún secreto queda en claro en
+  `.software-factory/state.json` ni en `events.log`. Tests de regresión e2e de idea y
+  de notes con token.
+- **events.log sin secretos (#119)**: auditoría de todos los puntos de escritura
+  (único embudo `logEvent()` en `runner/lib/state.mjs`); `gh.mjs` y `service.mjs` no
+  loggean y el runner no maneja tokens (auth gestionada por el `gh` CLI). Nueva
+  redacción `redactSecrets()` aplicada en `logEvent` y antes de truncar la idea en
+  `sf.mjs` (tokens GitHub clásico/fine-grained, Slack, AWS, Google, Anthropic, npm,
+  JWT, Bearer, pares clave-valor genéricos como `api_key=`/`password=`, y bloques PEM
+  completos incl. truncados), con delimitadores de lookbehind para tokens pegados a
+  separadores; test en `runner/test/logging-redaction.test.mjs` y documentación en
+  `docs/logging.md` (incl. exposición residual conocida en `state.json`).
+
+- **Ampliación de patrones de redacción (#190)**: `redactSecrets()` cubre ahora pares
+  clave=valor con prefijos (`x_password=`, `db_secret:`, `API_KEY=`) — valores entre
+  comillas siempre, sin comillas si tienen 6+ chars — y blobs base64 largos (64+ chars
+  con `+`, `/` o `=`; heurística, no decodifica). Nuevo `docs/logging.md` con la
+  matriz de patrones, los límites de detección y mitigaciones. Tests kv multilínea y
+  falsos positivos en `regressions.test.mjs`.
+
+- **Huecos de cobertura de secretos (#225)**: matriz empírica de 31 casos sobre
+  `redactSecrets()` detectó y corrigió huecos: (1) prefijos de proveedor fuera del
+  listado clásico — Stripe `sk_live_/rk_*/pk_*`, GitLab `glpat-`, HuggingFace `hf_`,
+  PyPI `pypi-`, Slack app-level `xapp-`, Linear `lin_api_`, SendGrid `SG.`, Vault
+  `hvs.`; (2) firma Azure SAS `sig=…`; (3) cabecera `Authorization: Basic <b64>`
+  (conserva el nombre del header); (4) credenciales en DSNs de conexión
+  (`scheme://user:password@host`, postgres/mysql/redis/`DATABASE_URL`; scheme y host
+  sobreviven, password mínimo 4 chars, user vacío permitido); (5) kv JSON con comillas
+  dobles (`{"password": "…"` — la clave admite comilla de cierre opcional) y claves
+  pegadas `apisecret=`/`api_secret=` (alternancia `api[-_]?secret`); (6) blobs base64
+  cuyo único char distintivo es `/` — el narrowing de #210 los dejaba fuera; patrón
+  complementario que excluye contexto URL en el borde izquierdo. Huecos justificados
+  documentados en `docs/logging.md`: block scalars YAML, hashes hex puros, passwords
+  DSN <4 chars. Nueva matriz de regresión de 31 casos en
+  `runner/test/credential-leak.test.mjs` (controles preexistentes + huecos de #225 +
+  passthroughs deliberados).
+
+### Tests
+
+- **Cobertura desktop Tauri ampliada (#120)**: nuevos `desktop/test/sidecar-paths.test.mjs`
+  (DEFAULT_SERVER existe y resuelve al runner standalone, DEFAULT_PORT, boundaries de
+  `sidecarUrl`, `buildSidecarArgs` con override de `allowRepo` y puertos inválidos,
+  precedencia flags > env en `parseCliArgs`) y `desktop/test/tauri-integration.test.mjs`
+  (puerto consistente entre `tauri.conf.json`, `main.rs` y el sidecar; contrato de args
+  del spawn Rust espeja `buildSidecarArgs`; spawn real del entrypoint standalone con
+  puerto efímero y verificación HTTP). Suite desktop: 18/18; CI ya descubre los archivos
+  con `node --test desktop/test/`.
+
+## v0.1.8
+
 ### Changed
 
-- `PHASES` con fuente de verdad única (#32): el runner ya importaba el `PHASES` exportado
-  por `runner/lib/state.mjs`; la copia local de `ui.mjs` queda declarada como vigilada y
-  dos tests en `runner/test/ui-gaps.test.mjs` fallan si diverge del orden autoritativo o
-  si reaparecen copias extra en `extension.mjs`/`app.mjs`.
-
-### Added
-
-- Bucle de feedback de PRs abiertos (#33): nuevo comando `sf pr <url|número> [--task ID]`
-  registra PRs en `state.prs` (idempotente por número, enlaza con la tarea implement si
-  existe) y `sf next` emite mientras el PR siga abierto un work order «Feedback PR #N»
-  dentro de la fase `implement`: el agente lee la revisión del PR (o la deja si no hay),
-  aplica los cambios de `main`, empuja, y los puntos fuera de alcance se acumulan en
-  `issues-draft.json` con label `deferred-feedback`. Un pase por PR y ronda (loop guard
-  vía `pendingPrs`); sin PRs registrados `sf next` se comporta igual que antes.
-- Ronda 2 de mejoras UI/UX del canvas (#98): persistencia en `localStorage` de la
-  configuración, la pestaña activa y el estado de la tarjeta de arranque (se restauran al
-  abrir y la carpeta guardada se aplica sola); sincronización de la pestaña con el hash de
-  la URL (`#tab=board`); atajos globales `1-4` (pestañas), `Ctrl+Enter` (aplicar/arrancar)
-  y `Esc` (plegar ajustes); filtro único en la barra de pestañas que recorta Tablero y
-  Orden y atenúa el Grafo; barra de progreso de tareas de la fase actual sobre el pipeline;
-  marcas de tiempo relativas («hace 2 min») en el registro con botón «Limpiar» y
-  auto-scroll inteligente; spinner `busy` en el botón de acción durante la petición y
-  banner de error con botón ✕ y autocierre a los 8 s.
-
-### Changed
-
-- Canvas panel redesigned to match the awesome-copilot reference canvases (#85): host-theme
-  variables with light/dark fallback, live status dot and per-state counters in the header,
-  pipeline phases as a connected stepper, task rows as cards, and the log as a timestamped
-  feed. Accessibility: `aria-live` regions, `focus-visible` outlines, `prefers-reduced-motion`,
-  state dots distinguished by color _and_ shape. Action buttons now disable while a request is
-  in flight and init validates the `owner/repo` format. DOM ids and action payloads unchanged.
+- **Rediseño completo del canvas Software Factory (#103–#106)**:
+  - **R1 — Shell nuevo**: header con pipeline pill (indicador de fase actual), drawer de ajustes deslizable, tab Ideas para vocal ideas, dock colapsable con 6 paneles (tablero/grafo/orden/GitHub/ingesta/log) y sistema de toasts para notificaciones.
+  - **R2 — Dock plegable**: panel lateral replegable con navegación por pestañas, estados vacíos mejorados (flex-column centrado con iconografía), y toasts con auto-dismiss.
+  - **R3 — Dedupe de lógica**: `graph.mjs` como fuente canónica de `graphLayout`, `deriveBoard` y `mergeOrder`; `ui.mjs` y `state.mjs` re-exportan; endpoints HTTP `/board`, `/graph`, `/order` expuestos por el runner.
+  - **R4 — Design tokens**: sistema de espaciado (`--space-1..5`), radios (`--radius-sm/md/lg/xl/full`) y gaps (`--gap-sm/md/lg`) aplicados en ~15 selectores; dark mode y `prefers-reduced-motion` ya cubiertos por tokens previos.
+- **CSS extraído a archivo externo** (`styles.css`): 17 KB de estilos con 91 referencias a tokens, llaves balanceadas 163/163.
+- **Validación**: 197/197 tests verdes (`node --test runner/test/`), preview verificado con Playwright (carga OK, sin errores de consola).
 
 ## v0.1.7
 

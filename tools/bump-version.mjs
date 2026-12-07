@@ -1,4 +1,4 @@
-// Bumps plugin.json + extension package.json and adds a CHANGELOG stub.
+// Bumps plugin.json + extension package.json and rolls the CHANGELOG anchor.
 // Usage: node tools/bump-version.mjs <patch|minor|major|x.y.z> [root]
 import fs from "node:fs";
 import path from "node:path";
@@ -25,27 +25,20 @@ for (const f of files) {
 }
 const cl = path.join(root, "CHANGELOG.md");
 const changelog = fs.readFileSync(cl, "utf8");
-const stub = [`## v${next}`, "", "### Changed", "- TODO: describe this release.", ""];
-const lines = changelog.split("\n");
-const unreleasedIdx = lines.findIndex((l) => l.startsWith("## [Unreleased]"));
-if (unreleasedIdx === -1) {
+// Keep a Changelog anchor convention (issue #224): `## [Unreleased]` is the canonical
+// anchor at the top. On release, rename it to `## vX.Y.Z` (the accumulated entries
+// become the new version's section) and leave a fresh empty `## [Unreleased]` above it.
+const anchor = /^## \[Unreleased\][ \t]*$/m;
+if (anchor.test(changelog)) {
+  fs.writeFileSync(cl, changelog.replace(anchor, `## [Unreleased]\n\n## v${next}`));
+} else {
+  // Fallback for changelogs without the anchor yet: create it above a new stub.
   fs.writeFileSync(
     cl,
-    changelog.replace(/^# Changelog\s*\n/, `# Changelog\n\n${stub.join("\n")}\n`),
+    changelog.replace(
+      /^# Changelog\s*\n/,
+      `# Changelog\n\n## [Unreleased]\n\n## v${next}\n\n### Changed\n- TODO: describe this release.\n\n`,
+    ),
   );
-} else {
-  // Anchor convention (#224/#271): the new version stub goes right after the
-  // Unreleased block, before the first released-version heading.
-  let insertAt = lines.length;
-  for (let i = unreleasedIdx + 1; i < lines.length; i++) {
-    if (lines[i].startsWith("## ")) {
-      insertAt = i;
-      break;
-    }
-  }
-  const before = lines.slice(0, insertAt);
-  while (before.length && before[before.length - 1] === "") before.pop();
-  const after = lines.slice(insertAt);
-  fs.writeFileSync(cl, [...before, "", ...stub, ...after].join("\n"));
 }
 console.log(next);

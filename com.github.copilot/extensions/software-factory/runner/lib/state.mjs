@@ -9,8 +9,9 @@ import {
   rename,
   unlink,
   stat,
+  chmod,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { normTitle } from "./graph.mjs";
 
 export const SF_DIR = ".software-factory";
@@ -50,12 +51,9 @@ export function defaultState(repoPath, opts = {}) {
     phase: "discover",
     tasks: [],
     issues: [],
-    // PRs registrados por la fábrica con `sf pr <repo> <taskId> <url>`:
-    // { number, url, round, task_id, recorded_at, status, head? }. `status`
-    // (open|merged|closed) lo sincroniza gh pr view (lib/gh.mjs syncPrStatuses)
-    // y `head` es la rama real del PR cuando gh la devuelve. alimenta el work
-    // order de feedback de la fase implement (un pase por PR y round; vacio =
-    // fase auto-skip). Los PRs merged/closed no cuentan como trabajo pendiente.
+    // PRs abiertas por la fábrica, registradas con `sf pr <repo> <taskId> <url>`:
+    // { number, url, round, task_id, recorded_at }. alimenta el work order de
+    // feedback de la fase implement (un pase por PR y round; vacio = fase auto-skip).
     prs: [],
     // Ideas del usuario ("vocal ideas"): cada una es una semilla que la próxima
     // fase plan descompone en 1+ issues. Ciclo: new -> planned (al salir de plan)
@@ -63,8 +61,7 @@ export function defaultState(repoPath, opts = {}) {
     seeds: [],
     // Ingesta del repo: snapshot mecánico (gh) del trabajo YA abierto — issues y PRs
     // abiertas y items del Project — para que un repo "a medias" continúe de forma
-    // autónoma. Lo rellena `sf.mjs intake` y también se refresca automáticamente al
-    // entrar en cada fase (#267, con --no-intake para omitirlo); null = aún sin ingesta.
+    // autónoma. Lo rellena `sf.mjs intake`; null = aún sin ingesta.
     inventory: null,
     updated_at: nowIso(),
   };
@@ -84,17 +81,92 @@ export async function loadState(repoPath) {
   }
 }
 
+// #223: nombre del temporal de atomicWrite -> `${file}.${pid}.${rand}.tmp`.
+// Extrae el pid embebido; null si no es reconocible (tmp ajeno o con formato distinto).
+function parseTmpPid(name) {
+  if (!name.endsWith(".tmp")) return null;
+  const parts = name.slice(0, -".tmp".length).split(".");
+  if (parts.length < 2) return null;
+  const pid = Number(parts[parts.length - 2]);
+  return Number.isInteger(pid) && pid > 0 ? pid : null;
+}
+
+// Un pid está vivo si process.kill(pid, 0) no lanza ESRCH; EPERM significa que existe
+// pero no tenemos permiso para señalizarlo (lo tratamos como vivo para no borrar su tmp).
+function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === "EPERM";
+  }
+}
+
+// #223: limpia los .tmp huérfanos de atomicWrite en un directorio. Son restos de un crash
+// entre writeFile y rename que conservan contenido pre-rename (en prompt_file puede estar
+// sin redactar). Reglas:
+//  - Se conserva el tmp cuyo pid embebido está vivo Y es reciente (escritura en curso: la
+//    ventana writeFile->rename es de milisegundos) y el del propio proceso.
+//  - Se borra el tmp cuyo pid ya no existe (crash confirmado).
+//  - Un tmp con pid vivo pero DEMASIADO viejo es un pid reciclado por otro proceso: no
+//    puede ser una escritura nuestra, así que se barre (backstop de edad).
+//  - Un tmp sin pid reconocible se borra solo si es claramente viejo (maxAgeMs).
+// Nunca lanza: la limpieza es heurística y best-effort.
+export async function cleanupStaleTmp(dir, maxAgeMs = 60_000) {
+  let entries;
+  try {
+    entries = await readdir(dir);
+  } catch {
+    return;
+  }
+  const now = Date.now();
+  await Promise.all(
+    entries
+      .filter((f) => f.endsWith(".tmp"))
+      .map(async (f) => {
+        const full = join(dir, f);
+        const pid = parseTmpPid(f);
+        if (pid === process.pid) return;
+        // pid muerto confirmable -> huérfano, se borra sin más.
+        if (pid !== null && !isPidAlive(pid)) {
+          await unlink(full).catch(() => {});
+          return;
+        }
+        // pid vivo (o sin pid): se conserva solo si es reciente. Un tmp viejo con pid vivo
+        // es un pid reciclado; sin pid reconocible, viejo = resto abandonado.
+        let st = null;
+        try {
+          st = await stat(full);
+        } catch {
+          return; // desapareció o sin permiso: nada que borrar
+        }
+        if (now - st.mtimeMs <= maxAgeMs) return;
+        await unlink(full).catch(() => {});
+      }),
+  );
+}
+
 // Escritura atómica compartida: tmp único (pid+aleatorio) + rename. Un crash a mitad
 // deja el fichero anterior íntegro, nunca a medias.
+// #223: el tmp se crea con modo 0o600 (sin permisos de grupo/otros) y se refuerza con
+// chmod explícito, porque state.json/events.log/pending/*.md pueden contener datos
+// sensibles (prompt_file incluso sin redactar si el crash es previo al rename). En POSIX
+// el chmod deja el fichero definitivo en 0600 tras el rename. En Windows los bits de modo
+// POSIX no son vinculantes (los permisos los manda el ACL de NTFS) y chmod solo puede
+// marcar/desmarcar lectura: ahí el modo es una cortesía, no una garantía; el límite está
+// documentado en docs/logging.md. También se limpian los .tmp huérfanos del directorio.
 async function atomicWrite(file, data) {
   const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
   try {
-    await writeFile(tmp, data);
+    await writeFile(tmp, data, { mode: 0o600 });
+    await chmod(tmp, 0o600).catch(() => {});
     await rename(tmp, file);
   } catch (e) {
     await unlink(tmp).catch(() => {});
     throw e;
   }
+  await cleanupStaleTmp(dirname(file));
 }
 
 const LOCK_STALE_MS = 30_000;
@@ -106,11 +178,14 @@ export async function withStateLock(repoPath, fn) {
   const p = paths(repoPath);
   await mkdir(p.pending, { recursive: true });
   await mkdir(p.results, { recursive: true });
+  // #223: al abrir el estado también se barrerán los .tmp huérfanos del directorio raíz
+  // (restos de un crash previo), además de la limpieza que hace cada atomicWrite.
+  await cleanupStaleTmp(p.root).catch(() => {});
   const lock = `${p.state}.lock`;
   const deadline = Date.now() + LOCK_TIMEOUT_MS;
   for (let wait = 5; ; wait = Math.min(wait * 2, 100)) {
     try {
-      await writeFile(lock, String(process.pid), { flag: "wx" });
+      await writeFile(lock, String(process.pid), { flag: "wx", mode: 0o600 });
       break;
     } catch (e) {
       if (e.code !== "EEXIST" && e.code !== "EPERM" && e.code !== "EACCES") throw e;
@@ -132,10 +207,40 @@ export async function withStateLock(repoPath, fn) {
   }
 }
 
+// #209: embudo forzado — redacta secretos en TODA cadena de state.json antes
+// de escribir a disco. Todos los writers (addNote en gh.mjs, sync_project en
+// service.mjs, sf-run.mjs) pasan por aquí; nadie necesita redactar por su
+// cuenta. El recorrido cubre valores Y claves sin importar la forma (string,
+// array u objeto anidado): notes, seeds[*].text, títulos de tasks/issues/
+// inventory y las claves de issue_failures (indexadas por título).
+function redactStateSecrets(state) {
+  // Deep-clone vía JSON primero: conserva la semántica de serialización de
+  // JSON.stringify(state) (undefined/funciones se pierden, Date → ISO) y no
+  // muta el estado en memoria del caller.
+  const clone = JSON.parse(JSON.stringify(state));
+  const walk = (value) => {
+    if (typeof value === "string") return redactSecrets(value);
+    if (Array.isArray(value)) return value.map(walk);
+    if (value && typeof value === "object") {
+      const out = {};
+      for (const [k, v] of Object.entries(value)) out[redactSecrets(k)] = walk(v);
+      return out;
+    }
+    return value;
+  };
+  return walk(clone);
+}
+
 async function writeStateUnlocked(repoPath, state) {
   state.updated_at = nowIso();
-  await atomicWrite(paths(repoPath).state, JSON.stringify(state, null, 2));
-  return state;
+  // Embudo forzado: toda escritura a state.json pasa por redactStateSecrets.
+  // El valor devuelto es también la copia redactada, de modo que el
+  // broadcast/SSE de service.mjs no muestra en memoria lo que en disco está
+  // redactado. La redacción previa de cmdIdea (sf.mjs) sigue siendo
+  // necesaria: redacta antes del truncate a 80 chars.
+  const safe = redactStateSecrets(state);
+  await atomicWrite(paths(repoPath).state, JSON.stringify(safe, null, 2));
+  return safe;
 }
 
 export function saveState(repoPath, state) {
@@ -171,6 +276,22 @@ const SECRET_PATTERNS = [
   /(?<![A-Za-z0-9_])sk-ant-[A-Za-z0-9_-]{20,}/g, // Anthropic API key (va antes que el sk- genérico)
   /(?<![A-Za-z0-9_])sk-[A-Za-z0-9_-]{20,}/g, // OpenAI y derivados (sk-proj-...)
   /(?<![A-Za-z0-9_])npm_[A-Za-z0-9]{36,}/g, // npm automation tokens
+  // Issue #225: tokens con prefijo de proveedor fuera del listados clásico.
+  // Stripe (sk_live_/sk_test_/rk_*/pk_*), GitLab PAT (glpat-), HuggingFace
+  // (hf_), PyPI (pypi-), Slack app-level (xapp-), Linear (lin_api_), SendGrid
+  // (SG.), HashiCorp Vault (hvs.). Longitudes mínimas por formato oficial.
+  /(?<![A-Za-z0-9_])(?:sk_(?:live|test)_[A-Za-z0-9]{16,}|rk_(?:live|test)_[A-Za-z0-9]{16,}|pk_(?:live|test)_[A-Za-z0-9]{16,}|glpat-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9]{20,}|pypi-[A-Za-z0-9_-]{20,}|xapp-[A-Za-z0-9-]{10,}|lin_api_[A-Za-z0-9]{20,}|SG\.[A-Za-z0-9_-]{20,}|hvs\.[A-Za-z0-9_-]{20,})/g,
+  // Issue #225: Azure SAS token — firma en query string (sig=…), base64url con
+  // % encoding. El lookbehind evita casar dentro de otra palabra.
+  /(?<![A-Za-z0-9_])sig=[A-Za-z0-9%+/]{16,}={0,2}/gi,
+  // Issue #225: Authorization Basic header — credencial user:pass en base64.
+  // Conserva el nombre del header para legibilidad del log ($1[REDACTED]).
+  [/(Authorization:\s*Basic\s+)[A-Za-z0-9+/=]{8,}/gi, "$1[REDACTED]"],
+  // Issue #225: credenciales en DSN/URL de conexión (postgres://, mysql://,
+  // redis://, DATABASE_URL, …): scheme://user:password@host. El lookbehind
+  // conserva el scheme; user puede ser vacío (redis://:token@host); password
+  // mínimo 4 chars. URLs sin credenciales (https://host/path) NO casan.
+  /(?<=[a-z][a-z0-9+.-]*:\/\/)[^\s/@:'"]*:[^\s@'"]{4,}@/g,
   // JWT: tres segmentos base64url con prefijo eyJ (= '{"'), lo bastante distintivo
   // como para no necesitar lookbehind.
   /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
@@ -184,23 +305,50 @@ const SECRET_PATTERNS = [
   // clave y el separador ($1$2[REDACTED]) y admite valores entre comillas (aunque
   // sean cortos) o sin comillas de >=6 chars. Va ANTES del kv genérico para que la
   // variante con prefijo gane; el genérico sigue cubriendo términos desnudos.
+  // Issue #210: usa negative lookbehind (?<![A-Za-z0-9]) en vez de \b para exigir
+  // frontera de palabra real y evitar falsos positivos como bypass= o compass:.
   // Entrada [regex, replacement]: conserva clave y separador ($1$2).
+  // Fix #210: reestructurado para que la keyword aparezca al inicio del match,
+  // no como substring en cualquier parte (evita que "bypass" case "pass").
+  // Issue #225: la clave admite una comilla de cierre opcional antes del
+  // separador (["']? tras [A-Za-z0-9_-]*) para cubrir JSON kv {"password": "…"}
+  // — antes la comilla de cierre bloqueaba el match — y se añade api[-_]?secret
+  // a la alternancia (cubre claves pegadas como apisecret= / api_secret=).
   [
-    /\b([A-Za-z0-9_-]*(?:pass(?:word|wd)?|pwd|secret|token|api[-_]?key|apikey|access[-_]?key|accesskey|private[-_]?key|privatekey|client[-_]?secret|credential)[A-Za-z0-9_-]*)([ \t]*[=:][ \t]*)(?:"[^"\n]*"|'[^'\n]*'|[^\s"',;]{6,})/gi,
+    /(?<![A-Za-z0-9])((?:pass(?:word|wd)?|pwd|secret|token|api[-_]?key|apikey|api[-_]?secret|access[-_]?key|accesskey|private[-_]?key|privatekey|client[-_]?secret|credential)[A-Za-z0-9_-]*["']?)([ \t]*[=:][ \t]*)(?:"[^"\n]*"|'[^'\n]*'|[^\s"',;]{6,})/gi,
     "$1$2[REDACTED]",
   ],
   // Par clave-valor genérico: "api_key=...", "access_token: ...", "password=..."
   // El lookahead evita re-redactar el valor "[REDACTED]" que ya produjo el kv
   // con prefijo de #190 cuando va seguido de >=12 chars sin espacio.
-  /\b(api[_-]?key|access[_-]?token|auth[_-]?token|secret|password|passwd|pwd)\s*[=:]\s*(?!\[REDACTED\])\S{12,}/gi,
+  // Issue #210: alinea el anclaje con el kv de prefijo usando (?<![A-Za-z0-9]) en
+  // vez de \b, para que un término tras "_" o "-" (p. ej. db_secret=) ancle igual
+  // que en el patrón de prefijo. OJO: este cambio NO arregla bypass=/compass: —esos
+  // falsos positivos venía del kv de prefijo (ningún término genérico aparece en
+  // esas palabras); aquí el cambio es una ampliación menor, no una corrección de FP.
+  /(?<![A-Za-z0-9])(api[_-]?key|access[_-]?token|auth[_-]?token|secret|password|passwd|pwd)\s*[=:]\s*(?!\[REDACTED\])\S{12,}/gi,
   // Blobs base64 largos (heurística; límite documentado en docs/logging.md).
   // Issue #190: NO decodifica: detecta por longitud (>=64) + charset [A-Za-z0-9+/]
-  // y exige al menos un char base64-específico (+, /) o padding (=) para no
-  // confundir con hashes hex puros. Un base64 corto o puramente alfanumérico
-  // (<64 o sin +//=) NO se detecta. El borde izquierdo excluye [A-Za-z0-9+/]
-  // (no empezar a mitad de blob) pero NO excluye "=", de modo que la forma
-  // KEY=<blob> sin espacio también se detecta.
-  /(?<![A-Za-z0-9+/])(?=[A-Za-z0-9+/]*[+/=])[A-Za-z0-9+/]{64,}={0,2}(?![A-Za-z0-9+/=])/g,
+  // para no confundir con hashes hex puros. El borde izquierdo excluye
+  // [A-Za-z0-9+/] (no empezar a mitad de blob) pero NO excluye "=", de modo que la
+  // forma KEY=<blob> sin espacio también se detecta.
+  // Issue #210: el lookahead exige + o = (antes aceptaba también /) para evitar que
+  // URLs largas sin esos chars se redacten enteras. Consecuencia deliberada: un blob
+  // base64 cuyo único char específico es "/" ya no se detecta (límite ampliado; ver
+  // docs/logging.md). Los tokens base64 reales suelen llevar + o = (padding).
+  // El gap se volvió a cubrir en #225 con el patrón complementario de abajo
+  // (blobs cuyo único char distintivo es "/").
+  /(?<![A-Za-z0-9+/])(?=[A-Za-z0-9+/]*[+=])[A-Za-z0-9+/]{64,}={0,2}(?![A-Za-z0-9+/=])/g,
+  // Issue #225: blobs base64 cuyo único carácter distintivo es "/" — el
+  // narrowing de #210 (lookahead [+=]) los dejaba fuera. Heurística
+  // complementaria: exige "/" dentro del blob, NINGÚN + o = delante (esos los
+  // cubre el patrón anterior) y excluye contexto URL en el borde izquierdo
+  // (precedido de ".", ":" o "/": scheme, host o continuación de path) para no
+  // reintroducir el falso positivo de URLs largas que motivó #210.
+  // Consecuencia aceptada y documentada en docs/logging.md: un path largo con
+  // ≥64 chars entre [A-Za-z0-9+/] (sin "." ni "-") y al menos un "/" también se
+  // redacta. Los hashes hex puros (sin +, = ni /) siguen excluidos por diseño.
+  /(?<![A-Za-z0-9+/.:])(?=[A-Za-z0-9+/]*\/)(?![A-Za-z0-9+/]*[+=])[A-Za-z0-9+/]{64,}={0,2}(?![A-Za-z0-9+/=])/g,
 ];
 
 export function redactSecrets(msg) {
@@ -217,7 +365,11 @@ export function redactSecrets(msg) {
 export async function logEvent(repoPath, msg) {
   const p = paths(repoPath);
   await mkdir(p.root, { recursive: true });
-  await appendFile(p.log, `[${nowIso()}] ${redactSecrets(msg)}\n`);
+  // #223: events.log se crea en 0600. appendFile solo fija el mode al crear, así que se
+  // refuerza con chmod para cubrir logs preexistentes creados con el umask (0644) antes de
+  // este fix (en Windows chmod es no-op para permisos de usuario; límite en docs/logging.md).
+  await appendFile(p.log, `[${nowIso()}] ${redactSecrets(msg)}\n`, { mode: 0o600 });
+  await chmod(p.log, 0o600).catch(() => {});
 }
 
 export function taskById(state, id) {
@@ -232,8 +384,6 @@ export function openTasks(state, phase = state.phase) {
   );
 }
 
-// #266: statuses terminales de un PR en state.prs. Un PR merged/closed no es
-// trabajo pendiente: pendingPrs (feedback) y syncPrStatuses lo excluyen.
 export const CLOSED_PR_STATUSES = new Set(["merged", "closed"]);
 export const isClosedPr = (pr) => !!pr && CLOSED_PR_STATUSES.has(String(pr.status ?? ""));
 
@@ -274,7 +424,10 @@ export function newTask(state, phase, title) {
 
 export async function writeWorkOrder(task, prompt) {
   await mkdir(join(task.prompt_file, ".."), { recursive: true });
-  await atomicWrite(task.prompt_file, prompt);
+  // #220: el prompt de la work order es texto libre generado del round (incluye
+  // cuerpos de issue/PR inyectados) y se persiste en pending/*.md. Igual que
+  // state.json y events.log, pasa por redactSecrets antes de escribir a disco.
+  await atomicWrite(task.prompt_file, redactSecrets(prompt));
   task.status = "awaiting_agent";
 }
 
