@@ -106,7 +106,15 @@ export function criticalPath(issues) {
 }
 
 // Resumen accionable: próxima issue, slot activo y bloqueos con motivo.
+// `escala`: una sola pasada con Map en vez de buscar cada dependencia en el
+// array completo (antes era O(n²·d) y se ejecutaba en cada render/SSE).
 export function nextActions(state) {
+  const issues = Array.isArray(state?.issues) ? state.issues : [];
+  const byNumber = new Map();
+  for (const it of issues) {
+    const n = Number(it?.number);
+    if (Number.isInteger(n) && n > 0) byNumber.set(n, it);
+  }
   const ready = claimableIssues(state);
   const blocked = blockedIssues(state);
   const activeTask = (state?.tasks || []).find(
@@ -125,19 +133,28 @@ export function nextActions(state) {
       number: b.number,
       title: b.title,
       wave: b.wave ?? 0,
-      reason: blockedReasonOf(state, b),
+      reason: blockedReasonOf(state, b, byNumber),
     })),
   };
 }
 
 // Motivo de bloqueo basado en evidencia (delivery #174), no en suposiciones.
-export function blockedReasonOf(state, issue) {
+// `byNumber` opcional evita reconstruir el índice en llamadas repetidas.
+export function blockedReasonOf(state, issue, byNumber = null) {
   const deps = Array.isArray(issue?.depends_on) ? issue.depends_on : [];
   const pending = deps.filter((d) => !depSatisfied(state, d));
   if (!pending.length) return null;
+  let index = byNumber;
+  if (!index) {
+    index = new Map();
+    for (const it of state?.issues || []) {
+      const n = Number(it?.number);
+      if (Number.isInteger(n) && n > 0) index.set(n, it);
+    }
+  }
   return pending
     .map((d) => {
-      const dep = (state?.issues || []).find((i) => Number(i.number) === Number(d));
+      const dep = index.get(Number(d));
       return `#${d}${dep?.delivery?.state ? ` (${dep.delivery.state})` : ""}`;
     })
     .join(", ");

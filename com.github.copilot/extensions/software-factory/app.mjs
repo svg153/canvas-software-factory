@@ -44,7 +44,46 @@ function closedNumbers(state) {
 }
 
 function renderAll() {
-  renderState(lastState, document, closedNumbers(lastState));
+  // Escala/robustez: un estado con un campo mal formado (p. ej. `depends_on`
+  // escalar) puede hacer fallar una vista. Antes el panel quedaba en blanco sin
+  // ningún aviso; ahora se pinta un banner accionable y se conserva el resto.
+  try {
+    renderState(lastState, document, closedNumbers(lastState));
+    clearRenderError();
+  } catch (error) {
+    showRenderError(error);
+  }
+}
+
+// Banner de error de renderizado (idempotente): usa el elemento estático de
+// index.html; si faltara (test/entorno raro) crea uno mínimo. Solo textContent.
+function renderErrorHost() {
+  let host = document.getElementById("renderError");
+  if (!host) {
+    host = document.createElement("div");
+    host.id = "renderError";
+    host.className = "render-error";
+    host.setAttribute("role", "alert");
+    document.body.appendChild(host);
+  }
+  return host;
+}
+
+function showRenderError(error) {
+  const host = renderErrorHost();
+  host.hidden = false;
+  host.textContent =
+    `No se pudo pintar el panel: ${error?.message || error}. ` +
+    "El estado puede tener un campo mal formado; ejecuta «sf migrate <repo> --dry» para ver el plan " +
+    "o revisa .software-factory/state.json.";
+}
+
+function clearRenderError() {
+  const host = document.getElementById("renderError");
+  if (host) {
+    host.hidden = true;
+    host.textContent = "";
+  }
 }
 
 function relTime(ts) {

@@ -60,9 +60,9 @@ export function planMigration(state) {
       warnings,
     };
   }
-  if (from >= CURRENT_SCHEMA) {
-    return { from, to: CURRENT_SCHEMA, needed: false, changes, conflicts, warnings };
-  }
+  // Un estado marcado con el esquema vigente puede seguir teniendo campos mal
+  // formados (editados a mano, generados por terceros). La migración también
+  // actúa como validador: se escanea siempre, no solo al subir de versión.
 
   for (const key of ARRAY_DEFAULTS) {
     if (key === "notes") continue;
@@ -142,7 +142,10 @@ export function planMigration(state) {
   }
 
   if (typeof state.notes !== "string") warnings.push("notes no es string; se conservará vacío");
-  const needed = changes.length > 0 || conflicts.length > 0 || from < CURRENT_SCHEMA;
+  // `needed` refleja solo lo que la migración puede REPARAR (cambios aplicables)
+  // o una subida de esquema. Los conflictos se reportan pero no se auto-resuelven,
+  // así que no re-disparan la migración (idempotencia).
+  const needed = changes.length > 0 || from < CURRENT_SCHEMA;
   return { from, to: CURRENT_SCHEMA, needed, changes, conflicts, warnings };
 }
 
@@ -170,15 +173,19 @@ export function applyMigration(state, { now = () => new Date().toISOString() } =
   next.issues = next.issues.map((issue, index) => {
     if (!isPlainObject(issue)) return issue;
     const out = { ...issue };
-    if (!Array.isArray(out.depends_on)) out.depends_on = [];
-    else {
-      const normalized = [];
-      for (const ref of out.depends_on) {
-        const num = normalizeDepRef(ref);
-        if (num !== null && !normalized.includes(num)) normalized.push(num);
-      }
-      out.depends_on = normalized;
+    // Un valor no-array (p. ej. `depends_on: 3`) se normaliza a lista en vez de
+    // descartarse: perder la arista sería peor que el campo mal formado.
+    const rawDeps = Array.isArray(out.depends_on)
+      ? out.depends_on
+      : out.depends_on === undefined || out.depends_on === null || out.depends_on === ""
+        ? []
+        : [out.depends_on];
+    const normalized = [];
+    for (const ref of rawDeps) {
+      const num = normalizeDepRef(ref);
+      if (num !== null && !normalized.includes(num)) normalized.push(num);
     }
+    out.depends_on = normalized;
     if (!Array.isArray(out.relations)) out.relations = [];
     if (out.delivery !== undefined && !isPlainObject(out.delivery)) delete out.delivery;
     // El conflicto de refs no numéricas se informa, pero no se inventa el número.

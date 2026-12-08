@@ -1084,3 +1084,16 @@ input:focus {
   stroke: var(--accent, #f0883e);
   stroke-width: 2.5;
 }
+
+/* Escala/robustez: banner cuando una vista no puede pintarse (estado mal formado). */
+.render-error {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--danger, #f85149);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--danger, #f85149) 12%, transparent);
+  color: var(--text, #e6edf3);
+  font-size: 13px;
+}
+.render-error[hidden] { display: none; }
+.graph-blocked li.more { opacity: 0.75; font-style: italic; }

@@ -16,6 +16,7 @@ const TASK_STATUSES = new Set(["pending", "awaiting_agent", "done", "failed"]);
 // re-exporta. http.mjs sirve graph.mjs en /runner/lib/graph.mjs (mismo origen,
 // CSP 'self' ok) y expone /board, /graph y /order con la misma lógica server-side.
 import {
+  asDepList,
   blockedIssues,
   depSatisfied,
   deriveBoard,
@@ -518,7 +519,7 @@ function renderDecisionQueue(state, doc, closedNumbers = null) {
   }
   const blocked = blockedIssues(state || {});
   for (const issue of blocked) {
-    const waiting = (issue.depends_on || []).filter((d) => !depSatisfied(state || {}, d));
+    const waiting = asDepList(issue.depends_on).filter((d) => !depSatisfied(state || {}, d));
     cards.push({
       kind: "secondary",
       pill: `Bloqueado · Wave ${Number(issue.wave ?? 0)}`,
@@ -710,7 +711,7 @@ function renderIssueMasterDetail(state, doc, closedNumbers = null) {
   const unlocksHead = doc.createElement("h4");
   unlocksHead.textContent = "Habilita a continuación";
   unlocks.appendChild(unlocksHead);
-  const unlocksList = issues.filter((i) => (i.depends_on || []).some((d) => Number(d) === n));
+  const unlocksList = issues.filter((i) => asDepList(i.depends_on).some((d) => Number(d) === n));
   if (!unlocksList.length) appendEmpty(unlocks, "No desbloquea ningún issue pendiente.", doc);
   for (const i of unlocksList) {
     const row = doc.createElement("div");
@@ -856,9 +857,17 @@ function renderGraphNext(state, doc) {
   if (summary.blocked.length) {
     const list = doc.createElement("ul");
     list.className = "graph-blocked";
-    for (const blocked of summary.blocked.slice(0, 8)) {
+    const visible = summary.blocked.slice(0, 8);
+    for (const blocked of visible) {
       const item = doc.createElement("li");
       item.textContent = `#${blocked.number} (ola ${blocked.wave}): ${blocked.reason || "bloqueada"}`;
+      list.appendChild(item);
+    }
+    const hidden = summary.blocked.length - visible.length;
+    if (hidden > 0) {
+      const item = doc.createElement("li");
+      item.className = "more";
+      item.textContent = `… y ${hidden} más (ver panel «Olas y merge»).`;
       list.appendChild(item);
     }
     host.appendChild(list);
@@ -867,6 +876,31 @@ function renderGraphNext(state, doc) {
 
 // #179: árbol de épicas → fases → hojas. La jerarquía NO altera el DAG; es una
 // vista distinta de las mismas issues.
+// #179/#escala: el árbol se aplana (depth-first) y se pagina con el mismo
+// `renderPaged` del resto del canvas. Sin esto, un repo con cientos de issues
+// pintaba todos los nodos en cada evento SSE. La profundidad se acota para
+// evitar cadenas absurdas y desbordamiento de pila.
+const TREE_MAX_DEPTH = 12;
+const TREE_PAGE_SIZE = 40;
+
+function flattenTree(roots, childrenOf) {
+  const flat = [];
+  const stack = (roots || [])
+    .slice()
+    .reverse()
+    .map((issue) => ({ issue, depth: 0 }));
+  while (stack.length) {
+    const { issue, depth } = stack.pop();
+    flat.push({ issue, depth });
+    if (depth >= TREE_MAX_DEPTH) continue;
+    const children = childrenOf.get(Number(issue.number)) || [];
+    for (let i = children.length - 1; i >= 0; i -= 1) {
+      stack.push({ issue: children[i], depth: depth + 1 });
+    }
+  }
+  return flat;
+}
+
 function renderTreeView(state, doc) {
   const host = doc.getElementById("treeView");
   if (!host) return;
@@ -883,7 +917,9 @@ function renderTreeView(state, doc) {
     note.textContent = `${orphans} issue(s) con padre inexistente se muestran como raíz.`;
     host.appendChild(note);
   }
-  const addNode = (issue, depth) => {
+  const flat = flattenTree(roots, childrenOf);
+  const rerender = () => renderTreeView(state, doc);
+  const renderItem = ({ issue, depth }) => {
     const item = doc.createElement("div");
     item.className = `tree-node depth${Math.min(depth, 6)}`;
     item.setAttribute?.("role", "treeitem");
@@ -891,10 +927,9 @@ function renderTreeView(state, doc) {
     const label = doc.createElement("span");
     label.textContent = `#${issue.number} ${issue.title ?? ""}`.trim();
     item.appendChild(label);
-    host.appendChild(item);
-    for (const child of childrenOf.get(Number(issue.number)) || []) addNode(child, depth + 1);
+    return item;
   };
-  for (const root of roots) addNode(root, 0);
+  renderPaged(doc, host, flat, "tree", TREE_PAGE_SIZE, renderItem, rerender);
 }
 
 function renderGraphView(state, doc) {
@@ -1026,7 +1061,7 @@ function renderNodeInspector(state, doc) {
   }
   host.appendChild(depsWrap);
   const unlocks = issues.filter((i) =>
-    (i.depends_on || []).some((d) => Number(d) === selectedNodeNumber),
+    asDepList(i.depends_on).some((d) => Number(d) === selectedNodeNumber),
   );
   const unlocksWrap = doc.createElement("div");
   const unlocksHead = doc.createElement("h4");

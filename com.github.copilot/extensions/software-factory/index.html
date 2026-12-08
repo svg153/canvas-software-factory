@@ -146,6 +146,9 @@
 <main id="views">
 
   <!-- ── TAB: Centro (decisiones + pipeline) ── -->
+  <!-- Escala/robustez: si una vista no puede pintarse (estado mal formado),
+       app.mjs muestra aquí un aviso en vez de dejar el panel en blanco. -->
+  <div id="renderError" class="render-error" role="alert" hidden></div>
   <section id="tab-pipeline">
     <!-- Centro de decisiones -->
     <section class="panel decision-queue" id="decisionQueue" aria-label="Decisiones requeridas"></section>
