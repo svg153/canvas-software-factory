@@ -8,7 +8,11 @@ import { rebuildGraph } from "./graph.mjs";
 import { planProjectStatusWrites } from "./issue-status.mjs";
 import { normalizeDraftItems, orderForMaterialization, linkSubIssue } from "./sub-issues.mjs";
 import { syncNativeDependencies, dependenciesSupported } from "./dependencies.mjs";
-import { discoverIssueTypes, mapLogicalTypes, resolveNativeType } from "./issue-fields.mjs";
+import {
+  graphFirstIssueTypesEnabled,
+  discoverIssueTypes,
+  mapNativeMetadata,
+} from "./issue-metadata.mjs";
 
 const run = promisify(execFile);
 
@@ -528,25 +532,35 @@ export async function createIssuesFromDraft(
   // para que TODO padre se materialice antes que sus hijos (requisito de la REST de
   // sub-issues: el padre debe existir para enlazar). En un draft plano (sin
   // parent_id) el orden es el original: comportamiento idéntico al previo.
-  // #173: tipos nativos opt-in. Sin `issue_types_opt_in` no se toca nada; con él,
-  // se descubre lo disponible y se añade `--type` al crear. Cualquier fallo degrada
-  // a metadata lógica (nunca rompe la materialización).
+  // #173: tipos nativos opt-in. Sin flag (state.config.graphFirstIssueTypes o
+  // SF_GRAPH_FIRST_ISSUE_TYPES) y capability confirmada, no se toca nada. Con
+  // ambos, se descubre lo disponible y se añade `--type` al crear. Cualquier
+  // fallo degrada a metadata lógica (nunca rompe la materialización).
   let typeMapping = null;
-  if (state.issue_types_opt_in === true && !dryRun) {
+  if (!dryRun && graphFirstIssueTypesEnabled(state)) {
     try {
-      const discovery = await discoverIssueTypes(repoSlug(state), { runGh });
-      if (discovery.supported && discovery.types.length) {
-        typeMapping = mapLogicalTypes(discovery.types);
-        state.issue_types = {
-          scope: discovery.scope,
-          types: discovery.types.map((t) => t.name),
-          mapping: typeMapping,
-        };
+      const supported = state.capabilities?.byName?.issueTypes === true;
+      if (supported) {
+        const types = await discoverIssueTypes(repoSlug(state), { runGh });
+        typeMapping = mapNativeMetadata({ issueTypes: types }).types;
+        state.issue_types = { source: "native", ...typeMapping };
       } else {
-        state.issue_types = { scope: null, types: [], mapping: null, note: discovery.note };
+        state.issue_types = {
+          source: "logical",
+          matched: [],
+          missing: [],
+          fallback: null,
+          note: "issueTypes no confirmado por capabilities; metadata lógica",
+        };
       }
     } catch (e) {
-      state.issue_types = { scope: null, types: [], mapping: null, note: String(e?.message || e) };
+      state.issue_types = {
+        source: "logical",
+        matched: [],
+        missing: [],
+        fallback: null,
+        note: String(e?.message || e).slice(0, 120),
+      };
     }
   }
   const normalized = normalizeDraftItems(draft.issues || []);
@@ -708,7 +722,7 @@ export async function createIssuesFromDraft(
     const usable = dryRun ? wanted : [];
     if (!dryRun) for (const l of wanted) if (await ensureLabel(l)) usable.push(l);
     const labels = usable.flatMap((l) => ["--label", l]);
-    const nativeType = typeMapping ? resolveNativeType(it, typeMapping) : null;
+    const nativeType = resolveDraftNativeType(it, typeMapping);
     const args = [
       "issue",
       "create",
@@ -719,7 +733,7 @@ export async function createIssuesFromDraft(
       "--body",
       it.body || "",
       ...labels,
-      ...(nativeType ? ["--type", nativeType.native] : []),
+      ...(nativeType ? ["--type", nativeType] : []),
     ];
     if (dryRun) {
       // Los ficticios van SOLO al output (dry: true): si entraran en state.issues,
@@ -851,6 +865,22 @@ export async function createIssuesFromDraft(
   }
   created.hierarchy = hierarchy;
   return created;
+}
+
+// #173: nombre del tipo nativo para un ítem del draft. Solo usa tipos que
+// existen (directos) o el fallback Feature/Task cuando no hay ningún lógico.
+function resolveDraftNativeType(item, mapping) {
+  if (!mapping) return null;
+  const logical = String(item?.logical_type || item?.type || "")
+    .trim()
+    .toLowerCase();
+  const matched = Array.isArray(mapping.matched) ? mapping.matched : [];
+  if (logical) {
+    const hit = matched.find((m) => String(m?.logical || "").toLowerCase() === logical);
+    if (hit?.name) return hit.name;
+  }
+  if (!matched.length && mapping.fallback?.name) return mapping.fallback.name;
+  return null;
 }
 
 async function logAndAdd(state, url, runGh = gh) {
