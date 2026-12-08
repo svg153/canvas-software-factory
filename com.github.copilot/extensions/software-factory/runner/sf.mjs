@@ -354,6 +354,11 @@ async function cmdStatus() {
     tasks_done: state.tasks.filter((t) => t.status === "done").length,
     tasks_failed: state.tasks.filter((t) => t.status === "failed").length,
     issues_created: state.issues.length,
+    // #175: relaciones no bloqueantes (informativas). Nunca alteran depends_on.
+    nonblocking_relations: (state.issues || []).reduce(
+      (n, it) => n + (Array.isArray(it.relations) ? it.relations.length : 0),
+      0,
+    ),
     updated_at: state.updated_at,
     notes: (state.notes || "").trim(),
   };
