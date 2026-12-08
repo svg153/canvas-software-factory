@@ -113,6 +113,16 @@ test("summarizeMigration no expone datos sensibles", () => {
   assert.deepEqual(summary.conflict_kinds.sort(), ["dep_ref", "duplicate", "issue"]);
 });
 
+test("un estado nuevo ya nace en el esquema vigente (sf migrate no hace nada)", async () => {
+  const { defaultState } = await import("../lib/state.mjs");
+  const fresh = defaultState("/tmp/repo", { repo: "o/r" });
+  assert.equal(fresh.schema_version, CURRENT_SCHEMA);
+  assert.equal(fresh.notes, "");
+  const plan = planMigration(fresh);
+  assert.equal(plan.needed, false);
+  assert.equal(plan.warnings.length, 0);
+});
+
 test("CLI migrate: --dry no escribe; --yes crea backup y migra", async (t) => {
   const tempDir = await mkdtemp(join(tmpdir(), "sf-migrate-"));
   t.after(() => rm(tempDir, { recursive: true, force: true }));
