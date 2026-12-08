@@ -301,6 +301,41 @@ export async function worktreeBranches(repoDir, { exec = run } = {}) {
 
 export const defaultWorktreeBranch = (issueNumber) => `sf/issue-${Number(issueNumber)}`;
 
+// #174 (GF-06): ¿el commit `sha` está integrado en la rama objetivo?
+// Usa `git merge-base --is-ancestor`, que funciona igual con merge, squash y
+// rebase (comprueba el commit aterrizado, no el head original del PR).
+// Devuelve true (integrado), false (definitivamente no) o null (no verificable:
+// repo ilegible, sha ausente, fallo de git distinto de "no es ancestro").
+// Nunca lanza: el llamador decide fail-closed con null.
+export async function isCommitInBase(
+  repoDir,
+  sha,
+  base,
+  { exec = run, remote = "origin", timeout = 8000 } = {},
+) {
+  const commit = String(sha || "").trim();
+  const branch = String(base || "").trim();
+  if (!/^[0-9a-f]{7,64}$/i.test(commit) || !branch) return null;
+  const candidates = [`${remote}/${branch}`, branch];
+  let sawError = false;
+  for (const ref of candidates) {
+    try {
+      await exec("git", ["-C", repoDir, "merge-base", "--is-ancestor", commit, ref], {
+        windowsHide: true,
+        timeout,
+      });
+      return true;
+    } catch (e) {
+      // exit code 1 = no es ancestro (respuesta válida); cualquier otro = error
+      // (p. ej. 128 si el ref no existe): se prueba el siguiente candidato.
+      const code = Number(e?.code);
+      if (code === 1) continue;
+      sawError = true;
+    }
+  }
+  return sawError ? null : false;
+}
+
 // Decisión de workspace seguro para ejecutar una issue. NO crea nada ni toca
 // el repo: devuelve el plan para que runner/headless lo ejecuten (otro
 // worktree) o rechacen la ejecución.

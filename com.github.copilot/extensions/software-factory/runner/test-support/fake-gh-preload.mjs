@@ -24,7 +24,19 @@ const originalPromisified = promisify(originalExecFile);
 const LOG = process.env.SF_TEST_FAKE_GH_LOG;
 const COUNTER = process.env.SF_TEST_FAKE_GH_COUNTER;
 const MODE = process.env.SF_TEST_FAKE_GH_MODE;
+// #174: evidencia de entrega simulada. JSON { "<issue>": { pr, prState, mergedAt,
+// baseRefName, mergeCommit, stateReason } }. Sin fichero, toda issue está abierta
+// y sin PR vinculado (el runner la clasifica "implemented" y no libera).
+const DELIVERY = process.env.SF_TEST_FAKE_GH_DELIVERY;
 const FLAKY = COUNTER ? `${COUNTER}.flaky` : null;
+
+function readDelivery() {
+  try {
+    return DELIVERY && existsSync(DELIVERY) ? JSON.parse(readFileSync(DELIVERY, "utf8")) : {};
+  } catch {
+    return {};
+  }
+}
 
 // Modo flaky-502: la PRIMERA creacion por titulo falla con un 502 transitorio y las
 // sucesivas tienen exito (el marcador vive en un archivo para sobrevivir procesos).
@@ -81,6 +93,42 @@ function simulateGh(args) {
       stdout,
       stderr: "warning: could not check for updates (harmless notice)\n",
     };
+  }
+  // #174: `gh issue view --json closedByPullRequestsReferences` — evidencia de
+  // entrega. Sin entrada en DELIVERY la issue está abierta y sin PR vinculado.
+  if (
+    args[0] === "issue" &&
+    args[1] === "view" &&
+    args.some((a) => String(a).includes("closedByPullRequestsReferences"))
+  ) {
+    const n = Number(args[2]);
+    const d = readDelivery()[String(n)];
+    const payload = d
+      ? {
+          state: "CLOSED",
+          stateReason: d.stateReason || "completed",
+          closedByPullRequestsReferences: [{ number: Number(d.pr) || 100 + n }],
+        }
+      : { state: "OPEN", stateReason: null, closedByPullRequestsReferences: [] };
+    return { err: null, stdout: `${JSON.stringify(payload)}\n`, stderr: "" };
+  }
+  // #174: `gh pr view --json ...baseRefName...` — estado de merge del PR.
+  if (
+    args[0] === "pr" &&
+    args[1] === "view" &&
+    args.some((a) => String(a).includes("baseRefName"))
+  ) {
+    const n = Number(args[2]);
+    const d = Object.values(readDelivery()).find((x) => Number(x?.pr) === n) || {};
+    const payload = {
+      number: n,
+      state: d.prState || "OPEN",
+      mergedAt: d.mergedAt || null,
+      baseRefName: d.baseRefName || "main",
+      mergeCommit: d.mergeCommit || null,
+      headRefOid: null,
+    };
+    return { err: null, stdout: `${JSON.stringify(payload)}\n`, stderr: "" };
   }
   // #266: gh pr view con campos de status/head. El --json llega como un solo arg
   // ("state,mergedAt,headRefName"), por eso se comprueba con .includes en vez de

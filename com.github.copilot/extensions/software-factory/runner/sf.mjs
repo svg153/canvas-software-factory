@@ -38,11 +38,14 @@ import {
   getPrStatus,
   prStatusFromGh,
   syncPrStatuses,
+  gh,
+  repoSlug,
 } from "./lib/gh.mjs";
 import { detectCapabilities } from "./lib/capabilities.mjs";
 import { validateTaskPrMapping, closingKeywordWarning } from "./lib/mapping.mjs";
-import { syncMainCheckout } from "./lib/git.mjs";
+import { syncMainCheckout, isCommitInBase } from "./lib/git.mjs";
 import { claimableIssues, blockedIssues } from "./lib/graph.mjs";
+import { refreshDeliveryEvidence, isNonCodeIssue } from "./lib/delivery.mjs";
 import { startGuardError } from "./lib/actions.mjs";
 import {
   acquireClaim,
@@ -379,6 +382,40 @@ async function cmdNext() {
     try {
       const sync = await syncPrStatuses(repoPath);
       if (sync.updated) state0 = (await loadState(repoPath)) ?? state0;
+    } catch {
+      /* best-effort: nunca bloquea next */
+    }
+  }
+  // #174 (GF-06): antes de decidir qué issue es reclamable, reconcilia la
+  // evidencia de entrega contra GitHub (PR que cierra la issue, base objetivo,
+  // commit de merge integrado). Solo `merged` libera dependientes. Best-effort:
+  // un fallo de gh deja la evidencia previa (o el fallback local), nunca
+  // desbloquea silenciosamente.
+  if (!isDryRun() && state0.phase === "implement" && (state0.issues || []).length) {
+    try {
+      const slug = repoSlug(state0);
+      const targetBase = state0.base_branch || "main";
+      const delivery = await refreshDeliveryEvidence(state0, {
+        slug,
+        runGh: gh,
+        targetBase,
+        checkContained: (sha) => isCommitInBase(repoPath, sha, targetBase),
+        nonCodeFor: (it) => isNonCodeIssue(it),
+        onNote: (msg) => {
+          state0.notes = (state0.notes || "") + `\n${msg}`;
+        },
+      });
+      if (delivery.changed) await saveState(repoPath, state0);
+      if (delivery.targets) {
+        await logEvent(
+          repoPath,
+          `delivery round ${state0.round}: ${delivery.checked} dependencia(s) verificada(s) ` +
+            `(${Object.entries(delivery.tally)
+              .filter(([, v]) => v > 0)
+              .map(([k, v]) => `${k}=${v}`)
+              .join(", ")})`,
+        );
+      }
     } catch {
       /* best-effort: nunca bloquea next */
     }
