@@ -13,6 +13,7 @@ import {
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { normTitle } from "./graph.mjs";
+import { CURRENT_SCHEMA } from "./state-migration.mjs";
 
 export const SF_DIR = ".software-factory";
 export const PHASES = ["discover", "plan", "grill", "issues", "implement", "review"];
@@ -39,6 +40,9 @@ export const nowIso = () => new Date().toISOString();
 
 export function defaultState(repoPath, opts = {}) {
   return {
+    // Un estado nuevo ya nace en el esquema vigente: `sf migrate` no tiene nada
+    // que hacer y no emite avisos engañosos en un repo recién inicializado.
+    schema_version: CURRENT_SCHEMA,
     repo: opts.repo || "",
     repo_path: repoPath,
     project_id: opts.project || "",
@@ -49,6 +53,7 @@ export function defaultState(repoPath, opts = {}) {
     round: 1,
     max_rounds: Number(opts.rounds ?? 3),
     phase: "discover",
+    notes: "",
     tasks: [],
     issues: [],
     // PRs abiertas por la fábrica, registradas con `sf pr <repo> <taskId> <url>`:
