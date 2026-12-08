@@ -209,7 +209,8 @@ La fábrica también puede ejecutarse sin Copilot App con Claude Code, Codex, Op
   `--force` is the explicit, destructive reset. The canvas follows the same path,
   so a Play on an existing factory cannot wipe its progress by accident.
 - **Simulation is fully isolated.** `--dry` and `--dry-run` are equivalent and are
-  accepted **only** by `next`, `advance` and `issues`; every other command
+  accepted **only** by `next`, `advance`, `issues`, `prs`, `claim`, `claims` and
+  `migrate`; every other command
   (`init`/`start`/`pause`/`complete`/`status`…) rejects the flag with exit 2 before
   writing anything. Dry runs operate on an in-memory clone: they never call `gh`, never touch
   `state.json`, `events.log` or work-order files, and never advance the real phase.
@@ -288,10 +289,11 @@ La fábrica también puede ejecutarse sin Copilot App con Claude Code, Codex, Op
   repo, `<repo>/.software-factory/` is _not_ automatically ignored there — add it to
   that repo's `.gitignore` (or delete the folder) before committing.
 - The canvas HTTP server binds to `127.0.0.1` on a random port (localhost-only UI).
-  `POST /action` additionally requires a per-instance CSRF token: the server generates
-  a random token at startup, embeds it in the served HTML (`meta[name="sf-action-token"]`)
-  and rejects any request without the matching `x-sf-action-token` header (403). A
-  foreign website can send a simple POST but cannot read the token or the response.
+  State endpoints and `POST /action` require a per-instance CSRF token: the server
+  generates a random token at startup that the UI fetches with `GET /token`, and every
+  request must send it in the `x-sf-token` header (`?token=` is accepted only for the
+  `GET /events` SSE stream). A missing/invalid token yields `401`, or `403` on `/action`.
+  A foreign website can send a simple POST but cannot read the token or the response.
 - Project item-add failures are recorded in `state.notes`; issue creation can continue.
 - When a Project owner is not provided, the runner uses the owner from `--repo`.
 

@@ -42,7 +42,7 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
     campos restringidos no se exponen. Con el flag, la creación usa `--type`.
   - **Plan a nivel roadmap (#178)**: `lib/planning.mjs` (`previewPlanOrder`,
     `partitionReplan`, `seedsAfterCutoff`); `sf next --dry` incluye `planning_preview`
-    con orden, olas y motivos de bloqueo por evidencia.
+    en la fase `implement` (orden, olas y motivos de bloqueo por evidencia).
   - **Migración de estado versionada (#180)**: `lib/state-migration.mjs` + `sf migrate`
     (`--dry` plan, `--yes` backup 0600 y migración). Idempotente y no destructiva:
     nunca borra issues/tareas/seeds/PRs ni cambia status/phase/round.

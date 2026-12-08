@@ -65,8 +65,12 @@ node <SF> pause <REPO>
 
 ### Nota
 
-Los comandos `next`, `advance` e `issues` son _dry-run_ por defecto: no ejecutan efectos
-colaterales hasta que el bucle está en `running` (ver `DRY_COMMANDS` en `sf.mjs`).
+`--dry`/`--dry-run` es una bandera **opt-in**, admitida solo por `next`, `advance`,
+`issues`, `prs`, `claim`, `claims` y `migrate` (ver `DRY_COMMANDS` en `sf.mjs`); el resto
+de comandos la rechazan con exit 2 sin escribir. No es un comportamiento por defecto.
+Aparte existe el **gate de status**: con la fábrica en `idle`/`paused`, `next` no emite
+tareas (devuelve `tasks: []` y un `hint` para ejecutar `start`), lo que no equivale a
+simular.
 
 ---
 

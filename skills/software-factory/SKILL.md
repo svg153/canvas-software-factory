@@ -69,7 +69,8 @@ en `<repo>/.software-factory/state.json`. Tú eres el **motor cognitivo**: ejecu
   implementación será por olas y sin conflictos de merge en cascada.
   **Replan incremental**: al continuar un repo a medias, planifica solo lo que FALTA.
   La jerarquía se materializa primero y las aristas después; el orden se previsualiza
-  (`sf next --dry` incluye `planning_preview`) antes de arrancar. Honra el corte de
+  (`sf next --dry` incluye `planning_preview` **durante la fase `implement`**) antes de
+  arrancar. Honra el corte de
   semillas (`seedsAfterCutoff`): una idea añadida a mitad de round espera al próximo plan.
   Con `state.inventory`, NO dupliques títulos de issues ya abiertas; para continuar una issue
   existente añade su `number` real al ítem del draft (la fase issues la adopta sin recrearla).
