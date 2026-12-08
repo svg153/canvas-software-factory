@@ -220,9 +220,20 @@ function isInRun(state, depNumber) {
   return (state.issues || []).some((i) => Number(i.number) === Number(depNumber));
 }
 
+// Robustez (escala/estado legacy): `depends_on` debe ser un array, pero un
+// estado editado a mano, migrado a medias o generado por una herramienta puede
+// traer un escalar (1) o un string ("1"). Antes eso lanzaba
+// "number 1 is not iterable" y tumbaba el grafo, el tablero y `next` a la vez
+// (la UI quedaba en blanco sin aviso). Se normaliza al vuelo.
+export function asDepList(value) {
+  if (Array.isArray(value)) return value;
+  if (value === null || value === undefined || value === "") return [];
+  return [value];
+}
+
 export function depsSatisfied(state, issue) {
   const st = issue.dep_state || {};
-  for (const d of issue.depends_on || []) {
+  for (const d of asDepList(issue.depends_on)) {
     const ds = st[d];
     // #172: la DAG nativa manda. "satisfied" llega ya confirmada desde GitHub; los
     // estados no confirmables BLOCAN aunque el objetivo no esté en el run (antes
@@ -333,7 +344,7 @@ export function graphLayout(state) {
   }
   const edges = [];
   for (const i of issues) {
-    for (const d of i.depends_on || []) {
+    for (const d of asDepList(i.depends_on)) {
       const from = nodes.get(Number(d));
       const to = nodes.get(Number(i.number));
       if (from && to) edges.push({ from: from.number, to: to.number });

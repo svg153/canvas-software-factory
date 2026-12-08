@@ -169,7 +169,12 @@ export function createFactoryServer({
           return deny(res, path === "/action" ? 403 : 401, "sf_csrf_token_invalido");
       }
       if (req.method === "GET" && (path === "/ui.mjs" || path === "/app.mjs")) {
-        res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
+        res.writeHead(200, {
+          "Content-Type": "text/javascript; charset=utf-8",
+          // Mismo criterio que graph.mjs/views.mjs/styles.css: la UI cambia con
+          // cada versión y el navegador no debe quedarse con un ui.mjs cacheado.
+          "Cache-Control": "no-store",
+        });
         res.end(await readFile(join(extensionDir, path.slice(1))));
         return;
       }

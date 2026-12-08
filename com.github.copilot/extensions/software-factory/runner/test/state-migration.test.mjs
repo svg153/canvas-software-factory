@@ -99,6 +99,24 @@ test("la migración es idempotente", () => {
   assert.equal(applied, false);
 });
 
+test("una migración ya aplicada sigue detectando campos mal formados", () => {
+  // Estado que dice ser v2 pero con depends_on escalar (editado a mano).
+  const state = {
+    schema_version: CURRENT_SCHEMA,
+    issues: [{ number: 1, title: "A", depends_on: 3, relations: [] }],
+    tasks: [],
+    prs: [],
+    seeds: [],
+    notes: "",
+  };
+  const plan = planMigration(state);
+  assert.equal(plan.needed, true, "un campo mal formado requiere reparación");
+  assert.ok(plan.changes.some((c) => c.path === "issues[0].depends_on"));
+  const { state: fixed, applied } = applyMigration(state);
+  assert.equal(applied, true);
+  assert.deepEqual(fixed.issues[0].depends_on, [3], "el escalar se normaliza a lista");
+});
+
 test("summarizeMigration no expone datos sensibles", () => {
   const summary = summarizeMigration(planMigration(legacyState()));
   assert.deepEqual(Object.keys(summary).sort(), [

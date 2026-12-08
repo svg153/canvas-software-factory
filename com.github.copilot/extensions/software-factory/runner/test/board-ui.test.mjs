@@ -182,6 +182,46 @@ test("#179: renderState pinta árbol de épicas, resumen accionable y camino cr�
   assert.ok(critical.length >= 1, "hay nodos marcados en el camino crítico");
 });
 
+test("#179 escala: el árbol se pagina y no pinta cientos de nodos de golpe", () => {
+  const doc = fakeDoc();
+  const issues = [];
+  for (let i = 1; i <= 300; i += 1) {
+    issues.push({
+      number: i,
+      title: `T${i}`,
+      wave: 0,
+      depends_on: [],
+      parent_id: i > 1 ? 1 : undefined,
+    });
+  }
+  renderState({ phase: "implement", round: 1, tasks: [], issues }, doc, null);
+  const tree = doc.els.treeView;
+  const nodes = walk(tree).filter((e) => String(e.className || "").startsWith("tree-node"));
+  assert.equal(nodes.length, 40, "solo la primera ventana del árbol");
+  assert.match(tree.textContent, /Ver más \(260 restantes\)/);
+});
+
+test("#179 escala: el resumen de bloqueos indica cuántos quedan ocultos", () => {
+  const doc = fakeDoc();
+  const issues = [];
+  for (let i = 1; i <= 40; i += 1) {
+    issues.push({ number: i, title: `T${i}`, wave: 0, depends_on: [1000 + i] });
+  }
+  for (let i = 1; i <= 40; i += 1) {
+    issues.push({
+      number: 1000 + i,
+      title: `B${i}`,
+      wave: 0,
+      depends_on: [],
+      delivery: { state: "waiting" },
+    });
+  }
+  renderState({ phase: "implement", round: 1, tasks: [], issues }, doc, null);
+  const text = doc.els.graphNext.textContent;
+  assert.match(text, /#1 \(ola 0\)/);
+  assert.match(text, /y 32 más/, "8 visibles y 32 ocultos de 40 bloqueos");
+});
+
 test("renderState con doc sin createElementNS omite el grafo sin reventar", () => {
   const doc = fakeDoc();
   delete doc.createElementNS;

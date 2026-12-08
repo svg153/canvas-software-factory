@@ -2472,6 +2472,44 @@ test("withStateLock no borra un lock que fue sustituido por otro proceso", async
   assert.equal(await readFile(lock, "utf8"), "otro-proceso", "no se pisa el lock ajeno");
 });
 
+test("asDepList normaliza escalares para que un campo mal formado no tumbe el grafo", async () => {
+  const { asDepList, graphLayout, depsSatisfied, claimableIssues } =
+    await import("../lib/graph.mjs");
+  assert.deepEqual(asDepList(undefined), []);
+  assert.deepEqual(asDepList(null), []);
+  assert.deepEqual(asDepList(3), [3]);
+  assert.deepEqual(asDepList(["#1", 2]), ["#1", 2]);
+  const state = {
+    issues: [
+      { number: 1, title: "A", depends_on: [], wave: 0, delivery: { state: "merged" } },
+      // `depends_on` escalar (estado editado a mano / legacy): antes lanzaba.
+      { number: 2, title: "B", depends_on: 1, wave: 1 },
+    ],
+    tasks: [],
+  };
+  assert.doesNotThrow(() => graphLayout(state));
+  assert.equal(depsSatisfied(state, state.issues[1]), true, "1 ya está entregada");
+  assert.deepEqual(
+    claimableIssues(state).map((i) => i.number),
+    [2],
+  );
+});
+
+test("graphLayout ignora un depends_on no numérico sin romper", async () => {
+  const { graphLayout } = await import("../lib/graph.mjs");
+  const state = {
+    issues: [
+      { number: 1, title: "A", depends_on: "basura", wave: 0 },
+      { number: 2, title: "B", depends_on: [null, "x", 1], wave: 0 },
+    ],
+    tasks: [],
+  };
+  const layout = graphLayout(state);
+  assert.equal(layout.nodes.length, 2);
+  // Los refs basura se ignoran; el válido (1) sigue produciendo arista.
+  assert.deepEqual(layout.edges, [{ from: 1, to: 2 }]);
+});
+
 test("crash mid-write leaves state.json parseable and writeWorkOrder is atomic", async (t) => {
   const repo = await mkdtemp(join(tmpdir(), "sf-crash-"));
   t.after(() => rm(repo, { recursive: true, force: true }));
