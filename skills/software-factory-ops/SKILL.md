@@ -47,7 +47,8 @@ Para cada tarea de `next`: trabajar → escribir `result_file` → `complete`. E
 >   dependencia con readiness y plan de merge; `sf merge <repo> <pr>` NO ejecuta sin
 >   `--yes`/`--auto` y nunca usa `--admin`/`--no-verify`.
 > - **Plan a nivel roadmap (#178)**: `sf next --dry` incluye `planning_preview` (orden,
->   olas y motivos de bloqueo). Replanifica solo lo que falta; no dupliques issues.
+>   olas y motivos de bloqueo) **en la fase `implement`**. Replanifica solo lo que falta;
+>   no dupliques issues.
 > - **Tipos nativos (#173)**: solo con `state.config.graphFirstIssueTypes` o
 >   `SF_GRAPH_FIRST_ISSUE_TYPES` + capability `issueTypes` confirmada; sin flag es NOOP.
 > - **Relaciones (#175)**: `relates_to`/`duplicate` son informativas; nunca alteran el DAG.

@@ -29,6 +29,10 @@ node sf.mjs <command> <repoPath> [args...]
 | `prs`      | `[--dry]`                                                        | Prints the open PR train ordered by dependency wave with readiness (`merged`, `closed`, `draft`, `conflict`, `behind`, `waiting_checks`, `waiting_review`, `ready`, `unknown`), blocking reason, merge plan and safe-rebase hint. Read-only; `--dry` skips the gh reads.    |
 | `merge`    | `<pr> [--yes\|--auto] [--squash\|--rebase] [--no-delete-branch]` | Plans a merge for a `ready` PR (always with an explicit `--repo`; never `--admin`/`--no-verify`). Without `--yes`/`--auto` it only prints the command. `--auto` uses native auto-merge (or set `state.auto_merge`).                                                         |
 | `migrate`  | `[--dry] [--yes]`                                                | Versioned state migration. `--dry` prints the plan; without `--yes` nothing is written; `--yes` writes a redacted `state.json.bak-<ts>` (mode 0600) and applies the v2 schema. Idempotent and non-destructive.                                                              |
+| `claim`    | `<key> [--owner O] [--ttl S]`                                    | Acquires an exclusive local claim (`issue-<n>` or `task-<id>`) so two processes cannot run the same work. Denial exits 3. `--dry` previews without acquiring.                                                                                                               |
+| `renew`    | `<key> --attempt <token> [--ttl S]`                              | Renews the TTL (heartbeat) of a held claim. The token invalidates stale holders.                                                                                                                                                                                            |
+| `release`  | `<key> --attempt <token>`                                        | Releases a held claim (also released on shutdown). A superseded attempt cannot release the new holder's claim.                                                                                                                                                              |
+| `claims`   | —                                                                | Lists active claims (read-only).                                                                                                                                                                                                                                            |
 | `idea`     | `"<text>"`                                                       | Appends a user seed to `state.seeds` (`status: new`). The next `plan` phase decomposes it into issues (label `user-idea`, `origin: user`). Never starts a round by itself.                                                                                                  |
 | `intake`   | —                                                                | Read-only repo ingestion: `gh issue list` / `gh pr list` (open, ≤200) and Project items (when configured) stored in `state.inventory`. Resilient: a failing source degrades to `[]` with a note. `discover`/`plan` use it to continue open work and avoid duplicate issues. |
 | `issues`   | `[--dry]`                                                        | Mechanical phase execution: `gh issue create` from `.software-factory/issues-draft.json` + `gh project item-add` + dependency wiring. Draft items carrying a real numeric `number` are **adopted** (recorded without creating). `--dry` previews only.                      |
@@ -61,25 +65,25 @@ port is printed on stdout). All state endpoints require the CSRF token.
 
 ### Authentication
 
-| Endpoint                                                                                | Auth                                                                             |
-| --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `GET /` , `GET /ui.mjs`, `GET /app.mjs`, `GET /styles.css`, `GET /runner/lib/graph.mjs` | none (static assets)                                                             |
-| `GET /token`                                                                            | none — returns the CSRF token for the session                                    |
-| `GET /state`, `GET /board`, `GET /graph`, `GET /order`, `GET /events`, `POST /action`   | header `x-sf-token: <token>` (or `?token=` query param on `GET /events` for SSE) |
+| Endpoint                                                                                                                                               | Auth                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| `GET /` , `GET /ui.mjs`, `GET /app.mjs`, `GET /styles.css`, `GET /runner/lib/graph.mjs`, `GET /runner/lib/sub-issues.mjs`, `GET /runner/lib/views.mjs` | none (static assets)                                                             |
+| `GET /token`                                                                                                                                           | none — returns the CSRF token for the session                                    |
+| `GET /state`, `GET /board`, `GET /graph`, `GET /order`, `GET /events`, `POST /action`                                                                  | header `x-sf-token: <token>` (or `?token=` query param on `GET /events` for SSE) |
 
 A missing/invalid token yields `401` (`sf_csrf_token_invalido` on non-`/action` paths)
 or `403` on `/action`.
 
 ### Endpoints
 
-| Endpoint  | Method | Description                                                                      |
-| --------- | ------ | -------------------------------------------------------------------------------- |
-| `/state`  | GET    | Full factory state JSON (round, phase, status, tasks, issues, seeds, inventory). |
-| `/board`  | GET    | Kanban columns derived from state (`graph.mjs` is the canonical source).         |
-| `/graph`  | GET    | Dependency graph laid out wave-by-wave (Kahn layering with cycle breaking).      |
-| `/order`  | GET    | Recommended merge order derived from the dependency graph.                       |
-| `/events` | GET    | Server-Sent Events stream of state changes (token via header or `?token=`).      |
-| `/action` | POST   | Executes a factory action; body is JSON `{ action, ...params }`.                 |
+| Endpoint  | Method | Description                                                                          |
+| --------- | ------ | ------------------------------------------------------------------------------------ |
+| `/state`  | GET    | Full factory state JSON (round, phase, status, tasks, issues, seeds, inventory).     |
+| `/board`  | GET    | Kanban columns derived from state (`graph.mjs` is the canonical source).             |
+| `/graph`  | GET    | Dependency graph laid out wave-by-wave (Kahn layering with cycle breaking).          |
+| `/order`  | GET    | Recommended merge order derived from the dependency graph.                           |
+| `/events` | GET    | Server-Sent Events stream of state changes (token via header or `?token=`).          |
+| `/action` | POST   | Executes a factory action; body is JSON `{ "actionName": "...", "input": { ... } }`. |
 
 ### Actions (`POST /action`)
 

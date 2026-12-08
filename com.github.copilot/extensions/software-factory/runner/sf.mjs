@@ -1203,7 +1203,7 @@ async function main() {
   // bandera y mutaban el estado igualmente).
   if (isDryRun() && !DRY_COMMANDS.has(cmd)) {
     console.error(
-      `--dry/--dry-run solo se admite en next/advance/issues; '${cmd || "?"}' no tiene previsualizacion y mutaria el estado. ` +
+      `--dry/--dry-run solo se admite en ${[...DRY_COMMANDS].join("/")}; '${cmd || "?"}' no tiene previsualizacion y mutaria el estado. ` +
         "Quita la bandera para ejecutar de verdad, o usa next <repo> --dry para previsualizar el proximo paso.",
     );
     process.exit(2);
@@ -1284,6 +1284,11 @@ Comandos:
       state.prs y task.meta.pr; la fase implement emite entonces un work order de feedback
       por PR del round — un solo pase por PR y round — que consume reviews, comentarios e
       hilos de revisión sin resolver antes de cerrar la fase)
+  prs <repo> [--dry]  (readiness del PR train en orden de ola + plan de merge y rebase;
+      solo lectura: nunca mergea ni escribe estado)
+  merge <repo> <pr> [--yes|--auto] [--squash|--rebase] [--no-delete-branch]
+      (plan de merge con --repo explicito; SIN --yes/--auto solo imprime el comando.
+      --auto usa auto-merge nativo opt-in. Nunca --admin ni --no-verify)
   issues <repo> [--dry|--dry-run]  (crea issues del draft + añade al Project; la simulacion
       no escribe en state.issues ni llama a gh: solo devuelve la previsualizacion)
   advance <repo> [--dry|--dry-run] (fuerza avance de fase; en simulacion solo previsualiza,
@@ -1293,8 +1298,12 @@ Comandos:
   renew <repo> <key> --attempt TOKEN [--ttl SECONDS]  (renueva el TTL del claim)
   release <repo> <key> --attempt TOKEN  (libera el claim; lo libera tambien el shutdown)
   claims <repo>  (lista todos los claims activos; comando de solo lectura)
-Simulacion: --dry y --dry-run son equivalentes y se admiten en next/advance/issues/claim
-  (claims es de solo lectura, no muta estado). En seco operan sobre un clon aislado:
+  migrate <repo> [--dry|--dry-run] [--yes]
+      (migra el estado al esquema vigente; --dry imprime el plan, sin --yes no escribe,
+      con --yes guarda backup 0600 y aplica. Idempotente y no destructivo)
+Simulacion: --dry y --dry-run son equivalentes y se admiten en next/advance/issues/prs/
+  claim/claims/migrate (claims y prs son de solo lectura; migrate exige --yes para escribir).
+  En seco operan sobre un clon aislado:
   no modifican state.json, events.log ni work orders. init/start/pause/complete/status
   rechazan la bandera (exit 2) sin escribir.
 Produccion no tiene modo simulado: ninguna variable de entorno desvia las llamadas a
