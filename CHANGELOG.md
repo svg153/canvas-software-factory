@@ -17,6 +17,44 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- **Serie Graph-first round 4 (#173–#182)**: entrega verificada, WIP=1 y vistas primarias.
+  - **Evidencia de entrega (#174)**: `lib/delivery.mjs` clasifica cada issue como
+    `unknown | blocked | implemented | waiting | merged | failed` a partir de las
+    referencias de cierre de GitHub, la base objetivo y la integración del commit de
+    merge (`git merge-base --is-ancestor`, válido para merge/squash/rebase). Solo
+    `merged` libera dependientes; un fallo de API es `unknown` y bloquea (fail-closed).
+    Las tareas no-code se satisfacen con cierre `completed` explícito.
+  - **WIP=1 merge-first (#176)**: `next` emite una sola issue de implement a la vez
+    (`wip_limit` opt-in) y no abre trabajo nuevo mientras haya una entrega en curso; el
+    feedback de PRs abiertos sigue fluyendo. Sin PRs apilados por defecto.
+  - **Readiness y política de merge (#177)**: `lib/pr-readiness.mjs` clasifica cada PR
+    (`merged | closed | draft | conflict | behind | waiting_checks | waiting_review |
+ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
+    explícito. Nuevos comandos `sf prs` y `sf merge` (plan por defecto; `--yes` manual,
+    `--auto` auto-merge nativo opt-in; nunca `--admin`/`--no-verify`). Rebase solo de
+    ramas propias con `--force-with-lease`.
+  - **Relaciones no bloqueantes (#175)**: `lib/relations.mjs` normaliza
+    `relates_to`/`duplicate` con `scheduling: false`; nunca alteran el DAG ni liberan
+    dependencias. `sf status` expone `nonblocking_relations`.
+  - **Issue types y fields nativos (#173)**: `lib/issue-metadata.mjs` con gate de opt-in
+    (`state.config.graphFirstIssueTypes` / `SF_GRAPH_FIRST_ISSUE_TYPES`) y capability
+    tri-estado; mapeo Epic/Phase/Task/Spike con fallback Feature/Task; los valores de
+    campos restringidos no se exponen. Con el flag, la creación usa `--type`.
+  - **Plan a nivel roadmap (#178)**: `lib/planning.mjs` (`previewPlanOrder`,
+    `partitionReplan`, `seedsAfterCutoff`); `sf next --dry` incluye `planning_preview`
+    con orden, olas y motivos de bloqueo por evidencia.
+  - **Migración de estado versionada (#180)**: `lib/state-migration.mjs` + `sf migrate`
+    (`--dry` plan, `--yes` backup 0600 y migración). Idempotente y no destructiva:
+    nunca borra issues/tareas/seeds/PRs ni cambia status/phase/round.
+  - **Vistas primarias de grafo (#179)**: `lib/views.mjs` (`issueTree`, `criticalPath`
+    por número de nodos, `nextActions`, `leafProgress`); el canvas muestra resumen
+    accionable (en curso, siguiente, bloqueos con evidencia, hojas entregadas), árbol
+    de épicas y resaltado del camino crítico.
+- **ADR 0001 y 0002** (`docs/adr/`): retención del Kanban interno como vista secundaria
+  frente a repository boards nativos, y rechazo de la adopción obligatoria de
+  Kojo (upstream pinneado, sin runtime/coste nuevo) con un fixture puro de contrato de
+  resultado como follow-up opcional.
+
 - Renderizado progresivo en el canvas (#292): las listas grandes ya no pintan todo
   de un golpe. Pipeline de issues, master-detail, tablero kanban, olas, orden de
   merge e inventario muestran una ventana inicial acotada (15/15/12/8/20/20) con
@@ -71,6 +109,28 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Fixed
 
+- **Hallazgos de auditoría del round Graph-first (PRs #309, #310, #312)**:
+  - `sf merge` ejecutaba `gh pr merge` sin `--repo`: con un cwd distinto, el número de PR
+    podía resolver a otro repositorio. Ahora `planPrMerge` emite siempre `--repo`
+    validado (también en el preview de `sf prs`/`sf merge`).
+  - La puerta de evidencia podía quedar fail-open: un merge verificablemente no
+    integrado (`false`) quedaba enmascarado por otro no verificable (`null`). La
+    agregación es fail-closed: cualquier `false` gana y bloquea la entrega.
+  - `refreshDeliveryEvidence` no comparaba `reason`: un motivo nuevo no se persistía y
+    las notas de fallos recurrentes se descartaban. Ahora compara `reason` y `sf next`
+    persiste también cuando hay notas nuevas.
+  - El lock de `state.json` tenía `LOCK_TIMEOUT_MS` (15 s) menor que `LOCK_STALE_MS`
+    (30 s): la recuperación de un lock huérfano era inalcanzable. Timeout 45 s con
+    re-validación contenido/mtime (anti-TOCTOU) y borrado solo del lock propio.
+  - `server.mjs` aceptaba flags sin valor (`--repo` al final) y fallaba con
+    `TypeError: Path must be a string`; ahora responde «falta valor para --flag».
+  - `tools/check-release.mjs` fallaba con `TypeError` si `plugin.json` no tenía
+    `version`; `tools/check-workflows.mjs` ignoraba workflows `.yaml`.
+  - E2E del canvas: el repo temporal no se borraba y la carga se esperaba con un
+    `waitForTimeout(2000)` que podía dejar escapar errores tardíos.
+  - `defaultState` no incluía `schema_version` ni `notes`: un repo recién inicializado
+    reportaba `sf migrate` como necesario y un aviso engañoso.
+
 - **Suite E2E de auto-detección sin repo explícito (#122)**: 5 tests Playwright
   (`tests/e2e/auto-detect.spec.ts`) que arrancan el servidor standalone SIN `--repo`
   (el repo por defecto es el cwd de la sesión) y verifican: el canvas abre sin `?repo=`
@@ -114,8 +174,6 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
   bucle no avanza a `implement` con 0 issues creados; al agotar o no quedar fallos, la
   fase avanza registrando el resultado.
 
-### Fixed
-
 - **`issue_failures` sobrevive la redacción de claves en state.json (#221)**:
   `writeStateUnlocked` redacta claves y valores (`out[redactSecrets(k)] = walk(v)`),
   pero `runner/lib/gh.mjs` indexaba y consultaba `issue_failures` por el título crudo:
@@ -135,6 +193,13 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Security
 
+- **Backup de `sf migrate` con permisos 0600**: era la única escritura de estado sin
+  modo restringido; ahora usa `mode: 0o600` + `chmod` (no-op en Windows, documentado),
+  igual que `atomicWrite` y `events.log`. El contenido ya pasaba por `redactSecrets`.
+- **Handler de errores HTTP sin fuga de rutas**: `/action` solo difunde código y mensaje
+  de errores marcados explícitamente (`ActionError.ownCode`); un error de Node con
+  `.code` (ENOENT/EACCES de fs) se reduce a `sf_solicitud_fallida`, sin exponer rutas
+  internas.
 - **Endurecer `atomicWrite`: modo 0o600 y limpieza de `.tmp` huérfanos (#223)**:
   `atomicWrite()` (vía `saveState`/`updateState`/`writeWorkOrder`) crea el temporal en
   `0o600` y refuerza con `chmod` explícito (el `mode` de `writeFile` se enmascara con el
