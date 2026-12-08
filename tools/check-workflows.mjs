@@ -31,9 +31,10 @@ export async function checkWorkflowsYaml(root) {
     }
     throw error;
   }
-  const files = entries.filter((name) => name.endsWith(".yml")).sort();
+  // GitHub Actions acepta .yml y .yaml; ignorar .yaml sería una omisión silenciosa.
+  const files = entries.filter((name) => /\.ya?ml$/i.test(name)).sort();
   if (!files.length) {
-    return ["no hay ningún .github/workflows/*.yml que comprobar (fail-closed)"];
+    return ["no hay ningún .github/workflows/*.yml|*.yaml que comprobar (fail-closed)"];
   }
   const errors = [];
   for (const name of files) {

@@ -170,8 +170,34 @@ async function atomicWrite(file, data) {
 }
 
 const LOCK_STALE_MS = 30_000;
-const LOCK_TIMEOUT_MS = 15_000;
+// #audit: el deadline debe superar al umbral de lock huérfano; si no, la
+// recuperación es inalcanzable (antes 15s < 30s) y un crash bloqueaba el estado.
+const LOCK_TIMEOUT_MS = 45_000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Recupera un lock huérfano con re-validación anti-TOCTOU: solo se borra si el
+// mtime no cambió y el contenido sigue siendo el mismo entre dos lecturas (mismo
+// patrón endurecido que claim.mjs). Devuelve true si se eliminó.
+async function recoverStaleLock(lock) {
+  try {
+    const before = await stat(lock);
+    if (Date.now() - before.mtimeMs <= LOCK_STALE_MS) return false;
+    const content = await readFile(lock, "utf8").catch(() => null);
+    const after = await stat(lock);
+    if (
+      content !== null &&
+      after.mtimeMs === before.mtimeMs &&
+      after.size === before.size &&
+      (await readFile(lock, "utf8").catch(() => null)) === content
+    ) {
+      await unlink(lock);
+      return true;
+    }
+  } catch {
+    /* ya eliminado o sin permiso: se reintenta en la siguiente vuelta */
+  }
+  return false;
+}
 
 // Lock de fichero (state.json.lock, creación exclusiva) entre procesos: canvas y runner.
 export async function withStateLock(repoPath, fn) {
@@ -182,19 +208,15 @@ export async function withStateLock(repoPath, fn) {
   // (restos de un crash previo), además de la limpieza que hace cada atomicWrite.
   await cleanupStaleTmp(p.root).catch(() => {});
   const lock = `${p.state}.lock`;
+  const owner = String(process.pid);
   const deadline = Date.now() + LOCK_TIMEOUT_MS;
   for (let wait = 5; ; wait = Math.min(wait * 2, 100)) {
     try {
-      await writeFile(lock, String(process.pid), { flag: "wx", mode: 0o600 });
+      await writeFile(lock, owner, { flag: "wx", mode: 0o600 });
       break;
     } catch (e) {
       if (e.code !== "EEXIST" && e.code !== "EPERM" && e.code !== "EACCES") throw e;
-      try {
-        // Lock huérfano (proceso muerto a mitad): se recupera pasado el umbral.
-        if (Date.now() - (await stat(lock)).mtimeMs > LOCK_STALE_MS) await unlink(lock);
-      } catch {
-        /* lock huérfano: si ya se eliminó o no hay permiso, seguimos al timeout */
-      }
+      await recoverStaleLock(lock);
       if (Date.now() > deadline)
         throw new Error(`state.json bloqueado (${lock}); borra el lock si ningún proceso lo usa`);
       await sleep(wait);
@@ -203,7 +225,13 @@ export async function withStateLock(repoPath, fn) {
   try {
     return await fn();
   } finally {
-    await unlink(lock).catch(() => {});
+    // Solo se borra el lock si sigue siendo el nuestro: si fue recuperado como
+    // huérfano y otro proceso creó uno nuevo, no se pisa.
+    try {
+      if ((await readFile(lock, "utf8")) === owner) await unlink(lock);
+    } catch {
+      /* lock ausente o ya sustituido */
+    }
   }
 }
 

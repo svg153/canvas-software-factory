@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { execSync, spawn, type ChildProcess } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, rmSync } from 'node:fs';
 
 // Repo raíz del checkout (el config de Playwright se ejecuta desde aquí).
 const ROOT = process.cwd();
@@ -78,6 +78,8 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   serverProc?.kill();
   serverProc = null;
+  // Auditoría: el repo git temporal no se borraba y quedaba huérfano por ejecución.
+  if (repoDir) rmSync(repoDir, { recursive: true, force: true });
 });
 
 test('canvas carga sin errores', async ({ page }) => {
@@ -89,8 +91,11 @@ test('canvas carga sin errores', async ({ page }) => {
 
   await page.goto(serverUrl);
   await expect(page.locator('#initBtn')).toBeVisible();
-  // Dar tiempo a las cargas asíncronas (/token, /state, /events SSE).
-  await page.waitForTimeout(2_000);
+  // Espera determinista a que /state haya cargado (en vez de un timeout fijo que
+  // podía dejar escapar errores tardíos).
+  await expect
+    .poll(() => page.locator('#repopath').textContent().then((t) => t ?? ''), { timeout: 20_000 })
+    .toContain('Carpeta local:');
 
   expect(errors, `errores de consola/página:\n${errors.join('\n')}`).toEqual([]);
   await page.screenshot({ path: join(SHOT_DIR, '01-canvas-loads.png'), fullPage: true });

@@ -11,13 +11,23 @@ export const STANDALONE_PLAY_HINT =
 
 export function parseServerArgs(argv) {
   const out = { repo: process.cwd(), port: 0, allow: [], allowHosts: [] };
+  // Auditoría: un flag sin valor (`--repo` al final) producía resolve(undefined)
+  // y un TypeError sin mensaje de uso. Se valida explícitamente.
+  const takeValue = (flag, index) => {
+    const value = argv[index + 1];
+    if (value === undefined || value === "" || value.startsWith("--")) {
+      throw new Error(`falta valor para ${flag}`);
+    }
+    return value;
+  };
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--repo") out.repo = argv[++i];
-    else if (argv[i] === "--port") out.port = Number(argv[++i]);
-    else if (argv[i] === "--allow-repo") out.allow.push(argv[++i]);
-    else if (argv[i] === "--allow-host") out.allowHosts.push(argv[++i]);
+    if (argv[i] === "--repo") out.repo = takeValue("--repo", i++);
+    else if (argv[i] === "--port") out.port = Number(takeValue("--port", i++));
+    else if (argv[i] === "--allow-repo") out.allow.push(takeValue("--allow-repo", i++));
+    else if (argv[i] === "--allow-host") out.allowHosts.push(takeValue("--allow-host", i++));
   }
-  if (!Number.isInteger(out.port) || out.port < 0 || out.port > 65535) throw new Error("--port inválido");
+  if (!Number.isInteger(out.port) || out.port < 0 || out.port > 65535)
+    throw new Error("--port inválido");
   out.repo = resolve(out.repo);
   out.allow = [out.repo, ...out.allow.map((p) => resolve(p))];
   return out;
@@ -47,7 +57,8 @@ export async function startStandalone(argv) {
       const target = resolve(requested || repo);
       // realpath en ambos lados: evita bypass por symlinks o prefijos léxicos.
       const real = realOrSelf(target);
-      if (!allow.some((root) => inside(realOrSelf(root), real))) throw new Error("repo fuera de la allowlist (--allow-repo)");
+      if (!allow.some((root) => inside(realOrSelf(root), real)))
+        throw new Error("repo fuera de la allowlist (--allow-repo)");
       return real;
     },
   });
