@@ -3,7 +3,7 @@
 // Uso: node sf.mjs <command> <repoPath> [args...]
 import { resolve } from "node:path";
 import { existsSync, statSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import {
   loadState,
   saveState,
@@ -53,6 +53,12 @@ import {
   planBehindRebase,
 } from "./lib/pr-readiness.mjs";
 import { previewPlanOrder } from "./lib/planning.mjs";
+import {
+  planMigration,
+  applyMigration,
+  summarizeMigration,
+  CURRENT_SCHEMA,
+} from "./lib/state-migration.mjs";
 import { startGuardError } from "./lib/actions.mjs";
 import {
   acquireClaim,
@@ -74,7 +80,7 @@ const isDryRun = () => flags("dry") !== undefined || flags("dry-run") !== undefi
 // La simulación SOLO existe donde está implementada (clon aislado). init/start/
 // pause/complete/status no la implementan: deben rechazar la bandera en vez de
 // ignorarla en silencio y mutar el estado igualmente.
-const DRY_COMMANDS = new Set(["next", "advance", "issues", "claim", "claims", "prs"]);
+const DRY_COMMANDS = new Set(["next", "advance", "issues", "claim", "claims", "prs", "migrate"]);
 
 function need(state) {
   if (!state) {
@@ -1127,6 +1133,64 @@ async function cmdMerge() {
   );
 }
 
+// #180: migración versionada del estado. --dry muestra el plan; sin --yes no
+// escribe. Con --yes, guarda un backup redactado y aplica la migración. Nunca
+// borra issues/tareas/seeds/PRs ni cambia status/phase/round.
+async function cmdMigrate() {
+  const state = need(await loadState(repoPath));
+  const plan = planMigration(state);
+  const summary = summarizeMigration(plan);
+  if (!plan.needed) {
+    console.log(
+      JSON.stringify(
+        { ok: true, schema: CURRENT_SCHEMA, ...summary, message: "ya migrado" },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
+  if (!isDryRun() && flags("yes") === undefined) {
+    console.log(
+      JSON.stringify(
+        {
+          ok: true,
+          dry_run: true,
+          ...summary,
+          conflicts: plan.conflicts,
+          hint: "añade --dry para detalle o --yes para escribir backup y migrar",
+        },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
+  if (isDryRun()) {
+    console.log(
+      JSON.stringify(
+        { ok: true, dry_run: true, ...summary, changes: plan.changes, conflicts: plan.conflicts },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
+  const statePath = paths(repoPath).state;
+  const backupPath = `${statePath}.bak-${Date.now()}`;
+  const raw = await readFile(statePath, "utf8");
+  await writeFile(backupPath, redactSecrets(raw), "utf8");
+  const { state: next, applied } = applyMigration(state);
+  if (applied) await saveState(repoPath, next);
+  await logEvent(
+    repoPath,
+    `schema migrate ${plan.from} -> ${CURRENT_SCHEMA} (backup ${backupPath})`,
+  );
+  console.log(
+    JSON.stringify({ ok: true, applied, backup: backupPath, ...summarizeMigration(plan) }, null, 2),
+  );
+}
+
 async function main() {
   // Rechazo explícito ANTES de cualquier escritura: un comando sin previsualización
   // real no puede fingir que simula (antes start/pause/init/complete ignoraban la
@@ -1161,6 +1225,8 @@ async function main() {
       return cmdPr();
     case "prs":
       return cmdPrs();
+    case "migrate":
+      return cmdMigrate();
     case "merge":
       return cmdMerge();
     case "start":
