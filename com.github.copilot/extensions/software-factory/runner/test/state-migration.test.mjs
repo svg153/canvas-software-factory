@@ -132,8 +132,11 @@ test("CLI migrate: --dry no escribe; --yes crea backup y migra", async (t) => {
   assert.equal(migrated.schema_version, CURRENT_SCHEMA);
   assert.equal(migrated.status, "paused");
   const files = await readdir(join(repo, ".software-factory"));
-  assert.ok(
-    files.some((f) => f.startsWith("state.json.bak-")),
-    "se creó un backup",
-  );
+  const backup = files.find((f) => f.startsWith("state.json.bak-"));
+  assert.ok(backup, "se creó un backup");
+  if (process.platform !== "win32") {
+    const { stat } = await import("node:fs/promises");
+    const mode = (await stat(join(repo, ".software-factory", backup))).mode & 0o777;
+    assert.equal(mode, 0o600, "el backup no es legible por otros usuarios");
+  }
 });
