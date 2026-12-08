@@ -109,6 +109,30 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Fixed
 
+- **Escala, robustez y accesibilidad del canvas (PRs #316 y #317)**, detectado
+  probando un repo real de 300 issues en el navegador:
+  - Un `depends_on` no-array (estado editado a mano o legacy) lanzaba
+    `number 1 is not iterable` y tumbaba el grafo, el tablero y `sf next`, dejando el
+    panel en blanco. Nuevo `asDepList()` en `graph.mjs` lo normaliza al vuelo.
+  - El árbol de épicas pintaba todos los nodos en cada evento SSE: ahora se aplana y
+    pagina con `renderPaged` (40 + «Ver más»), con tope de profundidad.
+  - `nextActions`/`blockedReasonOf` construyen el índice una vez (≤2 ms con 1000 issues)
+    y el motivo de bloqueo refleja `dep_state` nativo (cyclic/removed/external…) en vez
+    de mostrar la issue «bloqueada» sin explicación.
+  - `ui.mjs`/`app.mjs` se servían sin `Cache-Control: no-store`: el navegador
+    conservaba la UI antigua tras actualizar.
+  - Un fallo de render dejaba el panel en blanco; ahora el banner `#renderError` explica
+    el problema y sugiere `sf migrate`.
+  - `sf migrate` no reparaba un estado ya marcado con el esquema vigente aunque tuviera
+    campos mal formados; ahora valida siempre, normaliza un `depends_on` escalar a lista
+    (sin descartarlo) y sigue siendo idempotente.
+  - Accesibilidad: el `role="tree"` ya no contiene el botón «Ver más» ni la nota (ARIA
+    válido), los treeitems llevan `aria-setsize`/`aria-posinset`, el foco se **preserva
+    entre renders** (click y ticks SSE), y los nodos del grafo son alcanzables por
+    teclado (`tabindex`, `role="button"`, Enter/Espacio abre el inspector).
+  - La cola de decisiones no trunca en silencio y las semillas se paginan;
+    `.dagNode.dim` atenúa el nodo completo.
+
 - **Hallazgos de auditoría del round Graph-first (PRs #309, #310, #312)**:
   - `sf merge` ejecutaba `gh pr merge` sin `--repo`: con un cwd distinto, el número de PR
     podía resolver a otro repositorio. Ahora `planPrMerge` emite siempre `--repo`
