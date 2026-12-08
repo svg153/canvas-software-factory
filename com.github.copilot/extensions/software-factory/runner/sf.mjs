@@ -3,7 +3,7 @@
 // Uso: node sf.mjs <command> <repoPath> [args...]
 import { resolve } from "node:path";
 import { existsSync, statSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile, chmod } from "node:fs/promises";
 import {
   loadState,
   saveState,
@@ -1179,7 +1179,10 @@ async function cmdMigrate() {
   const statePath = paths(repoPath).state;
   const backupPath = `${statePath}.bak-${Date.now()}`;
   const raw = await readFile(statePath, "utf8");
-  await writeFile(backupPath, redactSecrets(raw), "utf8");
+  // Mismos permisos que atomicWrite/events.log: el backup no debe ser legible
+  // por otros usuarios locales (en Windows chmod es no-op; documentado).
+  await writeFile(backupPath, redactSecrets(raw), { encoding: "utf8", mode: 0o600 });
+  await chmod(backupPath, 0o600).catch(() => {});
   const { state: next, applied } = applyMigration(state);
   if (applied) await saveState(repoPath, next);
   await logEvent(
