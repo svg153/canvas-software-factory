@@ -894,7 +894,13 @@ input:focus {
 .dagNode.wave1:hover rect { stroke: var(--c-primary); }
 .dagNode.wave2:hover rect { stroke: var(--c-secondary); }
 .dagNode.wave3:hover rect { stroke: var(--c-error); }
-.dagNode.dim rect { opacity: 0.2; }
+/* El estado dim debe atenuar el nodo completo (caja Y texto), no solo el rect:
+   antes el texto quedaba a plena opacidad sobre una caja desvaída. */
+.dagNode.dim { opacity: 0.25; }
+.dagNode:focus-visible {
+  outline: 2px solid var(--accent, #58a6ff);
+  outline-offset: 2px;
+}
 
 .dagNum {
   font-family: var(--font-mono);

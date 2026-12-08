@@ -56,7 +56,7 @@ export function resetExpandedLists() {
 
 // Pinta los primeros `pageSize` items + un botón «Ver más (X restantes)» que
 // amplía la ventana client-side y re-renderiza. Devuelve cuántos items pintó.
-function renderPaged(doc, container, items, key, pageSize, renderItem, rerender) {
+function renderPaged(doc, container, items, key, pageSize, renderItem, rerender, focusRoot = null) {
   const shown = Math.max(expandedLists.get(key) ?? pageSize, pageSize);
   let rendered = 0;
   for (const item of items) {
@@ -70,13 +70,40 @@ function renderPaged(doc, container, items, key, pageSize, renderItem, rerender)
     btn.type = "button";
     btn.className = "btn btn-secondary mini show-more";
     btn.textContent = `Ver más (${remaining} restantes)`;
+    // Clave estable para que app.mjs restaure el foco tras cualquier re-render
+    // (click o tick SSE), no solo tras este click.
+    btn.setAttribute?.("data-focus-key", `more:${key}`);
     btn.addEventListener?.("click", () => {
       expandedLists.set(key, (expandedLists.get(key) ?? pageSize) + pageSize);
       rerender?.();
+      // Accesibilidad/teclado: el botón pulsado desaparece con el re-render y el
+      // foco caería a <body>. Se devuelve al nuevo «Ver más».
+      // `focusRoot` es el contenedor estable (el paginado puede quedar detached).
+      restorePagedFocus(focusRoot || container);
     });
     container.appendChild(btn);
   }
   return rendered;
+}
+
+// Devuelve el foco tras un re-render paginado al nuevo botón «Ver más» que
+// contenga `root` (incluido él mismo). Tolerante a DOM mínimo (tests).
+function restorePagedFocus(root) {
+  try {
+    const isMore = (el) =>
+      el && typeof el.textContent === "string" && /^Ver más/.test(el.textContent);
+    const walkEl = (el, out = []) => {
+      if (!el) return out;
+      if (isMore(el)) out.push(el);
+      for (const child of el.children || []) walkEl(child, out);
+      return out;
+    };
+    const found = walkEl(root);
+    const target = found[found.length - 1];
+    if (target && typeof target.focus === "function") target.focus();
+  } catch {
+    /* el foco es una mejora: nunca debe romper el render */
+  }
 }
 
 const COLUMN_LABELS = {
@@ -403,14 +430,24 @@ export function renderState(state, doc = document, closedNumbers = null) {
     seedList.replaceChildren();
     const seeds = Array.isArray(state?.seeds) ? state.seeds : [];
     if (seeds.length) {
-      for (const seed of seeds) {
-        const row = doc.createElement("div");
-        row.className = "issue";
-        const label = doc.createElement("span");
-        label.textContent = `[${String(seed.status ?? "new")}] ${String(seed.text ?? "")}`;
-        row.appendChild(label);
-        seedList.appendChild(row);
-      }
+      // Escala: las semillas se acumulan toda la vida del repo; se paginan.
+      const rerender = () => renderState(state, doc, closedNumbers);
+      renderPaged(
+        doc,
+        seedList,
+        seeds,
+        "seeds",
+        10,
+        (seed) => {
+          const row = doc.createElement("div");
+          row.className = "issue";
+          const label = doc.createElement("span");
+          label.textContent = `[${String(seed.status ?? "new")}] ${String(seed.text ?? "")}`;
+          row.appendChild(label);
+          return row;
+        },
+        rerender,
+      );
     } else {
       appendEmpty(seedList, "Ninguna idea todavía.", doc);
     }
@@ -558,6 +595,14 @@ function renderDecisionQueue(state, doc, closedNumbers = null) {
     if (card.url)
       el.appendChild(makeLink(doc, "Abrir en GitHub", card.url, "btn btn-secondary mini"));
     host.appendChild(el);
+  }
+  // Escala: la cola no trunca en silencio; el operador sabe que hay más.
+  const hidden = cards.length - Math.min(cards.length, 8);
+  if (hidden > 0) {
+    const more = doc.createElement("p");
+    more.className = "hint decision-more";
+    more.textContent = `… y ${hidden} decisión(es) más sin mostrar (ver «Por Issue»).`;
+    host.appendChild(more);
   }
 }
 
@@ -911,25 +956,47 @@ function renderTreeView(state, doc) {
     appendEmpty(host, "Sin jerarquía todavía (ninguna issue tiene parent_id).", doc);
     return;
   }
+  // ARIA: `role="tree"` solo admite treeitem/group como hijos. La nota de
+  // huérfanos y el botón «Ver más» van FUERA del árbol (antes rompían la
+  // estructura y el lector de pantalla podía saltarse el botón).
   if (orphans > 0) {
     const note = doc.createElement("p");
     note.className = "hint";
     note.textContent = `${orphans} issue(s) con padre inexistente se muestran como raíz.`;
     host.appendChild(note);
   }
+  const treeRoot = doc.createElement("div");
+  treeRoot.setAttribute?.("role", "tree");
+  treeRoot.setAttribute?.("aria-label", "Árbol de épicas y fases");
+  host.appendChild(treeRoot);
   const flat = flattenTree(roots, childrenOf);
+  const total = flat.length;
   const rerender = () => renderTreeView(state, doc);
-  const renderItem = ({ issue, depth }) => {
+  const renderItem = ({ issue, depth }, index) => {
     const item = doc.createElement("div");
     item.className = `tree-node depth${Math.min(depth, 6)}`;
     item.setAttribute?.("role", "treeitem");
     item.setAttribute?.("aria-level", String(depth + 1));
+    // Setsize/posinset: el árbol está paginado y el AT debe saberlo.
+    item.setAttribute?.("aria-setsize", String(total));
+    item.setAttribute?.("aria-posinset", String(index + 1));
+    item.setAttribute?.("data-focus-key", `tree:${issue.number}`);
     const label = doc.createElement("span");
     label.textContent = `#${issue.number} ${issue.title ?? ""}`.trim();
     item.appendChild(label);
     return item;
   };
-  renderPaged(doc, host, flat, "tree", TREE_PAGE_SIZE, renderItem, rerender);
+  renderPaged(doc, treeRoot, flat, "tree", TREE_PAGE_SIZE, renderItem, rerender, host);
+  // El «Ver más» lo añade renderPaged al contenedor del árbol; se mueve fuera
+  // para mantener el árbol ARIA válido y se conserva su comportamiento.
+  const children = treeRoot.children || [];
+  for (let i = children.length - 1; i >= 0; i -= 1) {
+    const child = children[i];
+    if (child && typeof child.textContent === "string" && /^Ver más/.test(child.textContent)) {
+      treeRoot.removeChild?.(child);
+      host.appendChild(child);
+    }
+  }
 }
 
 function renderGraphView(state, doc) {
@@ -987,6 +1054,15 @@ function renderGraphView(state, doc) {
       "class",
       `dagNode wave${node.wave % 4}${matched.has(node.number) ? "" : " dim"}${node.number === selectedNodeNumber ? " selected" : ""}${critical.has(node.number) ? " critical" : ""}`,
     );
+    // Accesibilidad: el inspector de nodo debe alcanzarse por teclado, no solo
+    // con ratón. El <g> recibe foco y responde a Enter/Espacio como un botón.
+    g.setAttribute("tabindex", "0");
+    g.setAttribute("role", "button");
+    g.setAttribute("data-focus-key", `node:${node.number}`);
+    g.setAttribute(
+      "aria-label",
+      `Issue #${node.number} ${node.title} (ola ${node.wave}). Abrir inspector`,
+    );
     g.setAttribute("transform", `translate(${node.x},${node.y})`);
     const rect = doc.createElementNS(SVG_NS, "rect");
     rect.setAttribute("width", String(layout.nodeW));
@@ -1006,6 +1082,12 @@ function renderGraphView(state, doc) {
     title.textContent = node.title.length > 26 ? `${node.title.slice(0, 25)}…` : node.title;
     g.appendChild(title);
     g.addEventListener?.("click", () => {
+      selectedNodeNumber = node.number;
+      renderNodeInspector(state || {}, doc);
+    });
+    g.addEventListener?.("keydown", (event) => {
+      if (event?.key !== "Enter" && event?.key !== " ") return;
+      event.preventDefault?.();
       selectedNodeNumber = node.number;
       renderNodeInspector(state || {}, doc);
     });

@@ -222,6 +222,64 @@ test("#179 escala: el resumen de bloqueos indica cuántos quedan ocultos", () =>
   assert.match(text, /y 32 más/, "8 visibles y 32 ocultos de 40 bloqueos");
 });
 
+test("#175/#ux: blockedReasonOf explica bloqueos por dep_state nativo (no 'sin motivo')", async () => {
+  const { blockedReasonOf } = await import("../lib/views.mjs");
+  const state = {
+    issues: [
+      { number: 1, title: "A", depends_on: [], wave: 0 },
+      { number: 2, title: "B", depends_on: [1], wave: 1, dep_state: { 1: "cyclic" } },
+      { number: 3, title: "C", depends_on: [], wave: 0, delivery: { state: "removed" } },
+      { number: 4, title: "D", depends_on: 3, wave: 1 },
+    ],
+    tasks: [],
+  };
+  const reason2 = blockedReasonOf(state, state.issues[1]);
+  assert.match(reason2, /#1 \(cyclic\)/, "el motivo refleja el estado nativo");
+  const reason4 = blockedReasonOf(state, state.issues[3]);
+  assert.match(reason4, /#3 \(removed\)/, "depends_on escalar también se explica");
+});
+
+test("#ux: el árbol ARIA válido y los nodos del grafo son accesibles por teclado", () => {
+  const doc = fakeDoc();
+  const state = {
+    phase: "implement",
+    round: 1,
+    tasks: [],
+    issues: [
+      { number: 1, title: "Épica", wave: 0, depends_on: [] },
+      { number: 2, title: "Hoja", wave: 1, depends_on: [1], parent_id: 1 },
+    ],
+  };
+  renderState(state, doc, null);
+  const host = doc.els.treeView;
+  const trees = walk(host).filter((e) => e.attrs?.role === "tree");
+  assert.equal(trees.length, 1, "hay un único role=tree");
+  // Nada que no sea treeitem puede estar dentro del árbol.
+  const inner = walk(trees[0]).slice(1);
+  assert.ok(
+    inner.every((e) => e.attrs?.role === "treeitem" || e.tag === "span"),
+    "solo treeitems dentro del tree",
+  );
+  // «Ver más» y la nota de huérfanos viven FUERA del rol tree.
+  const treeMembers = walk(trees[0]);
+  const moreButtons = walk(host).filter(
+    (e) => typeof e.textContent === "string" && /^Ver más/.test(e.textContent),
+  );
+  for (const btn of moreButtons) {
+    assert.equal(treeMembers.includes(btn), false, "«Ver más» no está dentro del tree");
+  }
+  const firstItem = inner.find((e) => e.attrs?.role === "treeitem");
+  assert.equal(firstItem.attrs["aria-setsize"], "2");
+  assert.equal(firstItem.attrs["aria-posinset"], "1");
+
+  // Nodos del grafo: enfocables y con Enter/Espacio.
+  const svg = doc.els.graph.children[0];
+  const groups = walk(svg).filter((e) => e.tag === "g");
+  assert.ok(groups.every((g) => g.attrs?.tabindex === "0"));
+  assert.ok(groups.every((g) => g.attrs?.role === "button"));
+  assert.ok(groups.every((g) => typeof g.listeners?.keydown === "function"));
+});
+
 test("renderState con doc sin createElementNS omite el grafo sin reventar", () => {
   const doc = fakeDoc();
   delete doc.createElementNS;
