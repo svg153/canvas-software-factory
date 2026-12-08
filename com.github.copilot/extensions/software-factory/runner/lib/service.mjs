@@ -29,6 +29,9 @@ export class ActionError extends Error {
   constructor(code, message) {
     super(message);
     this.code = code;
+    // Marca explícita de error intencional: http.mjs solo difunde mensaje de
+    // errores con esta marca, nunca de errores crudos de fs/red con `.code`.
+    this.ownCode = true;
   }
 }
 

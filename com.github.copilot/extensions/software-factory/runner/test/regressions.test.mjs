@@ -259,14 +259,17 @@ test("#88: initRunnerArgs añade --force solo cuando input.force", () => {
   ]);
 });
 
-test("#88: /action difunde code y message de errores con .code propio", async (t) => {
+test("#88: /action difunde code y message de errores intencionales (ownCode)", async (t) => {
   const server = createFactoryServer({
     extensionDir,
     defaultRepo: () => "C:\\session\\workspace",
     readState: async () => null,
     ensureWatch() {},
     applyAction: async () => {
-      throw Object.assign(new Error("boom detalle del runner"), { code: "sf_init_fallo" });
+      throw Object.assign(new Error("boom detalle del runner"), {
+        code: "sf_init_fallo",
+        ownCode: true,
+      });
     },
     subscribe() {},
   });
@@ -997,6 +1000,19 @@ test("loopback server validates Host/Origin, caps bodies and hides paths", async
     subscribe() {},
     applyAction: async (repo, actionName) => {
       if (actionName === "boom") throw new Error("ENOENT: C:\\secret\\dir\\file.json");
+      if (actionName === "boom-code") {
+        // Error crudo de Node con `.code` (fs/red): NO debe difundir mensaje ni ruta.
+        const err = new Error("ENOENT: open 'C:\\secret\\dir\\file.json'");
+        err.code = "ENOENT";
+        throw err;
+      }
+      if (actionName === "own") {
+        // Error intencional (ActionError): sí difunde código y mensaje.
+        const err = new Error("motivo de canvas");
+        err.code = "sf_motivo";
+        err.ownCode = true;
+        throw err;
+      }
       applied.push(actionName);
       return { status: "ok" };
     },
@@ -1063,10 +1079,23 @@ test("loopback server validates Host/Origin, caps bodies and hides paths", async
   );
   assert.equal(response.status, 413);
 
-  for (const bad of [await post({}, "{no-json"), await post({}, body("boom"))]) {
+  for (const bad of [
+    await post({}, "{no-json"),
+    await post({}, body("boom")),
+    await post({}, body("boom-code")),
+  ]) {
     assert.equal(bad.status, 400);
     const text = await bad.text();
     assert.ok(!/[A-Za-z]:\\|ENOENT|secret/.test(text), `sin paths en errores: ${text}`);
+  }
+
+  {
+    // Los errores intencionales conservan código y mensaje.
+    const own = await post({}, body("own"));
+    assert.equal(own.status, 400);
+    const payload = await own.json();
+    assert.equal(payload.error, "sf_motivo");
+    assert.equal(payload.message, "motivo de canvas");
   }
 
   for (const path of ["/", "/state"]) {
@@ -2429,6 +2458,18 @@ test("withStateLock recovers stale lock and times out are not needed for free lo
     /boom/,
   );
   assert.equal(existsSync(lock), false, "el lock se libera si mutate falla");
+});
+
+test("withStateLock no borra un lock que fue sustituido por otro proceso", async (t) => {
+  const repo = await mkdtemp(join(tmpdir(), "sf-lock3-"));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  await saveState(repo, { status: "idle" });
+  const lock = `${paths(repo).state}.lock`;
+  await withStateLock(repo, async () => {
+    // Simula que el lock se recuperó como huérfano y otro proceso creó el suyo.
+    await writeFile(lock, "otro-proceso");
+  });
+  assert.equal(await readFile(lock, "utf8"), "otro-proceso", "no se pisa el lock ajeno");
 });
 
 test("crash mid-write leaves state.json parseable and writeWorkOrder is atomic", async (t) => {

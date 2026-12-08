@@ -271,10 +271,11 @@ export function createFactoryServer({
     } catch (error) {
       if (!(error instanceof HttpError)) console.error("[software-factory] request failed:", error);
       const status = error instanceof HttpError ? error.status : 400;
-      // #88: errores intencionales con .code propio (CanvasError) difunden código y mensaje;
-      // los errores crudos (p. ej. ENOENT con rutas internas) siguen reducidos al código genérico
-      // para no filtrar paths (bloqueado por el test de seguridad de /action).
-      const ownCode = !(error instanceof HttpError) && typeof error?.code === "string";
+      // #88: errores intencionales (HttpError/ActionError) difunden código y mensaje;
+      // los errores crudos (p. ej. ENOENT/EACCES de fs) NO exponen ni el código ni el
+      // mensaje para no filtrar rutas internas. La marca `ownCode` es explícita: un
+      // error de Node con `.code` string (fs) ya no se confunde con uno del canvas.
+      const ownCode = !(error instanceof HttpError) && error?.ownCode === true;
       const code = error instanceof HttpError || ownCode ? error.code : "sf_solicitud_fallida";
       if (res.headersSent) {
         res.end();
