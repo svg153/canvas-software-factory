@@ -251,6 +251,14 @@
         </h2>
         <p class="hint">Cada ola se implementa en paralelo; una sola rama de trabajo por ola. Las aristas son depends_on. Haz clic en un nodo para inspeccionarlo.</p>
         <div id="graphStats" class="graph-stats" aria-live="polite"></div>
+        <!-- #179: resumen accionable (próxima issue, slot activo, bloqueos) -->
+        <div id="graphNext" class="graph-next" aria-live="polite"></div>
+        <div class="graph-toolbar-row">
+          <button id="graphTreeToggle" class="btn ghost" type="button" aria-pressed="false">
+            <span class="material-symbols-outlined" aria-hidden="true">schema</span>Árbol de épicas
+          </button>
+        </div>
+        <div id="treeView" class="tree-view" role="tree" aria-label="Árbol de épicas y fases" hidden></div>
         <div id="graph" class="graph"></div>
       </section>
       <section class="panel node-inspector" id="nodeInspector" aria-label="Inspector de nodo" hidden>

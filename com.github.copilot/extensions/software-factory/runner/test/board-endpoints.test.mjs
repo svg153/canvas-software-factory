@@ -22,7 +22,13 @@ const state = {
   round: 1,
   tasks: [
     { id: "t1", phase: "implement", title: "Implementar A", status: "done", issue: { number: 1 } },
-    { id: "t2", phase: "implement", title: "Implementar B", status: "awaiting_agent", issue: { number: 2 } },
+    {
+      id: "t2",
+      phase: "implement",
+      title: "Implementar B",
+      status: "awaiting_agent",
+      issue: { number: 2 },
+    },
   ],
   issues: [
     { number: 1, title: "A", wave: 0, depends_on: [], url: "https://github.com/o/r/issues/1" },
@@ -33,7 +39,8 @@ const state = {
 };
 
 async function actionTokenFrom(server) {
-  const token = (await (await fetch(`http://127.0.0.1:${server.address().port}/token`)).json()).token;
+  const token = (await (await fetch(`http://127.0.0.1:${server.address().port}/token`)).json())
+    .token;
   assert.ok(token, "/token debe entregar el token");
   return token;
 }
@@ -66,21 +73,40 @@ test("/board, /graph y /order exigen token y derivan del estado (R3/#105)", asyn
   }
 
   // Con token: JSON idéntico a la derivación canónica sobre el mismo estado.
-  const board = await (await fetch(`${baseUrl}${routeWithRepo("/board", sessionDir)}`, { headers: { "x-sf-token": tk } })).json();
+  const board = await (
+    await fetch(`${baseUrl}${routeWithRepo("/board", sessionDir)}`, {
+      headers: { "x-sf-token": tk },
+    })
+  ).json();
   assert.deepEqual(board, deriveBoard(state, undefined));
-  const graph = await (await fetch(`${baseUrl}${routeWithRepo("/graph", sessionDir)}`, { headers: { "x-sf-token": tk } })).json();
+  const graph = await (
+    await fetch(`${baseUrl}${routeWithRepo("/graph", sessionDir)}`, {
+      headers: { "x-sf-token": tk },
+    })
+  ).json();
   assert.deepEqual(graph, graphLayout(state));
-  const order = await (await fetch(`${baseUrl}${routeWithRepo("/order", sessionDir)}`, { headers: { "x-sf-token": tk } })).json();
+  const order = await (
+    await fetch(`${baseUrl}${routeWithRepo("/order", sessionDir)}`, {
+      headers: { "x-sf-token": tk },
+    })
+  ).json();
   assert.deepEqual(order, mergeOrder(state));
-  assert.deepEqual(order.map((b) => b.wave), [0, 1, 2]);
+  assert.deepEqual(
+    order.map((b) => b.wave),
+    [0, 1, 2],
+  );
 
   // /board?closed=N mueve la issue N a done.
-  const closedBoard = await (await fetch(
-    `${baseUrl}${routeWithRepo("/board", sessionDir)}&closed=3`,
-    { headers: { "x-sf-token": tk } },
-  )).json();
+  const closedBoard = await (
+    await fetch(`${baseUrl}${routeWithRepo("/board", sessionDir)}&closed=3`, {
+      headers: { "x-sf-token": tk },
+    })
+  ).json();
   const doneCol = closedBoard.columns.find((c) => c.key === "done");
-  assert.deepEqual(doneCol.cards.map((i) => i.number), [3]);
+  assert.deepEqual(
+    doneCol.cards.map((i) => i.number),
+    [3],
+  );
 
   // ensureWatch se ejercita en las rutas de estado.
   assert.ok(watches.length >= 4, "ensureWatch debe llamarse en /board, /graph y /order");
@@ -92,4 +118,9 @@ test("/board, /graph y /order exigen token y derivan del estado (R3/#105)", asyn
   const src = await modRes.text();
   assert.match(src, /export function graphLayout/);
   assert.match(src, /export function mergeOrder/);
+  // #179: views.mjs (árbol/camino crítico) servido para el import del navegador.
+  const viewsRes = await fetch(`${baseUrl}/runner/lib/views.mjs`);
+  assert.equal(viewsRes.status, 200);
+  assert.match(viewsRes.headers.get("content-type"), /text\/javascript/);
+  assert.match(await viewsRes.text(), /export function issueTree/);
 });

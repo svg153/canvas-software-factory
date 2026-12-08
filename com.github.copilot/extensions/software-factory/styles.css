@@ -1038,3 +1038,49 @@ input:focus {
 
 /* Dock: iconos de pestaña */
 .tab-icon { font-size: 18px; vertical-align: middle; margin-right: var(--g-xs); }
+
+/* #179: grafo como vista primaria — resumen accionable, árbol de épicas y
+   camino crítico. Solo presentación: los datos vienen de runner/lib/views.mjs. */
+.graph-next {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 6px 0 8px;
+}
+.graph-blocked {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--muted, #8b949e);
+}
+.graph-toolbar-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.tree-view {
+  border: 1px solid var(--border, #30363d);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  max-height: 320px;
+  overflow: auto;
+}
+.tree-node {
+  padding: 2px 0;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tree-node.depth1 { padding-left: 16px; }
+.tree-node.depth2 { padding-left: 32px; }
+.tree-node.depth3 { padding-left: 48px; }
+.tree-node.depth4 { padding-left: 64px; }
+.tree-node.depth5 { padding-left: 80px; }
+.tree-node.depth6 { padding-left: 96px; }
+.dagNode.critical rect {
+  stroke: var(--accent, #f0883e);
+  stroke-width: 2.5;
+}

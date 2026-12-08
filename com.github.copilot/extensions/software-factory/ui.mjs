@@ -23,6 +23,8 @@ import {
   issueColumn,
   mergeOrder,
 } from "./runner/lib/graph.mjs";
+// #179: vistas primarias (árbol de épicas, camino crítico, próxima acción).
+import { issueTree, criticalPath, nextActions, leafProgress } from "./runner/lib/views.mjs";
 export { deriveBoard, graphLayout };
 
 // Estado de selección del master-detail «Por Issue» y del inspector del grafo.
@@ -836,6 +838,65 @@ function renderBoardView(state, doc, closedNumbers) {
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
+// #179: resumen accionable encima del grafo (próxima issue, slot activo,
+// bloqueos con motivo y progreso de hojas entregadas).
+function renderGraphNext(state, doc) {
+  const host = doc.getElementById("graphNext");
+  if (!host) return;
+  host.replaceChildren();
+  const summary = nextActions(state);
+  const progress = leafProgress(Array.isArray(state?.issues) ? state.issues : []);
+  if (summary.active) {
+    host.appendChild(makePill(doc, `En curso: #${summary.active.issue ?? "?"}`, "wave"));
+  }
+  if (summary.next) {
+    host.appendChild(makePill(doc, `Siguiente: #${summary.next.number}`, "wave"));
+  }
+  host.appendChild(makePill(doc, `Hojas entregadas ${progress.done}/${progress.total}`, "wave"));
+  if (summary.blocked.length) {
+    const list = doc.createElement("ul");
+    list.className = "graph-blocked";
+    for (const blocked of summary.blocked.slice(0, 8)) {
+      const item = doc.createElement("li");
+      item.textContent = `#${blocked.number} (ola ${blocked.wave}): ${blocked.reason || "bloqueada"}`;
+      list.appendChild(item);
+    }
+    host.appendChild(list);
+  }
+}
+
+// #179: árbol de épicas → fases → hojas. La jerarquía NO altera el DAG; es una
+// vista distinta de las mismas issues.
+function renderTreeView(state, doc) {
+  const host = doc.getElementById("treeView");
+  if (!host) return;
+  host.replaceChildren();
+  const issues = Array.isArray(state?.issues) ? state.issues : [];
+  const { roots, childrenOf, orphans } = issueTree(issues);
+  if (!roots.length) {
+    appendEmpty(host, "Sin jerarquía todavía (ninguna issue tiene parent_id).", doc);
+    return;
+  }
+  if (orphans > 0) {
+    const note = doc.createElement("p");
+    note.className = "hint";
+    note.textContent = `${orphans} issue(s) con padre inexistente se muestran como raíz.`;
+    host.appendChild(note);
+  }
+  const addNode = (issue, depth) => {
+    const item = doc.createElement("div");
+    item.className = `tree-node depth${Math.min(depth, 6)}`;
+    item.setAttribute("role", "treeitem");
+    item.setAttribute("aria-level", String(depth + 1));
+    const label = doc.createElement("span");
+    label.textContent = `#${issue.number} ${issue.title ?? ""}`.trim();
+    item.appendChild(label);
+    host.appendChild(item);
+    for (const child of childrenOf.get(Number(issue.number)) || []) addNode(child, depth + 1);
+  };
+  for (const root of roots) addNode(root, 0);
+}
+
 function renderGraphView(state, doc) {
   const host = doc.getElementById("graph");
   if (!host || typeof doc.createElementNS !== "function") return;
@@ -849,6 +910,9 @@ function renderGraphView(state, doc) {
       stats.appendChild(makePill(doc, `${layout.edges.length} aristas`, "wave"));
     }
   }
+  renderGraphNext(state || {}, doc);
+  renderTreeView(state || {}, doc);
+  const critical = new Set(criticalPath(state?.issues || []).path);
   host.replaceChildren();
   if (!layout.nodes.length) {
     appendEmpty(
@@ -886,7 +950,7 @@ function renderGraphView(state, doc) {
     const g = doc.createElementNS(SVG_NS, "g");
     g.setAttribute(
       "class",
-      `dagNode wave${node.wave % 4}${matched.has(node.number) ? "" : " dim"}${node.number === selectedNodeNumber ? " selected" : ""}`,
+      `dagNode wave${node.wave % 4}${matched.has(node.number) ? "" : " dim"}${node.number === selectedNodeNumber ? " selected" : ""}${critical.has(node.number) ? " critical" : ""}`,
     );
     g.setAttribute("transform", `translate(${node.x},${node.y})`);
     const rect = doc.createElementNS(SVG_NS, "rect");

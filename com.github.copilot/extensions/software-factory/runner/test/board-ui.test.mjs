@@ -146,7 +146,7 @@ test("renderState pinta tablero, grafo SVG y orden sin innerHTML", () => {
   assert.equal(svg.attrs.class, "dag");
   const groups = walk(svg).filter((e) => e.tag === "g");
   assert.equal(groups.length, 4);
-  assert.equal(groups[0].attrs.class, "dagNode wave0");
+  assert.equal(groups[0].attrs.class, "dagNode wave0 critical");
   assert.match(groups[0].textContent, /#1 · ola 0/);
   const paths = walk(svg).filter((e) => e.tag === "path");
   assert.equal(paths.length, 3);
@@ -156,6 +156,30 @@ test("renderState pinta tablero, grafo SVG y orden sin innerHTML", () => {
   // Chips de ola/dep en la lista de issues del pipeline.
   assert.match(doc.els.issues.textContent, /W1/);
   assert.match(doc.els.issues.textContent, /←#1/);
+});
+
+test("#179: renderState pinta árbol de épicas, resumen accionable y camino crítico", () => {
+  const doc = fakeDoc();
+  const withTree = {
+    phase: "implement",
+    round: 1,
+    tasks: [{ id: "t1", phase: "implement", status: "awaiting_agent", issue: { number: 2 } }],
+    issues: [
+      { number: 1, title: "Épica", wave: 0, depends_on: [], delivery: { state: "merged" } },
+      { number: 2, title: "Hoja", wave: 1, depends_on: [1], parent_id: 1 },
+      { number: 3, title: "Bloqueada", wave: 1, depends_on: [4] },
+      { number: 4, title: "Sin entregar", wave: 0, depends_on: [], delivery: { state: "waiting" } },
+    ],
+  };
+  renderState(withTree, doc, null);
+  assert.match(doc.els.treeView.textContent, /#1 Épica/);
+  assert.match(doc.els.treeView.textContent, /#2 Hoja/);
+  assert.match(doc.els.graphNext.textContent, /En curso: #2/);
+  assert.match(doc.els.graphNext.textContent, /Hojas entregadas 0\/3/);
+  assert.match(doc.els.graphNext.textContent, /#3 \(ola 1\)/);
+  const svg = doc.els.graph.children[0];
+  const critical = walk(svg).filter((e) => String(e.attrs?.class || "").includes("critical"));
+  assert.ok(critical.length >= 1, "hay nodos marcados en el camino crítico");
 });
 
 test("renderState con doc sin createElementNS omite el grafo sin reventar", () => {
