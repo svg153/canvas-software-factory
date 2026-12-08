@@ -8,6 +8,7 @@ import { rebuildGraph } from "./graph.mjs";
 import { planProjectStatusWrites } from "./issue-status.mjs";
 import { normalizeDraftItems, orderForMaterialization, linkSubIssue } from "./sub-issues.mjs";
 import { syncNativeDependencies, dependenciesSupported } from "./dependencies.mjs";
+import { discoverIssueTypes, mapLogicalTypes, resolveNativeType } from "./issue-fields.mjs";
 
 const run = promisify(execFile);
 
@@ -527,6 +528,27 @@ export async function createIssuesFromDraft(
   // para que TODO padre se materialice antes que sus hijos (requisito de la REST de
   // sub-issues: el padre debe existir para enlazar). En un draft plano (sin
   // parent_id) el orden es el original: comportamiento idéntico al previo.
+  // #173: tipos nativos opt-in. Sin `issue_types_opt_in` no se toca nada; con él,
+  // se descubre lo disponible y se añade `--type` al crear. Cualquier fallo degrada
+  // a metadata lógica (nunca rompe la materialización).
+  let typeMapping = null;
+  if (state.issue_types_opt_in === true && !dryRun) {
+    try {
+      const discovery = await discoverIssueTypes(repoSlug(state), { runGh });
+      if (discovery.supported && discovery.types.length) {
+        typeMapping = mapLogicalTypes(discovery.types);
+        state.issue_types = {
+          scope: discovery.scope,
+          types: discovery.types.map((t) => t.name),
+          mapping: typeMapping,
+        };
+      } else {
+        state.issue_types = { scope: null, types: [], mapping: null, note: discovery.note };
+      }
+    } catch (e) {
+      state.issue_types = { scope: null, types: [], mapping: null, note: String(e?.message || e) };
+    }
+  }
   const normalized = normalizeDraftItems(draft.issues || []);
   const { ordered, problems } = orderForMaterialization(normalized);
   // Mapa clave-local-del-draft -> número real de issue. Se siembra con las issues ya
@@ -686,6 +708,7 @@ export async function createIssuesFromDraft(
     const usable = dryRun ? wanted : [];
     if (!dryRun) for (const l of wanted) if (await ensureLabel(l)) usable.push(l);
     const labels = usable.flatMap((l) => ["--label", l]);
+    const nativeType = typeMapping ? resolveNativeType(it, typeMapping) : null;
     const args = [
       "issue",
       "create",
@@ -696,6 +719,7 @@ export async function createIssuesFromDraft(
       "--body",
       it.body || "",
       ...labels,
+      ...(nativeType ? ["--type", nativeType.native] : []),
     ];
     if (dryRun) {
       // Los ficticios van SOLO al output (dry: true): si entraran en state.issues,
