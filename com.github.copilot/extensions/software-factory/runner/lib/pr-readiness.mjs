@@ -160,7 +160,12 @@ export const PR_MERGE_METHODS = ["merge", "squash", "rebase"];
 //  - método por defecto "merge" (respeta el historial del repo);
 //  - auto-merge nativo solo con policy.autoMerge === true y PR listo;
 //  - NUNCA --admin / --no-verify / --auto con admin.
-export function planPrMerge(pr, { autoMerge = false, method = "merge", deleteBranch = true } = {}) {
+// `repo` (owner/name) se añade como --repo: sin él, gh resolvería el repo desde
+// el cwd del runner y un número de PR podría apuntar a otro repositorio.
+export function planPrMerge(
+  pr,
+  { autoMerge = false, method = "merge", deleteBranch = true, repo = null } = {},
+) {
   const prNumber = Number(pr?.pr);
   if (!Number.isInteger(prNumber) || prNumber < 1) {
     return { allowed: false, reason: "número de PR inválido" };
@@ -168,14 +173,18 @@ export function planPrMerge(pr, { autoMerge = false, method = "merge", deleteBra
   if (pr.state !== "ready") {
     return { allowed: false, reason: `PR no listo (${pr.state || "unknown"})` };
   }
+  const repoArgs =
+    typeof repo === "string" && SLUG_RE.test(repo) && !repo.split("/")[1].startsWith("-")
+      ? ["--repo", repo]
+      : [];
   const resolvedMethod = PR_MERGE_METHODS.includes(method) ? method : "merge";
   let args;
   if (autoMerge === true) {
-    args = ["pr", "merge", String(prNumber), "--auto", `--${resolvedMethod}`];
+    args = ["pr", "merge", String(prNumber), "--auto", `--${resolvedMethod}`, ...repoArgs];
     if (deleteBranch) args.push("--delete-branch");
     return { allowed: true, mode: "auto", args, reason: "auto-merge nativo (opt-in)" };
   }
-  args = ["pr", "merge", String(prNumber), `--${resolvedMethod}`];
+  args = ["pr", "merge", String(prNumber), `--${resolvedMethod}`, ...repoArgs];
   if (deleteBranch) args.push("--delete-branch");
   return { allowed: true, mode: "manual", args, reason: "merge manual autorizado" };
 }

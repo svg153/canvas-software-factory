@@ -106,6 +106,26 @@ test("planPrMerge: manual por defecto, auto solo con opt-in, nunca admin", () =>
   }
 });
 
+test("planPrMerge incluye --repo para no resolver el repo desde el cwd", () => {
+  const ready = classifyPrReadiness(info());
+  const manual = planPrMerge(ready, { repo: "org/repo" });
+  assert.deepEqual(manual.args, [
+    "pr",
+    "merge",
+    "7",
+    "--merge",
+    "--repo",
+    "org/repo",
+    "--delete-branch",
+  ]);
+  const auto = planPrMerge(ready, { repo: "org/repo", autoMerge: true });
+  assert.ok(auto.args.includes("--repo"));
+  assert.equal(auto.args[auto.args.indexOf("--repo") + 1], "org/repo");
+  // Un repo inválido no se inyecta (no se construyen args raros).
+  const invalid = planPrMerge(ready, { repo: "-bad/repo" });
+  assert.equal(invalid.args.includes("--repo"), false);
+});
+
 test("planPrMerge rechaza PRs no listos (fail-closed)", () => {
   for (const state of PR_READINESS_STATES) {
     if (state === "ready") continue;

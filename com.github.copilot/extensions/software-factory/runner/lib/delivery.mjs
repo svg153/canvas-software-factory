@@ -302,10 +302,18 @@ export async function readIssueDelivery(
   let contained = null;
   const mergedToTarget = prs.filter((p) => p.state === "MERGED" && p.baseRefName === targetBase);
   if (mergedToTarget.length && typeof checkContained === "function") {
-    contained = false;
+    // Agregación fail-closed: cualquier `false` verificable gana sobre `null`
+    // (no verificable). Antes un `null` posterior sobrescribía un `false` y la
+    // entrega se liberaba con evidencia negativa de integración.
+    let sawTrue = false;
+    let sawFalse = false;
+    let sawNull = false;
     for (const p of mergedToTarget) {
       const sha = p.mergeCommit || p.headRefOid;
-      if (!sha) continue;
+      if (!sha) {
+        sawNull = true;
+        continue;
+      }
       let c = null;
       try {
         c = await checkContained(sha);
@@ -313,11 +321,13 @@ export async function readIssueDelivery(
         c = null;
       }
       if (c === true) {
-        contained = true;
+        sawTrue = true;
         break;
       }
-      if (c === null) contained = null;
+      if (c === false) sawFalse = true;
+      else sawNull = true;
     }
+    contained = sawTrue ? true : sawFalse ? false : sawNull ? null : null;
   }
   return {
     number: n,
@@ -368,6 +378,7 @@ export async function refreshDeliveryEvidence(
   const targets = selectDeliveryTargets(issues, { maxIssues });
   let changed = 0;
   let checked = 0;
+  let noted = 0;
   const tally = Object.fromEntries(DELIVERY_STATES.map((s) => [s, 0]));
   for (const it of targets) {
     const n = Number(it.number);
@@ -391,7 +402,8 @@ export async function refreshDeliveryEvidence(
       prev.state === evidence.state &&
       prev.pr === (evidence.pr ?? null) &&
       prev.mergeCommit === (evidence.mergeCommit ?? null) &&
-      prev.verified === (evidence.verified ?? null);
+      prev.verified === (evidence.verified ?? null) &&
+      (prev.reason ?? null) === (evidence.reason ?? null);
     if (!same) {
       it.delivery = { ...evidence, checked_at: now() };
       changed += 1;
@@ -399,8 +411,9 @@ export async function refreshDeliveryEvidence(
       it.delivery = { ...prev, checked_at: now() };
     }
     if (evidence.state === "unknown" || evidence.state === "failed") {
+      noted += 1;
       onNote(`delivery #${n}: ${evidence.state}${evidence.reason ? ` (${evidence.reason})` : ""}`);
     }
   }
-  return { checked, changed, tally, targets: targets.length };
+  return { checked, changed, noted, tally, targets: targets.length };
 }

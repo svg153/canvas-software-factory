@@ -436,7 +436,7 @@ async function cmdNext() {
           state0.notes = (state0.notes || "") + `\n${msg}`;
         },
       });
-      if (delivery.changed) await saveState(repoPath, state0);
+      if (delivery.changed || delivery.noted) await saveState(repoPath, state0);
       if (delivery.targets) {
         await logEvent(
           repoPath,
@@ -1060,7 +1060,7 @@ async function cmdPrs() {
     }
     const merge = planPrMerge(
       { ...readiness, pr: item.number },
-      { autoMerge: state.auto_merge === true },
+      { autoMerge: state.auto_merge === true, repo: slug },
     );
     out.push({
       ...item,
@@ -1099,7 +1099,10 @@ async function cmdMerge() {
   const auto = flags("auto") !== undefined || state.auto_merge === true;
   const method = flags("squash") ? "squash" : flags("rebase") ? "rebase" : "merge";
   const deleteBranch = flags("no-delete-branch") === undefined;
-  const plan = planPrMerge({ ...readiness, pr: number }, { autoMerge: auto, method, deleteBranch });
+  const plan = planPrMerge(
+    { ...readiness, pr: number },
+    { autoMerge: auto, method, deleteBranch, repo: slug },
+  );
   if (!plan.allowed) {
     console.error(`merge rechazado: ${plan.reason}`);
     process.exitCode = 1;

@@ -150,6 +150,76 @@ test("readIssueDelivery degrada a unknown (fail-closed) si gh falla", async () =
   assert.equal(deliverySatisfies(ev), false);
 });
 
+test("readIssueDelivery: un false verificable gana a un null no verificable (fail-closed)", async () => {
+  const runGh = async (args) => {
+    if (args[0] === "issue") {
+      return json({
+        state: "CLOSED",
+        stateReason: "completed",
+        closedByPullRequestsReferences: [{ number: 70 }, { number: 71 }],
+      });
+    }
+    const n = Number(args[2]);
+    return json({
+      number: n,
+      state: "MERGED",
+      mergedAt: "2026-12-01T00:00:00Z",
+      baseRefName: "main",
+      mergeCommit: n === 70 ? "aaaaaaa" : "bbbbbbb",
+    });
+  };
+  // false primero, null después
+  const a = await readIssueDelivery("o/r", 12, {
+    runGh,
+    targetBase: "main",
+    checkContained: async (sha) => (sha === "aaaaaaa" ? false : null),
+  });
+  assert.equal(a.state, "failed", "un merge no integrado no puede quedar enmascarado por null");
+  // null primero, false después
+  const b = await readIssueDelivery("o/r", 12, {
+    runGh,
+    targetBase: "main",
+    checkContained: async (sha) => (sha === "bbbbbbb" ? false : null),
+  });
+  assert.equal(b.state, "failed");
+});
+
+test("refreshDeliveryEvidence cuenta notas y actualiza si cambia el motivo", async () => {
+  const state = {
+    issues: [
+      { number: 1, depends_on: [2] },
+      { number: 2, depends_on: [] },
+    ],
+  };
+  const notes = [];
+  const runGh = async (args) => {
+    if (args[0] === "issue") {
+      return json({ state: "OPEN", stateReason: null, closedByPullRequestsReferences: [] });
+    }
+    return "{}";
+  };
+  const first = await refreshDeliveryEvidence(state, {
+    slug: "o/r",
+    runGh,
+    onNote: (m) => notes.push(m),
+    now: () => "2026-12-08T00:00:00Z",
+  });
+  assert.equal(first.noted, 0, "implemented no genera nota");
+  // Falla la API ⇒ unknown ⇒ nota + cambio de motivo.
+  state.issues[1].delivery = { state: "blocked", reason: "cerrada sin merge verificado" };
+  const second = await refreshDeliveryEvidence(state, {
+    slug: "o/r",
+    runGh: async () => {
+      throw new Error("API caída");
+    },
+    onNote: (m) => notes.push(m),
+    now: () => "2026-12-08T00:00:01Z",
+  });
+  assert.equal(second.noted, 1);
+  assert.equal(state.issues[1].delivery.state, "unknown");
+  assert.match(state.issues[1].delivery.reason, /API caída/);
+});
+
 test("selectDeliveryTargets solo incluye issues referenciadas como dependencia", () => {
   const issues = [
     { number: 1, depends_on: [2] },
