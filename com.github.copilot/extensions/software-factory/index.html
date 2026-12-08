@@ -261,7 +261,9 @@
             <span class="material-symbols-outlined" aria-hidden="true">schema</span>Árbol de épicas
           </button>
         </div>
-        <div id="treeView" class="tree-view" role="tree" aria-label="Árbol de épicas y fases" hidden></div>
+        <!-- #179: contenedor del árbol; el propio árbol (role="tree") lo crea
+             ui.mjs dentro para que la nota y «Ver más» queden fuera del tree. -->
+        <div id="treeView" class="tree-view" hidden></div>
         <div id="graph" class="graph"></div>
       </section>
       <section class="panel node-inspector" id="nodeInspector" aria-label="Inspector de nodo" hidden>

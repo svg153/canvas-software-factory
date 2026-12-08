@@ -47,11 +47,38 @@ function renderAll() {
   // Escala/robustez: un estado con un campo mal formado (p. ej. `depends_on`
   // escalar) puede hacer fallar una vista. Antes el panel quedaba en blanco sin
   // ningún aviso; ahora se pinta un banner accionable y se conserva el resto.
+  // El foco se preserva entre renders (click o tick SSE): sin esto, un usuario
+  // de teclado lo perdía en cada actualización.
+  const focusKey = focusKeyOf(document.activeElement);
   try {
     renderState(lastState, document, closedNumbers(lastState));
     clearRenderError();
   } catch (error) {
     showRenderError(error);
+  } finally {
+    restoreFocusKey(focusKey);
+  }
+}
+
+// Clave estable de un elemento enfocable: `data-focus-key` (preferida) o su id.
+function focusKeyOf(el) {
+  if (!el || el === document.body) return null;
+  const key = el.getAttribute?.("data-focus-key");
+  if (key) return { type: "attr", key };
+  return el.id ? { type: "id", key: el.id } : null;
+}
+
+function restoreFocusKey(marker) {
+  if (!marker) return;
+  try {
+    const el =
+      marker.type === "id"
+        ? document.getElementById(marker.key)
+        : document.querySelector(`[data-focus-key="${marker.key}"]`);
+    // Solo se restaura si seguía perdido el foco (no se roba a otra interacción).
+    if (el && document.activeElement === document.body) el.focus?.();
+  } catch {
+    /* el foco es una mejora: nunca debe romper el render */
   }
 }
 

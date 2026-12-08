@@ -12,7 +12,13 @@
 //   la evidencia persistida (delivery #174).
 // - leafProgress: progreso contando hojas entregadas, no contenedores.
 
-import { claimableIssues, blockedIssues, depSatisfied } from "./graph.mjs";
+import {
+  claimableIssues,
+  blockedIssues,
+  depSatisfied,
+  asDepList,
+  isBlockingDepState,
+} from "./graph.mjs";
 
 function parentOf(issue) {
   const raw = issue?.parent_id ?? issue?.parent ?? null;
@@ -138,11 +144,20 @@ export function nextActions(state) {
   };
 }
 
-// Motivo de bloqueo basado en evidencia (delivery #174), no en suposiciones.
+// Motivo de bloqueo basado en evidencia (delivery #174 y dep_state nativo #172),
+// no en suposiciones. Espeja el criterio de `depsSatisfied` para no mostrar una
+// issue bloqueada "sin motivo" cuando el bloqueo viene de un estado no
+// confirmable (removed/cyclic/external/inaccessible/unknown).
 // `byNumber` opcional evita reconstruir el índice en llamadas repetidas.
 export function blockedReasonOf(state, issue, byNumber = null) {
-  const deps = Array.isArray(issue?.depends_on) ? issue.depends_on : [];
-  const pending = deps.filter((d) => !depSatisfied(state, d));
+  const deps = asDepList(issue?.depends_on);
+  const depState = issue?.dep_state || {};
+  const pending = deps.filter((d) => {
+    const ds = depState[d];
+    if (ds === "satisfied") return false;
+    if (isBlockingDepState(ds)) return true;
+    return !depSatisfied(state, d);
+  });
   if (!pending.length) return null;
   let index = byNumber;
   if (!index) {
@@ -155,7 +170,8 @@ export function blockedReasonOf(state, issue, byNumber = null) {
   return pending
     .map((d) => {
       const dep = index.get(Number(d));
-      return `#${d}${dep?.delivery?.state ? ` (${dep.delivery.state})` : ""}`;
+      const evidence = depState[d] || dep?.delivery?.state;
+      return `#${d}${evidence ? ` (${evidence})` : ""}`;
     })
     .join(", ");
 }
