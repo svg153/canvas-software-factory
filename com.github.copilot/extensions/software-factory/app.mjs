@@ -536,9 +536,9 @@ restoreConfig();
 {
   const hashTab = /tab=(\w+)/.exec(location.hash || "")?.[1];
   const wanted = hashTab || storeGet("tab");
-  // #179: el grafo es la vista primaria del canvas; sin preferencia guardada se
-  // abre el grafo (las vistas de tablero/orden siguen accesibles).
-  selectTab(TAB_NAMES.includes(wanted) ? wanted : "graph", { user: false });
+  // #179: el grafo es el espacio de trabajo primario del dock; el landing sigue
+  // siendo «Centro» (los flujos de arranque/idea/intake viven ahí).
+  selectTab(TAB_NAMES.includes(wanted) ? wanted : "pipeline", { user: false });
 }
 try {
   await loadRepo();
