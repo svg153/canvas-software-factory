@@ -109,6 +109,24 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Fixed
 
+- **Escala y robustez con repos grandes o estados mal formados (PR #316)**, detectado
+  probando un repo real de 300 issues en el navegador:
+  - Un `depends_on` no-array (estado editado a mano o legacy) lanzaba
+    `number 1 is not iterable` y tumbaba el grafo, el tablero y `sf next`, dejando el
+    panel en blanco. Nuevo `asDepList()` en `graph.mjs` lo normaliza al vuelo.
+  - El árbol de épicas pintaba todos los nodos en cada evento SSE (300 nodos sin
+    paginar): ahora se aplana y pagina con `renderPaged` (40 + «Ver más»), con tope de
+    profundidad. La lista de bloqueos indica cuántos quedan ocultos.
+  - `nextActions`/`blockedReasonOf` construyen el índice de issues una vez (antes
+    O(n²·d) por render; medido ≤2 ms con 1000 issues).
+  - `ui.mjs`/`app.mjs` se servían sin `Cache-Control: no-store`: el navegador
+    conservaba la UI antigua tras actualizar.
+  - Un fallo de render dejaba el panel en blanco sin aviso; ahora aparece el banner
+    `#renderError` con una acción sugerida.
+  - `sf migrate` no reparaba un estado ya marcado con `schema_version` vigente aunque
+    tuviera campos mal formados; ahora actúa también como validador, normaliza un
+    `depends_on` escalar a lista (sin descartarlo) y sigue siendo idempotente.
+
 - **Hallazgos de auditoría del round Graph-first (PRs #309, #310, #312)**:
   - `sf merge` ejecutaba `gh pr merge` sin `--repo`: con un cwd distinto, el número de PR
     podía resolver a otro repositorio. Ahora `planPrMerge` emite siempre `--repo`
