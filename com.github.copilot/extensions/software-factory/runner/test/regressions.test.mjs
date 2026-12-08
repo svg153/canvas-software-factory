@@ -1761,19 +1761,18 @@ test("failed task is not re-claimed, other phase tasks proceed, failure stays vi
 
   let out = JSON.parse((await run("next", repo)).stdout);
   let iterations = 0;
-  while (!(out.phase === "implement" && out.tasks.length === 2) && iterations++ < 30) {
+  // #176: WIP=1 ⇒ en implement solo hay UNA tarea viva a la vez.
+  while (!(out.phase === "implement" && out.tasks.length) && iterations++ < 30) {
     for (const task of out.tasks || []) await run("complete", repo, task.id, "--force");
     out = JSON.parse((await run("next", repo)).stdout);
   }
-  const [first, second] = out.tasks;
+  const first = out.tasks[0];
 
   await run("complete", repo, first.id, "--fail");
   const afterFail = JSON.parse((await run("next", repo)).stdout);
-  assert.deepEqual(
-    afterFail.tasks.map((task) => task.id),
-    [second.id],
-    "la tarea fallida no se re-clama; la pendiente de la fase sí sigue disponible",
-  );
+  assert.equal(afterFail.tasks.length, 1, "el slot liberado programa la siguiente issue");
+  const second = afterFail.tasks[0];
+  assert.notEqual(second.id, first.id, "la tarea fallida no se re-clama");
   assert.deepEqual(
     afterFail.failed.map((task) => task.id),
     [first.id],
