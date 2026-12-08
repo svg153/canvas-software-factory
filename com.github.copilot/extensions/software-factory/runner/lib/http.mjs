@@ -193,6 +193,16 @@ export function createFactoryServer({
         res.end(await readFile(join(extensionDir, "runner", "lib", "sub-issues.mjs"), "utf8"));
         return;
       }
+      // #179: ui.mjs importa views.mjs (árbol, camino crítico, próxima acción).
+      // Misma ruta fija y mínimo privilegio; views.mjs importa graph.mjs, ya servido.
+      if (req.method === "GET" && path === "/runner/lib/views.mjs") {
+        res.writeHead(200, {
+          "Content-Type": "text/javascript; charset=utf-8",
+          "Cache-Control": "no-store",
+        });
+        res.end(await readFile(join(extensionDir, "runner", "lib", "views.mjs"), "utf8"));
+        return;
+      }
       // R1: hoja de estilos externa (antes CSS inline en index.html). Solo este archivo:
       // ninguna otra ruta de assets se sirve (mismo criterio de mínimo privilegio que /ui.mjs).
       if (req.method === "GET" && path === "/styles.css") {

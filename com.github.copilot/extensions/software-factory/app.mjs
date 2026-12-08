@@ -16,10 +16,18 @@ const DOCK_TABS = new Set(["board", "graph", "order", "github", "intake", "log"]
 
 // Persistencia defensiva: sin localStorage (modo privado, tests) todo es no-op.
 function storeGet(key) {
-  try { return localStorage.getItem(STORE_PREFIX + key) ?? ""; } catch { return ""; }
+  try {
+    return localStorage.getItem(STORE_PREFIX + key) ?? "";
+  } catch {
+    return "";
+  }
 }
 function storeSet(key, value) {
-  try { localStorage.setItem(STORE_PREFIX + key, String(value)); } catch { /* sin almacenamiento */ }
+  try {
+    localStorage.setItem(STORE_PREFIX + key, String(value));
+  } catch {
+    /* sin almacenamiento */
+  }
 }
 
 // Números de issue conocidos por el state que ya NO están entre las abiertas de
@@ -59,8 +67,7 @@ function log(message) {
   // Auto-scroll solo si el usuario estaba en el fondo: subir a releer no debe rebotarte abajo.
   const atBottom = element.scrollHeight - element.scrollTop - (element.clientHeight ?? 0) <= 40;
   const row = document.createElement("div");
-  row.className = "line"
-    + (/^⚠|^error/.test(message) ? " err" : /^✔/.test(message) ? " ok" : "");
+  row.className = "line" + (/^⚠|^error/.test(message) ? " err" : /^✔/.test(message) ? " ok" : "");
   const ts = document.createElement("span");
   ts.className = "ts";
   ts.textContent = "ahora";
@@ -180,17 +187,24 @@ async function action(actionName, input = {}, btn) {
     const result = await response.json();
     if (result.error) {
       log(`⚠ ${result.error}${result.message ? `: ${result.message}` : ""}`);
-      showError(`«${actionName}» falló: ${result.error}. Corrige la configuración e inténtalo de nuevo.`);
+      showError(
+        `«${actionName}» falló: ${result.error}. Corrige la configuración e inténtalo de nuevo.`,
+      );
     } else {
       log(`✔ ${result.status || JSON.stringify(result).slice(0, 120)}`);
       toast(`✔ ${result.status || "hecho"}`);
-      if (result.needs_force) log(`el repo ya tiene estado: marca «Forzar reinicio» y vuelve a pulsar Init solo si quieres perder el progreso`);
+      if (result.needs_force)
+        log(
+          `el repo ya tiene estado: marca «Forzar reinicio» y vuelve a pulsar Init solo si quieres perder el progreso`,
+        );
       if (actionName === "play" || actionName === "init") setStartCard(true);
     }
     return result;
   } catch (error) {
     log(`error: ${error.message}`);
-    showError(`El runner no respondió: ${error.message}. Revisa que la extensión sigue activa e inténtalo de nuevo.`);
+    showError(
+      `El runner no respondió: ${error.message}. Revisa que la extensión sigue activa e inténtalo de nuevo.`,
+    );
     return null;
   } finally {
     if (btn) {
@@ -209,19 +223,25 @@ function applyConfig() {
   }
   clearError();
   persistConfig();
-  return action("init", createInitPayload({
-    repo: ghrepo,
-    project: document.getElementById("project").value,
-    projectOwner: document.getElementById("projectOwner").value,
-    rounds: parseRounds(document.getElementById("rounds").value.trim()),
-    force: document.getElementById("forceInit")?.checked,
-  }), document.getElementById("initBtn"));
+  return action(
+    "init",
+    createInitPayload({
+      repo: ghrepo,
+      project: document.getElementById("project").value,
+      projectOwner: document.getElementById("projectOwner").value,
+      rounds: parseRounds(document.getElementById("rounds").value.trim()),
+      force: document.getElementById("forceInit")?.checked,
+    }),
+    document.getElementById("initBtn"),
+  );
 }
 
 document.getElementById("play").onclick = () => action("play", {}, document.getElementById("play"));
-document.getElementById("pause").onclick = () => action("pause", {}, document.getElementById("pause"));
+document.getElementById("pause").onclick = () =>
+  action("pause", {}, document.getElementById("pause"));
 document.getElementById("initBtn").onclick = applyConfig;
-document.getElementById("configToggle").onclick = () => setStartCard(!document.getElementById("startCard").hidden);
+document.getElementById("configToggle").onclick = () =>
+  setStartCard(!document.getElementById("startCard").hidden);
 document.getElementById("drawerClose").onclick = () => setStartCard(true);
 document.getElementById("detectBtn").onclick = () => autofill();
 document.getElementById("ghBtn").onclick = () => refreshGithub();
@@ -229,15 +249,20 @@ document.getElementById("importBtn").onclick = () => importExisting();
 document.getElementById("createBoardBtn").onclick = async () => {
   const result = await action("create_project");
   if (result && !result.error) {
-    log(result.created
-      ? `board creado: Project #${result.project_id}${result.url ? ` — ${result.url}` : ""}${(result.failures || []).length ? ` (avisos: ${result.failures.join("; ")})` : ""}`
-      : `ya había board vinculado: #${result.project_id}`);
+    log(
+      result.created
+        ? `board creado: Project #${result.project_id}${result.url ? ` — ${result.url}` : ""}${(result.failures || []).length ? ` (avisos: ${result.failures.join("; ")})` : ""}`
+        : `ya había board vinculado: #${result.project_id}`,
+    );
     await loadRepo().catch(() => {}); // refresca state (project_id nuevo) sin perder SSE
   }
 };
 document.getElementById("syncBoardBtn").onclick = async () => {
   const result = await action("sync_project");
-  if (result && !result.error) log(`sync board: ${result.updated} item(s) actualizados${result.failures ? `, ${result.failures} fallo(s)` : ""}`);
+  if (result && !result.error)
+    log(
+      `sync board: ${result.updated} item(s) actualizados${result.failures ? `, ${result.failures} fallo(s)` : ""}`,
+    );
 };
 
 // Pestañas: vistas principales (Pipeline/Ideas) + paneles del dock plegable.
@@ -254,8 +279,22 @@ function setDock(open) {
 
 document.getElementById("dockToggle").onclick = () => setDock(!dockOpen);
 
+// #179: el árbol de épicas comparte panel con el DAG; el botón lo muestra/oculta.
+{
+  const treeToggle = document.getElementById("graphTreeToggle");
+  const tree = document.getElementById("treeView");
+  if (treeToggle && tree) {
+    treeToggle.onclick = () => {
+      const open = tree.hidden === true;
+      tree.hidden = !open;
+      treeToggle.setAttribute("aria-pressed", String(open));
+    };
+  }
+}
+
 function selectTab(name, { user = true } = {}) {
-  for (const btn of [...tabButtons, ...dockButtons]) btn.classList.toggle("active", btn.dataset.tab === name);
+  for (const btn of [...tabButtons, ...dockButtons])
+    btn.classList.toggle("active", btn.dataset.tab === name);
   for (const id of TAB_NAMES) {
     const section = document.getElementById(`tab-${id}`);
     if (section) section.hidden = id !== name;
@@ -263,10 +302,15 @@ function selectTab(name, { user = true } = {}) {
   if (DOCK_TABS.has(name)) setDock(true);
   if (user) {
     storeSet("tab", name);
-    try { location.hash = `tab=${name}`; } catch { /* entorno sin hash */ }
+    try {
+      location.hash = `tab=${name}`;
+    } catch {
+      /* entorno sin hash */
+    }
   }
 }
-for (const btn of [...tabButtons, ...dockButtons]) btn.addEventListener("click", () => selectTab(btn.dataset.tab));
+for (const btn of [...tabButtons, ...dockButtons])
+  btn.addEventListener("click", () => selectTab(btn.dataset.tab));
 
 // Filtro compartido Tablero/Grafo/Orden: ui.mjs lee #tabFilter al renderizar.
 document.getElementById("tabFilter").oninput = () => renderAll();
@@ -284,7 +328,9 @@ async function refreshGithub() {
   renderGithub(result);
   lastGithub = result;
   renderAll();
-  log(`github${result.slug ? ` (${result.slug})` : ""}: ${result.issues?.length ?? 0} issues abiertas, ${result.pulls?.length ?? 0} PRs${result.note ? ` — ${result.note}` : ""}`);
+  log(
+    `github${result.slug ? ` (${result.slug})` : ""}: ${result.issues?.length ?? 0} issues abiertas, ${result.pulls?.length ?? 0} PRs${result.note ? ` — ${result.note}` : ""}`,
+  );
   return result;
 }
 
@@ -292,7 +338,9 @@ async function refreshGithub() {
 async function importExisting() {
   const result = await action("import_issues");
   if (!result || result.error) return result;
-  log(`vinculadas ${result.imported} de ${result.open} issues abiertas (no se duplicarán al crear)`);
+  log(
+    `vinculadas ${result.imported} de ${result.open} issues abiertas (no se duplicarán al crear)`,
+  );
   return result;
 }
 
@@ -312,9 +360,15 @@ async function autofill() {
     document.getElementById("projectOwner").value = projects[0].owner || "";
     log(`Project detectado: #${projects[0].number} «${projects[0].title}»`);
   } else if (projects.length > 1) {
-    log(`varios Projects: ${projects.map((p) => `#${p.number} ${p.title}`).join(", ")} — escribe el nº que quieras usar`);
+    log(
+      `varios Projects: ${projects.map((p) => `#${p.number} ${p.title}`).join(", ")} — escribe el nº que quieras usar`,
+    );
   } else if (result.github_repo) {
-    log(result.note ? `Project sin detectar: ${result.note}` : "el repo no tiene ningún Project vinculado; deja el campo vacío");
+    log(
+      result.note
+        ? `Project sin detectar: ${result.note}`
+        : "el repo no tiene ningún Project vinculado; deja el campo vacío",
+    );
   }
   return result;
 }
@@ -322,7 +376,10 @@ async function autofill() {
 document.getElementById("ideaBtn").onclick = async () => {
   const input = document.getElementById("ideaText");
   const idea = input.value.trim();
-  if (!idea) { log("⚠ escribe una idea antes de pulsar Añadir idea"); return; }
+  if (!idea) {
+    log("⚠ escribe una idea antes de pulsar Añadir idea");
+    return;
+  }
   const result = await action("add_idea", { idea });
   if (result && !result.error) input.value = "";
 };
@@ -345,7 +402,9 @@ async function loadRepo() {
   const seq = ++loadSeq;
   if (events) events.close?.();
   events = null;
-  const state = await (await fetch(routeWithRepo("/state", repo), { headers: { "x-sf-token": actionToken } })).json();
+  const state = await (
+    await fetch(routeWithRepo("/state", repo), { headers: { "x-sf-token": actionToken } })
+  ).json();
   if (seq !== loadSeq) return null;
   if (state.error) throw new Error(state.error);
   showRepoPath(state.repo_path || state.repo || repo);
@@ -353,7 +412,9 @@ async function loadRepo() {
   lastState = current;
   renderAll();
   if (current) setStartCard(true);
-  events = new EventSource(`${routeWithRepo("/events", repo)}${repo ? "&" : "?"}token=${encodeURIComponent(actionToken)}`);
+  events = new EventSource(
+    `${routeWithRepo("/events", repo)}${repo ? "&" : "?"}token=${encodeURIComponent(actionToken)}`,
+  );
   events.onmessage = (event) => {
     if (sseDown) {
       sseDown = false;
@@ -396,7 +457,9 @@ async function applyRepoPath() {
     if (seq !== repoSeq) return;
     repo = prev;
     log(`error: ${error.message}`);
-    showError(`No se pudo usar la carpeta «${value}»: ${error.message}. Verifica la ruta e inténtalo de nuevo.`);
+    showError(
+      `No se pudo usar la carpeta «${value}»: ${error.message}. Verifica la ruta e inténtalo de nuevo.`,
+    );
   }
 }
 
@@ -457,7 +520,10 @@ document.addEventListener?.("keydown", (event) => {
     return;
   }
   if (inField || event.ctrlKey || event.metaKey || event.altKey) return;
-  if (event.key === "g" || event.key === "G") { setDock(!dockOpen); return; }
+  if (event.key === "g" || event.key === "G") {
+    setDock(!dockOpen);
+    return;
+  }
   const name = TAB_KEYS[event.key];
   if (name) selectTab(name);
 });
@@ -470,13 +536,17 @@ restoreConfig();
 {
   const hashTab = /tab=(\w+)/.exec(location.hash || "")?.[1];
   const wanted = hashTab || storeGet("tab");
+  // #179: el grafo es el espacio de trabajo primario del dock; el landing sigue
+  // siendo «Centro» (los flujos de arranque/idea/intake viven ahí).
   selectTab(TAB_NAMES.includes(wanted) ? wanted : "pipeline", { user: false });
 }
 try {
   await loadRepo();
 } catch (error) {
   log(`error: ${error.message}`);
-  showError(`El panel no pudo leer el estado actual: ${error.message}. Asigna la carpeta en «Arrancar la fábrica» para reintentar.`);
+  showError(
+    `El panel no pudo leer el estado actual: ${error.message}. Asigna la carpeta en «Arrancar la fábrica» para reintentar.`,
+  );
 }
 updatePreFlight();
 if (!repo) {
