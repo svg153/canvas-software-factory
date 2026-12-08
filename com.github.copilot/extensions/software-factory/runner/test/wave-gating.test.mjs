@@ -46,6 +46,46 @@ async function markMerged(tempDir, issueNumber, pr) {
   await writeFile(file, JSON.stringify(map));
 }
 
+test("implement con WIP=1 emite una sola issue aunque haya dos independientes (#176)", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-wip-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  const repo = join(tempDir, "repo");
+  await mkdir(repo);
+  const run = (...args) =>
+    execFileAsync(process.execPath, [runnerPath, ...args], { env: ghEnv(tempDir) });
+  const next = async () => JSON.parse((await run("next", repo)).stdout);
+
+  await run("init", repo, "--repo", "org/repo", "--rounds", "1");
+  await run("start", repo);
+  await writeFile(
+    join(repo, ".software-factory", "issues-draft.json"),
+    JSON.stringify({
+      issues: [
+        { id: "a", title: "Tarea independiente A" },
+        { id: "b", title: "Tarea independiente B" },
+      ],
+    }),
+  );
+
+  let out = await next();
+  let guard = 0;
+  while (!(out.phase === "implement" && out.tasks.length) && guard++ < 30) {
+    for (const task of out.tasks || []) await run("complete", repo, task.id, "--force");
+    out = await next();
+  }
+  // Ambas son reclamables, pero WIP=1 solo programa una.
+  assert.equal(out.tasks.length, 1, "solo una entrega en curso");
+  assert.match(out.tasks[0].title, /Implementar #1/);
+
+  // Al cerrar la primera, se programa la segunda.
+  await run("complete", repo, out.tasks[0].id, "--force");
+  out = await next();
+  assert.deepEqual(
+    out.tasks.map((x) => x.title),
+    ["Implementar #2 Tarea independiente B"],
+  );
+});
+
 test("implement se emite ola a ola según depends_on y avanza a review al completar", async (t) => {
   const tempDir = await mkdtemp(join(tmpdir(), "sf-waves-"));
   t.after(() => rm(tempDir, { recursive: true, force: true }));

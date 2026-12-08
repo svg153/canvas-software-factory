@@ -106,10 +106,22 @@ const phasePlan = {
   grill: (s) => [{ title: `Grill-me al plan round ${s.round}`, prompt: grillPrompt }],
   implement: (s) => {
     // Wave gating: solo se emiten work orders de issues reclamables ahora mismo
-    // (sin tarea viva y con todas sus dependencias implementadas). El resto se
+    // (sin tarea viva y con todas sus dependencias entregadas). El resto se
     // libera en olas posteriores a medida que completan sus dependencias.
     // Las ya emitidas en ESTE round quedan fuera: una tarea failed no se
     // re-clama dentro del mismo round (se conserva el historial de fallos).
+    //
+    // #176 (GF-07) merge-first WIP=1: no se abre trabajo nuevo mientras haya una
+    // entrega en curso. `wip_limit` es opt-in (default 1); con el default, un
+    // único issue se implementa y se mergea antes de programar el siguiente.
+    // Las tareas de feedback de PRs abiertos SÍ se emiten siempre: drenar el PR
+    // train existente no es abrir trabajo nuevo.
+    const wipLimitRaw = Number(s.wip_limit);
+    const wipLimit = Number.isInteger(wipLimitRaw) && wipLimitRaw > 0 ? wipLimitRaw : 1;
+    const liveImplement = s.tasks.filter(
+      (t) => t.phase === "implement" && t.status !== "done" && t.status !== "failed",
+    ).length;
+    const slots = Math.max(0, wipLimit - liveImplement);
     const inRound = new Set(
       s.tasks
         .filter((t) => t.phase === "implement" && t.round === s.round)
@@ -117,6 +129,7 @@ const phasePlan = {
     );
     const work = claimableIssues(s)
       .filter((i) => !inRound.has(Number(i.number)))
+      .slice(0, slots)
       .map((i) => ({
         title: `Implementar #${i.number} ${flattenIssueText(i.title)}`,
         prompt: (st, t) => implementPrompt(st, t, i),
