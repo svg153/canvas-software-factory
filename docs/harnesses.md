@@ -8,14 +8,14 @@ Los flags de lanzamiento **sí** están centralizados en el runner: `runner/lib/
 
 ## Matriz
 
-| Arnés         | Comando headless                          | Prompt | Modelo                  | Permisos / seguridad                                           | Ruta de instalación del skill           |
-| ------------- | ----------------------------------------- | ------ | ----------------------- | -------------------------------------------------------------- | --------------------------------------- |
-| `copilot`     | `copilot -p`                              | stdin  | `--model <id>`          | `--allow-all-tools` (o `--allow-tool`/`--deny-tool`)           | `~/.copilot/skills/software-factory/`   |
-| `claude`      | `claude -p --permission-mode acceptEdits` | stdin  | `--model <alias\|id>`   | `--permission-mode acceptEdits` / `--allowedTools "<lista>"` ¹ | `~/.claude/skills/software-factory/`    |
-| `codex`       | `codex exec --full-auto`                  | stdin  | `--model <id>`          | `--full-auto` (sandbox de escritura en el workspace)           | `~/.codex/` (vía `AGENTS.md`)           |
-| `opencode`    | `opencode run`                            | stdin  | `-m <proveedor/modelo>` | permisos en `opencode.json`; `--auto` auto-aprueba (peligroso) | `~/.config/opencode/`                   |
-| `gemini`      | `gemini -p`                               | stdin  | `--model <id>`          | `--yolo` (aprueba todo; solo en entornos aislados) ¹           | `~/.gemini/` (vía `GEMINI.md`) ¹        |
-| `vscode-stub` | — (stub: sin modo headless)               | —      | —                       | —                                                              | Sin instalación; solo reserva el nombre |
+| Arnés      | Comando headless                          | Prompt | Modelo                  | Permisos / seguridad                                           | Ruta de instalación del skill                                                  |
+| ---------- | ----------------------------------------- | ------ | ----------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `copilot`  | `copilot -p`                              | stdin  | `--model <id>`          | `--allow-all-tools` (o `--allow-tool`/`--deny-tool`)           | `~/.copilot/skills/software-factory/`                                          |
+| `claude`   | `claude -p --permission-mode acceptEdits` | stdin  | `--model <alias\|id>`   | `--permission-mode acceptEdits` / `--allowedTools "<lista>"` ¹ | `~/.claude/skills/software-factory/`                                           |
+| `codex`    | `codex exec --full-auto`                  | stdin  | `--model <id>`          | `--full-auto` (sandbox de escritura en el workspace)           | `~/.codex/` (vía `AGENTS.md`)                                                  |
+| `opencode` | `opencode run`                            | stdin  | `-m <proveedor/modelo>` | permisos en `opencode.json`; `--auto` auto-aprueba (peligroso) | `~/.config/opencode/`                                                          |
+| `gemini`   | `gemini -p`                               | stdin  | `--model <id>`          | `--yolo` (aprueba todo; solo en entornos aislados) ¹           | `~/.gemini/` (vía `GEMINI.md`) ¹                                               |
+| `vscode`   | — (stub: sin modo headless)               | —      | —                       | —                                                              | Sin instalación; solo reserva el nombre (el runner lo rechaza con error claro) |
 
 ## Caveats conocidos por versión
 
