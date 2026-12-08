@@ -174,11 +174,20 @@ export function latestImplementTask(state, number) {
   return latest;
 }
 
-// A dependency counts as satisfied when its implement task finished done, or when
-// it is not part of this run's graph (e.g. an issue closed outside the factory).
+// A dependency counts as satisfied only with delivery evidence (#174, GF-06):
+// when the issue has a persisted `delivery` verdict, ONLY `merged` satisfies.
+// Without evidence (legacy state, draft route) the historical local-task rule
+// applies as a conservative fallback, and an issue outside this run counts as
+// satisfied (it was closed before the run started).
+// Rationale: local `implement` done is "work exists", not "work delivered";
+// releasing dependents on it was the defect this replaces.
 export function depSatisfied(state, depNumber) {
   const issue = (state.issues || []).find((i) => Number(i.number) === Number(depNumber));
   if (!issue) return true;
+  const evidence = issue.delivery;
+  if (evidence && typeof evidence === "object" && typeof evidence.state === "string") {
+    return evidence.state === "merged";
+  }
   const task = latestImplementTask(state, depNumber);
   return task?.status === "done";
 }

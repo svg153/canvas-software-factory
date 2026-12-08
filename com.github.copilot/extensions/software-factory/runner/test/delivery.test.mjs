@@ -1,0 +1,238 @@
+// #174 (GF-06): evidencia de entrega — solo un merge verificado en la rama
+// objetivo libera dependencias. Estos tests fijan la clasificación pura, la
+// lectura inyectable y la integración con depSatisfied.
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  parseIssueDelivery,
+  parsePrDelivery,
+  classifyDelivery,
+  deliverySatisfies,
+  readIssueDelivery,
+  selectDeliveryTargets,
+  refreshDeliveryEvidence,
+  isNonCodeIssue,
+  DELIVERY_STATES,
+} from "../lib/delivery.mjs";
+import { depSatisfied } from "../lib/graph.mjs";
+
+const json = (v) => JSON.stringify(v);
+
+test("parseIssueDelivery normaliza estado y referencias de cierre", () => {
+  const p = parseIssueDelivery(
+    json({
+      state: "CLOSED",
+      stateReason: "completed",
+      closedByPullRequestsReferences: [{ number: 42 }, { number: "43" }, { number: 42 }, {}],
+    }),
+  );
+  assert.equal(p.state, "closed");
+  assert.equal(p.stateReason, "completed");
+  assert.deepEqual(p.prNumbers, [42, 43]);
+  assert.deepEqual(parseIssueDelivery("no-json"), {
+    state: null,
+    stateReason: null,
+    prNumbers: [],
+  });
+});
+
+test("parsePrDelivery reconoce merged por mergedAt y por state", () => {
+  const a = parsePrDelivery(
+    json({
+      number: 7,
+      state: "MERGED",
+      mergedAt: null,
+      baseRefName: "main",
+      mergeCommit: "abc1234",
+    }),
+  );
+  assert.equal(a.state, "MERGED");
+  const b = parsePrDelivery(json({ number: 8, state: "OPEN", mergedAt: "2026-01-01T00:00:00Z" }));
+  assert.equal(b.state, "MERGED");
+  assert.equal(parsePrDelivery("{bad"), null);
+});
+
+test("classifyDelivery: merge en la base objetivo es merged (verified según integración)", () => {
+  const issue = { state: "closed", stateReason: "completed" };
+  const prs = [{ number: 9, state: "MERGED", baseRefName: "main", mergeCommit: "deadbee" }];
+  const ok = classifyDelivery({ issue, prs, targetBase: "main", contained: true });
+  assert.equal(ok.state, "merged");
+  assert.equal(ok.verified, true);
+  const unverified = classifyDelivery({ issue, prs, targetBase: "main", contained: null });
+  assert.equal(unverified.state, "merged");
+  assert.equal(unverified.verified, false);
+  const notIntegrated = classifyDelivery({ issue, prs, targetBase: "main", contained: false });
+  assert.equal(notIntegrated.state, "failed");
+});
+
+test("classifyDelivery: merge en otra base bloquea; PR cerrado sin merge falla", () => {
+  const issue = { state: "open", stateReason: null };
+  const wrongBase = classifyDelivery({
+    issue,
+    prs: [{ number: 1, state: "MERGED", baseRefName: "release" }],
+    targetBase: "main",
+  });
+  assert.equal(wrongBase.state, "blocked");
+  const closedUnmerged = classifyDelivery({
+    issue: { state: "closed", stateReason: "not_planned" },
+    prs: [{ number: 2, state: "CLOSED" }],
+    targetBase: "main",
+  });
+  assert.equal(closedUnmerged.state, "failed");
+});
+
+test("classifyDelivery: abierta sin PR es implemented; con PR abierto es waiting", () => {
+  const issue = { state: "open", stateReason: null };
+  assert.equal(classifyDelivery({ issue, prs: [] }).state, "implemented");
+  assert.equal(classifyDelivery({ issue, prs: [{ number: 3, state: "OPEN" }] }).state, "waiting");
+});
+
+test("classifyDelivery: cerrada sin merge nunca libera (bloquea)", () => {
+  const r = classifyDelivery({
+    issue: { state: "closed", stateReason: "completed" },
+    prs: [],
+    targetBase: "main",
+  });
+  assert.equal(r.state, "blocked");
+  assert.equal(deliverySatisfies(r), false);
+});
+
+test("classifyDelivery: no-code cerrada completed cuenta como entrega sin PR", () => {
+  const r = classifyDelivery({
+    issue: { state: "closed", stateReason: "completed" },
+    prs: [],
+    nonCode: true,
+  });
+  assert.equal(r.state, "merged");
+  assert.equal(r.verified, true);
+  assert.equal(deliverySatisfies(r), true);
+});
+
+test("readIssueDelivery usa gh inyectado y verifica integración", async () => {
+  const calls = [];
+  const runGh = async (args) => {
+    calls.push(args.join(" "));
+    if (args[0] === "issue") {
+      return json({
+        state: "CLOSED",
+        stateReason: "completed",
+        closedByPullRequestsReferences: [{ number: 55 }],
+      });
+    }
+    if (args[0] === "pr")
+      return json({
+        number: 55,
+        state: "MERGED",
+        mergedAt: "2026-12-01T00:00:00Z",
+        baseRefName: "main",
+        mergeCommit: "cafebabe",
+      });
+    throw new Error("inesperado");
+  };
+  const ev = await readIssueDelivery("o/r", 10, {
+    runGh,
+    targetBase: "main",
+    checkContained: async (sha) => sha === "cafebabe",
+  });
+  assert.equal(ev.state, "merged");
+  assert.equal(ev.verified, true);
+  assert.equal(ev.pr, 55);
+  assert.equal(calls.length, 2);
+});
+
+test("readIssueDelivery degrada a unknown (fail-closed) si gh falla", async () => {
+  const ev = await readIssueDelivery("o/r", 11, {
+    runGh: async () => {
+      throw new Error("API caída");
+    },
+  });
+  assert.equal(ev.state, "unknown");
+  assert.equal(deliverySatisfies(ev), false);
+});
+
+test("selectDeliveryTargets solo incluye issues referenciadas como dependencia", () => {
+  const issues = [
+    { number: 1, depends_on: [2] },
+    { number: 2, depends_on: [] },
+    { number: 3, depends_on: [] },
+  ];
+  assert.deepEqual(
+    selectDeliveryTargets(issues).map((i) => i.number),
+    [2],
+  );
+});
+
+test("refreshDeliveryEvidence persiste evidencia y cuenta por estado", async () => {
+  const state = {
+    issues: [
+      { number: 1, depends_on: [2] },
+      { number: 2, depends_on: [] },
+    ],
+  };
+  const runGh = async (args) => {
+    if (args[0] === "issue") {
+      return json({
+        state: "CLOSED",
+        stateReason: "completed",
+        closedByPullRequestsReferences: [{ number: 20 }],
+      });
+    }
+    return json({
+      number: 20,
+      state: "MERGED",
+      mergedAt: "2026-12-01T00:00:00Z",
+      baseRefName: "main",
+      mergeCommit: "abc1234",
+    });
+  };
+  const res = await refreshDeliveryEvidence(state, {
+    slug: "o/r",
+    runGh,
+    targetBase: "main",
+    checkContained: async () => true,
+    now: () => "2026-12-07T00:00:00Z",
+  });
+  assert.equal(res.checked, 1);
+  assert.equal(res.changed, 1);
+  assert.equal(res.tally.merged, 1);
+  assert.equal(state.issues[1].delivery.state, "merged");
+  assert.equal(state.issues[1].delivery.checked_at, "2026-12-07T00:00:00Z");
+  assert.equal(state.issues[0].delivery, undefined);
+});
+
+test("depSatisfied: la evidencia manda sobre la tarea local (#174)", () => {
+  const base = { tasks: [{ phase: "implement", status: "done", issue: { number: 2 } }] };
+  assert.equal(depSatisfied({ ...base, issues: [{ number: 2 }] }, 2), true);
+  assert.equal(
+    depSatisfied({ ...base, issues: [{ number: 2, delivery: { state: "waiting" } }] }, 2),
+    false,
+  );
+  assert.equal(
+    depSatisfied({ ...base, issues: [{ number: 2, delivery: { state: "blocked" } }] }, 2),
+    false,
+  );
+  assert.equal(
+    depSatisfied({ ...base, issues: [{ number: 2, delivery: { state: "merged" } }] }, 2),
+    true,
+  );
+  assert.equal(depSatisfied({ ...base, issues: [] }, 2), true);
+});
+
+test("DELIVERY_STATES es la lista cerrada de estados", () => {
+  assert.deepEqual([...DELIVERY_STATES].sort(), [
+    "blocked",
+    "failed",
+    "implemented",
+    "merged",
+    "unknown",
+    "waiting",
+  ]);
+});
+
+test("isNonCodeIssue detecta flag y etiquetas", () => {
+  assert.equal(isNonCodeIssue({ non_code: true }), true);
+  assert.equal(isNonCodeIssue({ labels: ["Documentation"] }), true);
+  assert.equal(isNonCodeIssue({ labels: [{ name: "docs" }] }), true);
+  assert.equal(isNonCodeIssue({ labels: ["bug"] }), false);
+  assert.equal(isNonCodeIssue(null), false);
+});
