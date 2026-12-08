@@ -886,8 +886,8 @@ function renderTreeView(state, doc) {
   const addNode = (issue, depth) => {
     const item = doc.createElement("div");
     item.className = `tree-node depth${Math.min(depth, 6)}`;
-    item.setAttribute("role", "treeitem");
-    item.setAttribute("aria-level", String(depth + 1));
+    item.setAttribute?.("role", "treeitem");
+    item.setAttribute?.("aria-level", String(depth + 1));
     const label = doc.createElement("span");
     label.textContent = `#${issue.number} ${issue.title ?? ""}`.trim();
     item.appendChild(label);
