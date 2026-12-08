@@ -38,6 +38,9 @@ export function unclaimedIssues(state) {
   return (state.issues || []).filter((issue) => {
     if (!issue.number) return false;
     if (isContainerType(issue.type)) return false;
+    // #174: una issue ya entregada (merge verificado) no se vuelve a reclamar,
+    // aunque el bookkeeping de la tarea se haya perdido (crash/restart).
+    if (issue.delivery?.state === "merged") return false;
     const task = latest.get(Number(issue.number));
     return !task || task.status === "failed";
   });
