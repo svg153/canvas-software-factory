@@ -46,6 +46,12 @@ import { validateTaskPrMapping, closingKeywordWarning } from "./lib/mapping.mjs"
 import { syncMainCheckout, isCommitInBase } from "./lib/git.mjs";
 import { claimableIssues, blockedIssues } from "./lib/graph.mjs";
 import { refreshDeliveryEvidence, isNonCodeIssue } from "./lib/delivery.mjs";
+import {
+  readPrReadiness,
+  planPrMerge,
+  planPrTrain,
+  planBehindRebase,
+} from "./lib/pr-readiness.mjs";
 import { startGuardError } from "./lib/actions.mjs";
 import {
   acquireClaim,
@@ -67,7 +73,7 @@ const isDryRun = () => flags("dry") !== undefined || flags("dry-run") !== undefi
 // La simulación SOLO existe donde está implementada (clon aislado). init/start/
 // pause/complete/status no la implementan: deben rechazar la bandera en vez de
 // ignorarla en silencio y mutar el estado igualmente.
-const DRY_COMMANDS = new Set(["next", "advance", "issues", "claim", "claims"]);
+const DRY_COMMANDS = new Set(["next", "advance", "issues", "claim", "claims", "prs"]);
 
 function need(state) {
   if (!state) {
@@ -1019,6 +1025,100 @@ async function cmdClaims() {
   console.log(JSON.stringify({ ok: true, claims }, null, 2));
 }
 
+async function cmdPrs() {
+  const state = need(await loadState(repoPath));
+  const slug = repoSlug(state);
+  const targetBase = state.base_branch || "main";
+  // Mapa PR → issue para ordenar el train por ola de dependencia.
+  const issueByPr = new Map();
+  for (const pr of state.prs || []) {
+    const t = (state.tasks || []).find((x) => x.id === pr.task_id);
+    const num = Number(t?.issue?.number ?? t?.meta?.issue?.number);
+    const issue = (state.issues || []).find((i) => Number(i.number) === num);
+    if (issue) issueByPr.set(Number(pr.number), issue);
+  }
+  const train = planPrTrain(state.prs || [], { issueByPr });
+  const out = [];
+  for (const item of train) {
+    let readiness = { state: item.status === "open" ? "unknown" : item.status, reason: null };
+    if (item.status === "open" && !isDryRun()) {
+      readiness = await readPrReadiness(slug, item.number, { runGh: gh, targetBase });
+    }
+    const merge = planPrMerge(
+      { ...readiness, pr: item.number },
+      { autoMerge: state.auto_merge === true },
+    );
+    out.push({
+      ...item,
+      readiness: readiness.state,
+      reason: readiness.reason ?? null,
+      checks: readiness.checks ?? null,
+      merge: merge.allowed
+        ? { allowed: true, mode: merge.mode, args: ["gh", ...merge.args] }
+        : { allowed: false, reason: merge.reason },
+      rebase: planBehindRebase(readiness),
+    });
+  }
+  console.log(JSON.stringify({ ok: true, target_base: targetBase, train: out }, null, 2));
+}
+
+// #177: merge de un PR con política explícita. Por defecto NO ejecuta: muestra
+// el plan y exige --yes (manual) o --auto (auto-merge nativo opt-in). Nunca pasa
+// --admin ni --no-verify: las reglas del repo son autoritativas.
+async function cmdMerge() {
+  const target = rest.find((a) => !a.startsWith("--"));
+  if (!target) {
+    console.error(
+      "uso: node sf.mjs merge <repo> <pr> [--yes] [--auto] [--squash|--rebase] [--no-delete-branch]",
+    );
+    process.exit(2);
+  }
+  const number = Number(String(target).replace(/^.*\/pull\//, ""));
+  if (!Number.isInteger(number) || number < 1) {
+    console.error(`número de PR inválido: ${target}`);
+    process.exit(1);
+  }
+  const state = need(await loadState(repoPath));
+  const slug = repoSlug(state);
+  const targetBase = state.base_branch || "main";
+  const readiness = await readPrReadiness(slug, number, { runGh: gh, targetBase });
+  const auto = flags("auto") !== undefined || state.auto_merge === true;
+  const method = flags("squash") ? "squash" : flags("rebase") ? "rebase" : "merge";
+  const deleteBranch = flags("no-delete-branch") === undefined;
+  const plan = planPrMerge({ ...readiness, pr: number }, { autoMerge: auto, method, deleteBranch });
+  if (!plan.allowed) {
+    console.error(`merge rechazado: ${plan.reason}`);
+    process.exitCode = 1;
+    return;
+  }
+  const confirmed = flags("yes") !== undefined || flags("auto") !== undefined;
+  if (!confirmed) {
+    console.log(
+      JSON.stringify(
+        {
+          ok: true,
+          dry_run: true,
+          readiness: readiness.state,
+          would_run: ["gh", ...plan.args],
+          hint: "añade --yes (merge manual) o --auto (auto-merge nativo) para ejecutar",
+        },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
+  await gh(plan.args);
+  const sync = await syncPrStatuses(repoPath);
+  console.log(
+    JSON.stringify(
+      { ok: true, merged: number, mode: plan.mode, statuses_updated: sync.updated },
+      null,
+      2,
+    ),
+  );
+}
+
 async function main() {
   // Rechazo explícito ANTES de cualquier escritura: un comando sin previsualización
   // real no puede fingir que simula (antes start/pause/init/complete ignoraban la
@@ -1051,6 +1151,10 @@ async function main() {
       return cmdComplete();
     case "pr":
       return cmdPr();
+    case "prs":
+      return cmdPrs();
+    case "merge":
+      return cmdMerge();
     case "start":
       return cmdSetStatus("running");
     case "pause":
