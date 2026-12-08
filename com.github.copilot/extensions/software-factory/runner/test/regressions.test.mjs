@@ -259,14 +259,17 @@ test("#88: initRunnerArgs añade --force solo cuando input.force", () => {
   ]);
 });
 
-test("#88: /action difunde code y message de errores con .code propio", async (t) => {
+test("#88: /action difunde code y message de errores intencionales (ownCode)", async (t) => {
   const server = createFactoryServer({
     extensionDir,
     defaultRepo: () => "C:\\session\\workspace",
     readState: async () => null,
     ensureWatch() {},
     applyAction: async () => {
-      throw Object.assign(new Error("boom detalle del runner"), { code: "sf_init_fallo" });
+      throw Object.assign(new Error("boom detalle del runner"), {
+        code: "sf_init_fallo",
+        ownCode: true,
+      });
     },
     subscribe() {},
   });
