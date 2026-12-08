@@ -29,9 +29,12 @@ en `<repo>/.software-factory/state.json`. Tú eres el **motor cognitivo**: ejecu
      con `<repo>/.software-factory/issues-draft.json` y resuelve las dependencias
      (`depends_on`) a números reales guardando el grafo en `state.issues`. NO la trabajes tú.
      Si el Project pertenece a un owner distinto del repo, inicializa con `--project-owner <owner>`.
-   - `implement` se emite **por olas de dependencias**: `next` solo te da las issues
-     *reclamables* (todas sus dependencias ya completadas); las bloqueadas aparecen en
-     el array `blocked` del JSON. No adelantás trabajo de olas futuras.
+   - `implement` se emite **por olas de dependencias** y con **WIP=1 (merge-first)**:
+     `next` te da UNA issue reclamable a la vez; el resto (incluidas las de olas futuras)
+     aparece en `blocked`. No adelantés trabajo: la siguiente issue no se programa hasta
+     que la actual esté **entregada**. Una dependencia solo cuenta como cumplida cuando su
+     PR está **mergeado en la base objetivo y verificado** (#174); una tarea local `done`
+     no libera dependientes.
    - Tras `review`, el runner abre el siguiente round o termina (`max_rounds`).
 5. Nunca saltes `grill`: el plan debe autocrítica antes de crear issues.
 6. **Board GitHub**: si el repo no tiene Project, el canvas (o `sf.mjs` vía acción
@@ -57,14 +60,20 @@ en `<repo>/.software-factory/state.json`. Tú eres el **motor cognitivo**: ejecu
 - **discover**: 10 debilidades priorizadas con evidencia archivo:línea. Rápido, sin edits.
   Si `state.inventory` existe (ingesta previa), ten en cuenta el trabajo abierto: prioriza
   cerrar/avanzar PRs sin revisar e issues a medio hacer además de las nuevas debilidades.
-- **plan**: estilo GSD (Goal → Spec → Deliverables), olas wave1 quick wins / wave2 estructural /
+- **plan**: estilo GSD (Goal → Spec → Deliverables) **a nivel roadmap**, no por lotes de
+  implementación: epic → fase → hoja. olas wave1 quick wins / wave2 estructural /
   wave3 deuda+seguridad. 6–12 issues en el draft JSON, criterios de aceptación medibles.
   Cada issue del draft lleva `id` (slug único, p. ej. `w1-auth`) y `depends_on` (lista de
   `id`s de issues que deben implementarse ANTES; usa `[]` si no hay dependencias). Modela
   el grafo de verdad: shared modules/migraciones van antes que sus consumidores; así la
   implementación será por olas y sin conflictos de merge en cascada.
+  **Replan incremental**: al continuar un repo a medias, planifica solo lo que FALTA.
+  La jerarquía se materializa primero y las aristas después; el orden se previsualiza
+  (`sf next --dry` incluye `planning_preview`) antes de arrancar. Honra el corte de
+  semillas (`seedsAfterCutoff`): una idea añadida a mitad de round espera al próximo plan.
   Con `state.inventory`, NO dupliques títulos de issues ya abiertas; para continuar una issue
   existente añade su `number` real al ítem del draft (la fase issues la adopta sin recrearla).
+  Las dependencias externas se reportan como bloqueo: no se auto-adoptan ni cambian de prioridad.
   Si hay **semillas de usuario pendientes** (`state.seeds` con `status:"new"`), el work order
   las lista: descompón CADA idea en 1 o más issues del draft con label `user-idea` y campos
   extra `origin:"user"` + `seed_id` (prioritarias sobre la auditoría). El runner marca la semilla
@@ -76,11 +85,12 @@ en `<repo>/.software-factory/state.json`. Tú eres el **motor cognitivo**: ejecu
   orden topológico coherente con las olas del plan. Las issues
   `user-idea` se trían con el mismo criterio que las de auditoría: **pueden pasar o tacharse**,
   no tienen pase automático. El runner marca `planned → triaged` al cerrar la fase.
-- **implement**: SOLO las issues que el runner te entregue (están en orden por olas de
-  dependencias; las que bloquean no aparecen hasta que sus dependencias terminen).
-  Una rama `task/issue-<n>` por issue, PR con `Closes #n`, gates de
-  build/lint/tests del repo pasando. Si una dependencia aún no está en la rama base,
-  apila tu rama sobre `origin/task/issue-<dep>` y déjalo constado en la descripción del PR.
+- **implement**: SOLO la issue que el runner te entregue (WIP=1 merge-first; las
+  bloqueadas no aparecen). Una rama `task/issue-<n>` **desde la base objetivo refrescada**
+  por issue (NO apiles PRs por defecto), PR con `Closes #n`, gates de
+  build/lint/tests del repo pasando. Tras abrir el PR, regístralo con `sf pr`.
+  El merge es manual por defecto (o auto-merge nativo opt-in, nunca `--admin`);
+  `sf prs` muestra readiness y el orden del PR train.
 - **review**: subagente code-review + security-review sobre los PRs del round; añade
   nuevas oportunidades al draft para el siguiente round; veredicto SÍ/NO continuar.
 

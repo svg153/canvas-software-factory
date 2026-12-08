@@ -52,6 +52,7 @@ import {
   planPrTrain,
   planBehindRebase,
 } from "./lib/pr-readiness.mjs";
+import { previewPlanOrder } from "./lib/planning.mjs";
 import { startGuardError } from "./lib/actions.mjs";
 import {
   acquireClaim,
@@ -512,6 +513,8 @@ async function cmdNext() {
   const open = openTasks(state);
   const failedNow = failedTasks(state).map((f) => ({ id: f.id, title: f.title }));
   const base = { dry_run: dry, ...(advancePreview ? { advance: advancePreview } : {}) };
+  // #178: previsualización del orden roadmap en simulación (no muta nada).
+  if (dry && state.phase === "implement") base.planning_preview = previewPlanOrder(state);
   if (state.phase === "implement" && state.status === "running") {
     const blockedNow = blockedIssues(state).map((b) => ({
       number: b.number,

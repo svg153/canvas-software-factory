@@ -35,6 +35,23 @@ repetir, y cómo cerrar la sesión.
 
 Para cada tarea de `next`: trabajar → escribir `result_file` → `complete`. En orden, sin saltar.
 
+> **Mecánica vigente (round 4 Graph-first)**
+> - **WIP=1 merge-first (#176)**: `next` emite UNA sola issue de implement; la siguiente no
+>   se programa hasta que la actual esté mergeada (o con disposición autorizada registrada).
+>   `wip_limit` es opt-in; el default es 1. Las tareas de feedback de PRs abiertos sí fluyen.
+> - **Entrega verificada (#174)**: una dependencia solo se libera con un PR que cierra la
+>   issue, mergeado en la base objetivo e integrado (`git merge-base --is-ancestor`).
+>   `issue.delivery.state` ∈ `unknown|blocked|implemented|waiting|merged|failed`; solo
+>   `merged` libera. API caída ⇒ `unknown` ⇒ bloquea (fail-closed).
+> - **PR readiness + merge (#177)**: `sf prs <repo>` lista el PR train en orden de
+>   dependencia con readiness y plan de merge; `sf merge <repo> <pr>` NO ejecuta sin
+>   `--yes`/`--auto` y nunca usa `--admin`/`--no-verify`.
+> - **Plan a nivel roadmap (#178)**: `sf next --dry` incluye `planning_preview` (orden,
+>   olas y motivos de bloqueo). Replanifica solo lo que falta; no dupliques issues.
+> - **Tipos nativos (#173)**: solo con `state.config.graphFirstIssueTypes` o
+>   `SF_GRAPH_FIRST_ISSUE_TYPES` + capability `issueTypes` confirmada; sin flag es NOOP.
+> - **Relaciones (#175)**: `relates_to`/`duplicate` son informativas; nunca alteran el DAG.
+
 - **discover**: auditoría con evidencia `archivo:línea`, sin edits. Si hay
   `state.inventory` (intake previo), prioriza cerrar lo abierto y NO propongas recrear lo
   que ya existe.
