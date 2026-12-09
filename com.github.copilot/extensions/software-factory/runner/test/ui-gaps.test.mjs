@@ -620,6 +620,21 @@ test("app.mjs: la línea pre-flight describe las consecuencias del arranque", as
 
 // --- #98 ronda 2: persistencia, atajos, filtro, progreso, log -----------------
 
+test("app.mjs: el pre-flight refleja la carpeta que resuelve el servidor (sin ?repo=)", async () => {
+  // Escala/UX: sin ?repo= el servidor resuelve la carpeta y la devuelve en
+  // state.repo_path. El aviso pedía una carpeta ya asignada (contradicción + ruido).
+  const { els } = await runApp({
+    search: "",
+    state: { status: "running", phase: "plan", repo_path: "C:\\repo" },
+  });
+  assert.doesNotMatch(els.preFlight.textContent, /Asigna la carpeta/);
+  assert.match(els.preFlight.textContent, /Al arrancar se crearán issues y PRs/);
+  // Los inputs de configuración no deben volver a pedir la carpeta.
+  els.ghrepo.value = "o/r";
+  els.ghrepo.oninput();
+  assert.doesNotMatch(els.preFlight.textContent, /Asigna la carpeta/);
+});
+
 test("#98: atajos 1-4 cambian de pestaña y se ignoran mientras se teclea", async () => {
   const { els, docHandlers } = await runApp({ search: "?repo=C%3A%5Cx" });
   docHandlers.keydown({ key: "3", target: {} });

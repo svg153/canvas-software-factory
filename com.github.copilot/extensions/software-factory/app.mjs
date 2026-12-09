@@ -2,6 +2,9 @@ import { createInitPayload, renderGithub, renderState, routeWithRepo } from "/ui
 
 const params = new URLSearchParams(location.search);
 let repo = params.get("repo") || "";
+// Carpeta resuelta por el servidor cuando la URL no trae ?repo= (cwd de la sesión o
+// --repo). Se usa solo para el aviso pre-flight; las peticiones siguen sin parámetro.
+let serverRepoPath = "";
 let events = null;
 let sseDown = false;
 let loadSeq = 0;
@@ -230,7 +233,10 @@ function parseRounds(raw) {
 
 function updatePreFlight() {
   const el = document.getElementById("preFlight");
-  if (!repo) {
+  // Sin ?repo= el servidor resuelve la carpeta (cwd de la sesión o --repo) y la
+  // devuelve en state.repo_path. Antes el aviso seguía pidiendo una carpeta ya
+  // asignada; ahora refleja la ruta realmente en uso.
+  if (!repo && !serverRepoPath) {
     el.textContent = "Asigna la carpeta del workspace para habilitar el arranque de la fábrica.";
     return;
   }
@@ -520,7 +526,9 @@ async function loadRepo() {
   ).json();
   if (seq !== loadSeq) return null;
   if (state.error) throw new Error(state.error);
+  serverRepoPath = state.repo_path || state.repo || "";
   showRepoPath(state.repo_path || state.repo || repo);
+  updatePreFlight();
   const current = state.status === "missing" ? null : state;
   lastState = current;
   renderAll();
