@@ -124,6 +124,13 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Fixed
 
+- **Pestañas sin semántica ARIA (#325)**: `#tabs` y `#docktabs` declaraban `role="tablist"`
+  pero sus botones no eran `role="tab"`: un lector de pantalla anunciaba «pestañas» sin
+  ninguna, sin estado de selección ni relación con el panel, y el tabset solo era navegable
+  con los atajos 1–5. Ahora los 8 botones declaran `role="tab"`, `id`, `aria-controls`,
+  `aria-selected` y roving `tabindex`; los 8 paneles son `role="tabpanel"` con
+  `aria-labelledby`, y `←`/`→`/`Home`/`End` cambian de pestaña con activación automática.
+
 - **Aviso pre-flight contradiciendo la carpeta asignada (#323)**: con el servidor lanzado con
   `--repo` (o abierto sin `?repo=`), la cabecera mostraba `Carpeta local: …` mientras el aviso
   superior seguía pidiendo «Asigna la carpeta del workspace…». `repo` solo se asignaba en
