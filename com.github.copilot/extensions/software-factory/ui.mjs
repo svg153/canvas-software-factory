@@ -557,15 +557,20 @@ function renderDecisionQueue(state, doc, closedNumbers = null) {
       desc: `Fase ${String(task.phase ?? "—")}. Revisa el log y arranca de nuevo para reencolar.`,
     });
   }
+  // Escala/prioridad: «bloqueado por dependencia» no es una decisión humana — se
+  // libera sola cuando se entrega el bloqueador. Antes generaba una tarjeta por issue
+  // (180 en un repo de 500, ocupando toda la cola) y enterraba las decisiones reales.
   const blocked = blockedIssues(state || {});
-  for (const issue of blocked) {
-    const waiting = asDepList(issue.depends_on).filter((d) => !depSatisfied(state || {}, d));
+  if (blocked.length) {
+    const sample = blocked
+      .slice(0, 3)
+      .map((i) => `#${Number(i.number)}`)
+      .join(", ");
     cards.push({
       kind: "secondary",
-      pill: `Bloqueado · Wave ${Number(issue.wave ?? 0)}`,
-      title: `#${Number(issue.number)} ${String(issue.title ?? "")}`,
-      desc: `Espera a ${waiting.map((d) => `#${Number(d)}`).join(", ") || "sus dependencias"} antes de implementarse.`,
-      url: issue.url,
+      pill: `Bloqueado · ${blocked.length} issue(s)`,
+      title: `${blocked.length} issue(s) esperan a sus dependencias`,
+      desc: `Se liberan solas al entregarse (${sample}${blocked.length > 3 ? ", …" : ""}). Detalle por ola en «Olas y merge».`,
     });
   }
   const closed = closedNumbers || new Set();

@@ -644,6 +644,32 @@ test("a11y: las barras de pestañas exponen un tabset ARIA válido (#325)", () =
   }
 });
 
+test("escala: la cola de decisiones agrega las bloqueadas y no entierra las reales", () => {
+  const doc = fakeDoc();
+  doc.createElementNS = (_ns, tag) => Object.assign(new El(tag), { attrs: {}, setAttribute() {} });
+  renderState(
+    {
+      issues: [
+        { number: 1, title: "A", wave: 0 },
+        { number: 2, title: "B", wave: 1, depends_on: [1] },
+        { number: 3, title: "C", wave: 1, depends_on: [1] },
+      ],
+      tasks: [{ id: "t1", title: "Tarea rota", status: "failed", phase: "implement" }],
+    },
+    doc,
+  );
+  const cards = doc.els.decisionQueue.children.filter((c) =>
+    String(c.className).includes("decision-card"),
+  );
+  // Antes: una tarjeta por issue bloqueada (180 en un repo de 500) ocupaba la cola
+  // entera y las decisiones reales quedaban fuera de la ventana de 8.
+  assert.equal(cards.length, 2, "fallo + bloqueo agregado");
+  assert.match(cards[0].textContent, /Fallido/);
+  assert.match(cards[1].textContent, /Bloqueado · 2 issue\(s\)/);
+  assert.match(cards[1].textContent, /2 issue\(s\) esperan a sus dependencias/);
+  assert.doesNotMatch(cards[1].textContent, /#2 /, "no se listan una por una");
+});
+
 // --- #98 ronda 2: persistencia, atajos, filtro, progreso, log -----------------
 
 test("app.mjs: el pre-flight refleja la carpeta que resuelve el servidor (sin ?repo=)", async () => {

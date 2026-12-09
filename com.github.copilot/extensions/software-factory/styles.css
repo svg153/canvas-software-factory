@@ -981,7 +981,16 @@ input:focus {
 .ingest-actions { display: flex; gap: var(--g-sm); justify-content: flex-end; margin-top: var(--g-md); }
 
 /* Centro: cola de decisión y ejecución */
-.decision-queue { display: flex; flex-direction: column; gap: var(--g-sm); }
+/* Redistribución: 8 tarjetas apiladas ocupaban ~950 px de alto y empujaban el pipeline
+   y las tareas fuera de la primera pantalla. En rejilla adaptable caben 2–3 por fila. */
+.decision-queue {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
+  gap: var(--g-sm);
+  align-items: start;
+}
+.decision-queue > .empty,
+.decision-queue > .decision-more { grid-column: 1 / -1; }
 .decision-card { background: var(--c-surf-low); border-radius: var(--radius-lg); padding: var(--g-md) var(--g-lg); border: 1px solid var(--c-outline-variant); display: flex; flex-direction: column; gap: var(--g-xs); }
 .decision-card.decision-tertiary { border-color: color-mix(in srgb, var(--c-tertiary) 50%, transparent); }
 .decision-card.decision-secondary { border-color: color-mix(in srgb, var(--c-secondary) 50%, transparent); }
