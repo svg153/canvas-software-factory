@@ -313,13 +313,30 @@ export function deriveBoard(state, closedNumbers) {
 
 // Layout del DAG por olas (movido desde ui.mjs, R3/#105): fila = wave, de arriba a
 // abajo. Coordenadas listas para SVG; la UI solo las dibuja.
-export function graphLayout(state) {
+// Escala: cuántas columnas caben en el ancho disponible sin provocar scroll
+// horizontal (el texto de los nodos se mantiene a tamaño legible en vez de escalar).
+export function colsForWidth(
+  availableWidth,
+  { maxCols = 8, nodeW = 170, gapX = 30, pad = 20 } = {},
+) {
+  const usable = Number(availableWidth) - pad * 2 + gapX;
+  const n = Math.floor(usable / (nodeW + gapX));
+  if (!Number.isFinite(n) || n < 1) return 1;
+  return Math.min(maxCols, n);
+}
+
+export function graphLayout(state, { maxCols = 8 } = {}) {
   const issues = (state?.issues || []).filter((i) => Number.isFinite(Number(i.number)));
   const nodeW = 170,
     nodeH = 46,
     gapX = 30,
     gapY = 90,
     pad = 20;
+  // Escala: una ola con muchos nodos (habitual cuando hay tareas independientes)
+  // se envolvía en una fila única y el SVG medía decenas de miles de píxeles
+  // (500 issues → 100.010 px, inusable). Ahora cada ola se envuelve en filas de
+  // como máximo `maxCols` nodos, acotando el ancho del lienzo.
+  const cols = Number.isInteger(maxCols) && maxCols > 0 ? maxCols : 8;
   const byWave = new Map();
   for (const i of issues) {
     const w = Number(i.wave ?? 0);
@@ -329,18 +346,22 @@ export function graphLayout(state) {
   const waves = [...byWave.keys()].sort((a, b) => a - b);
   const nodes = new Map();
   let widest = 0;
+  let rowCursor = 0; // fila global acumulada entre olas
   for (const w of waves) {
     const list = byWave.get(w).sort((a, b) => Number(a.number) - Number(b.number));
-    widest = Math.max(widest, list.length);
-    list.forEach((i, col) => {
+    widest = Math.max(widest, Math.min(list.length, cols));
+    list.forEach((i, index) => {
+      const col = index % cols;
+      const rowInWave = Math.floor(index / cols);
       nodes.set(Number(i.number), {
         number: Number(i.number),
         title: String(i.title ?? ""),
         wave: w,
         x: pad + col * (nodeW + gapX),
-        y: pad + waves.indexOf(w) * (nodeH + gapY),
+        y: pad + (rowCursor + rowInWave) * (nodeH + gapY),
       });
     });
+    rowCursor += Math.max(1, Math.ceil(list.length / cols));
   }
   const edges = [];
   for (const i of issues) {
@@ -355,8 +376,9 @@ export function graphLayout(state) {
     edges,
     nodeW,
     nodeH,
+    maxCols: cols,
     width: pad * 2 + Math.max(1, widest) * nodeW + Math.max(0, widest - 1) * gapX,
-    height: pad * 2 + Math.max(1, waves.length) * nodeH + Math.max(0, waves.length - 1) * gapY,
+    height: pad * 2 + Math.max(1, rowCursor) * nodeH + Math.max(0, rowCursor - 1) * gapY,
     waves: waves.length,
   };
 }

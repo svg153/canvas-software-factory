@@ -13,6 +13,10 @@ const STORE_PREFIX = "sf.";
 // Vistas principales (Pipeline/Ideas) + paneles del dock. selectTab conmuta todos.
 const TAB_NAMES = ["pipeline", "ideas", "board", "graph", "order", "github", "intake", "log"];
 const DOCK_TABS = new Set(["board", "graph", "order", "github", "intake", "log"]);
+// Estado del dock: se declara arriba porque renderAll() (definido abajo) lo consulta
+// para recalcular el alto disponible del panel expandido.
+let dockOpen = false;
+let activeTabName = "pipeline";
 
 // Persistencia defensiva: sin localStorage (modo privado, tests) todo es no-op.
 function storeGet(key) {
@@ -57,6 +61,10 @@ function renderAll() {
     showRenderError(error);
   } finally {
     restoreFocusKey(focusKey);
+    // El alto disponible del dock depende del layout (drawer de ajustes, pestaña
+    // principal oculta, resize): se recalcula tras cada render para que el panel
+    // expandido no quede anclado a una medida antigua.
+    if (dockOpen) syncDockTop();
   }
 }
 
@@ -200,6 +208,8 @@ function setStartCard(collapsed) {
   toggle.textContent = collapsed ? "Ajustes" : "Ocultar ajustes";
   toggle.ariaExpanded = String(!collapsed);
   storeSet("startCard", collapsed ? "1" : "0");
+  // El drawer empuja la fila de pestañas: el dock anclado debe recalcular su alto.
+  syncDockTop();
 }
 
 function roundsOrDefault(raw) {
@@ -334,16 +344,45 @@ document.getElementById("syncBoardBtn").onclick = async () => {
 // Pestañas: vistas principales (Pipeline/Ideas) + paneles del dock plegable.
 const tabButtons = [...(document.getElementById("tabs")?.children || [])];
 const dockButtons = [...(document.getElementById("docktabs")?.children || [])];
-let dockOpen = false;
+
+// El dock es un panel flotante anclado arriba por debajo de la fila de pestañas, así
+// que su alto disponible depende del layout real y no de un valor fijo.
+function syncDockTop() {
+  const row = document.querySelector(".tabrow");
+  const dock = document.getElementById("dock");
+  if (!row || !dock?.style?.setProperty) return;
+  const top = (row.offsetTop || 0) + (row.offsetHeight || 0) + 8;
+  dock.style.setProperty("--dock-top", `${top}px`);
+}
 
 function setDock(open) {
   dockOpen = open;
   const dock = document.getElementById("dock");
-  if (dock) dock.className = `dock${open ? "" : " closed"}`;
+  if (dock?.classList) {
+    dock.classList.toggle("closed", !open);
+    // Escala/UX: solo hay panel si la pestaña activa es del dock. Sin esto, abrir el
+    // dock estando en «Centro» dejaba una caja vacía flotando sobre el contenido.
+    const panel = open && DOCK_TABS.has(activeTabName);
+    dock.classList.toggle("panel-open", panel);
+    // Con una pestaña del dock activa la zona principal queda vacía: el panel ocupa
+    // ese alto (antes se perdían ~380px y el contenido se limitaba a 60vh).
+    dock.classList.toggle("expanded", panel);
+  }
+  if (dock?.style?.setProperty && open) syncDockTop();
   document.getElementById("dockToggle")?.setAttribute?.("aria-expanded", String(open));
 }
 
-document.getElementById("dockToggle").onclick = () => setDock(!dockOpen);
+document.getElementById("dockToggle").onclick = () => {
+  // En una vista principal el dock no tiene panel propio: abrirlo cambia a su última
+  // pestaña en vez de mostrar un hueco.
+  if (!DOCK_TABS.has(activeTabName)) return selectTab(storeGet("docktab") || "order");
+  setDock(!dockOpen);
+};
+
+if (typeof window !== "undefined" && window.addEventListener)
+  window.addEventListener("resize", () => {
+    if (dockOpen) syncDockTop();
+  });
 
 // #179: el árbol de épicas comparte panel con el DAG; el botón lo muestra/oculta.
 {
@@ -359,13 +398,21 @@ document.getElementById("dockToggle").onclick = () => setDock(!dockOpen);
 }
 
 function selectTab(name, { user = true } = {}) {
+  activeTabName = name;
   for (const btn of [...tabButtons, ...dockButtons])
     btn.classList.toggle("active", btn.dataset.tab === name);
   for (const id of TAB_NAMES) {
     const section = document.getElementById(`tab-${id}`);
     if (section) section.hidden = id !== name;
   }
-  if (DOCK_TABS.has(name)) setDock(true);
+  const inDock = DOCK_TABS.has(name);
+  // Sin pestaña principal activa el <main> quedaría vacío reservando su flex:1.
+  const views = document.getElementById("views");
+  if (views) views.hidden = inDock;
+  if (inDock) {
+    if (user) storeSet("docktab", name);
+    setDock(true);
+  } else setDock(dockOpen);
   if (user) {
     storeSet("tab", name);
     try {
