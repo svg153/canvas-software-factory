@@ -127,10 +127,10 @@
      ═══════════════════════════════════════════════════ -->
 <div class="tabrow">
   <div class="tabs" id="tabs" role="tablist" aria-label="Vistas principales">
-    <button class="tab active" data-tab="pipeline" type="button" aria-keyshortcuts="1">
+    <button class="tab active" data-tab="pipeline" type="button" role="tab" id="tabbtn-pipeline" aria-controls="tab-pipeline" aria-selected="true" tabindex="0" aria-keyshortcuts="1">
       <span class="material-symbols-outlined tab-icon" aria-hidden="true">inbox</span>Centro<kbd>1</kbd>
     </button>
-    <button class="tab" data-tab="ideas" type="button" aria-keyshortcuts="5">
+    <button class="tab" data-tab="ideas" type="button" role="tab" id="tabbtn-ideas" aria-controls="tab-ideas" aria-selected="false" tabindex="-1" aria-keyshortcuts="5">
       <span class="material-symbols-outlined tab-icon" aria-hidden="true">checklist</span>Por Issue<kbd>5</kbd>
     </button>
   </div>
@@ -149,7 +149,7 @@
   <!-- Escala/robustez: si una vista no puede pintarse (estado mal formado),
        app.mjs muestra aquí un aviso en vez de dejar el panel en blanco. -->
   <div id="renderError" class="render-error" role="alert" hidden></div>
-  <section id="tab-pipeline">
+  <section id="tab-pipeline" role="tabpanel" aria-labelledby="tabbtn-pipeline">
     <!-- Centro de decisiones -->
     <section class="panel decision-queue" id="decisionQueue" aria-label="Decisiones requeridas"></section>
     <!-- Tareas en ejecución -->
@@ -177,7 +177,7 @@
   </section>
 
   <!-- ── TAB: Por Issue (master-detail) ── -->
-  <section id="tab-ideas" hidden>
+  <section id="tab-ideas" role="tabpanel" aria-labelledby="tabbtn-ideas" hidden>
     <!-- Quick idea capture (existing IDs preserved) -->
     <section class="panel" role="region" aria-label="Nueva idea">
       <h2 class="panel-h">
@@ -216,28 +216,28 @@
       <span class="material-symbols-outlined" aria-hidden="true">expand_less</span>
     </button>
     <div class="docktabs" id="docktabs" role="tablist" aria-label="Paneles del dock">
-      <button class="docktab" data-tab="graph" type="button" aria-keyshortcuts="3">
+      <button class="docktab" data-tab="graph" type="button" role="tab" id="tabbtn-graph" aria-controls="tab-graph" aria-selected="false" tabindex="-1" aria-keyshortcuts="3">
         <span class="material-symbols-outlined tab-icon" aria-hidden="true">account_tree</span>Grafo<kbd>3</kbd>
       </button>
-      <button class="docktab" data-tab="board" type="button" aria-keyshortcuts="2">
+      <button class="docktab" data-tab="board" type="button" role="tab" id="tabbtn-board" aria-controls="tab-board" aria-selected="false" tabindex="-1" aria-keyshortcuts="2">
         <span class="material-symbols-outlined tab-icon" aria-hidden="true">view_kanban</span>Estados<kbd>2</kbd>
       </button>
-      <button class="docktab" data-tab="order" type="button" aria-keyshortcuts="4">
+      <button class="docktab" data-tab="order" type="button" role="tab" id="tabbtn-order" aria-controls="tab-order" aria-selected="false" tabindex="-1" aria-keyshortcuts="4">
         <span class="material-symbols-outlined tab-icon" aria-hidden="true">merge_type</span>Olas y merge<kbd>4</kbd>
       </button>
-      <button class="docktab" data-tab="github" type="button">
+      <button class="docktab" data-tab="github" type="button" role="tab" id="tabbtn-github" aria-controls="tab-github" aria-selected="false" tabindex="-1">
         <span class="material-symbols-outlined tab-icon" aria-hidden="true">hub</span>GitHub
       </button>
-      <button class="docktab" data-tab="intake" type="button">
+      <button class="docktab" data-tab="intake" type="button" role="tab" id="tabbtn-intake" aria-controls="tab-intake" aria-selected="false" tabindex="-1">
         <span class="material-symbols-outlined tab-icon" aria-hidden="true">download</span>Intake
       </button>
-      <button class="docktab" data-tab="log" type="button">
+      <button class="docktab" data-tab="log" type="button" role="tab" id="tabbtn-log" aria-controls="tab-log" aria-selected="false" tabindex="-1">
         <span class="material-symbols-outlined tab-icon" aria-hidden="true">terminal</span>Log
       </button>
     </div>
   </div>
   <div id="dock-body">
-    <section id="tab-board" hidden>
+    <section id="tab-board" role="tabpanel" aria-labelledby="tabbtn-board" hidden>
       <section class="panel" role="region" aria-label="Tablero kanban">
         <h2 class="panel-h">
           <span class="material-symbols-outlined tab-icon" aria-hidden="true">view_kanban</span>Estados en GitHub
@@ -247,7 +247,7 @@
         <div id="board" class="board"></div>
       </section>
     </section>
-    <section id="tab-graph" hidden>
+    <section id="tab-graph" role="tabpanel" aria-labelledby="tabbtn-graph" hidden>
       <section class="panel graph-toolbar" role="region" aria-label="Grafo de dependencias">
         <h2 class="panel-h">
           <span class="material-symbols-outlined tab-icon" aria-hidden="true">account_tree</span>Grafo DAG por olas
@@ -273,7 +273,7 @@
         <p class="hint">Selecciona un nodo del grafo para ver sus dependencias y qué desbloquea.</p>
       </section>
     </section>
-    <section id="tab-order" hidden>
+    <section id="tab-order" role="tabpanel" aria-labelledby="tabbtn-order" hidden>
       <section class="panel" role="region" aria-label="Olas de implementación">
         <h2 class="panel-h">
           <span class="material-symbols-outlined tab-icon" aria-hidden="true">waves</span>Swimlanes por olas
@@ -289,7 +289,7 @@
         <div id="order" class="order"></div>
       </section>
     </section>
-    <section id="tab-github" hidden>
+    <section id="tab-github" role="tabpanel" aria-labelledby="tabbtn-github" hidden>
       <section class="panel" role="region" aria-label="Estado de GitHub">
         <h2 class="panel-h">
           <span class="material-symbols-outlined tab-icon" aria-hidden="true">hub</span>Estado de GitHub
@@ -301,7 +301,7 @@
         </div>
       </section>
     </section>
-    <section id="tab-intake" hidden>
+    <section id="tab-intake" role="tabpanel" aria-labelledby="tabbtn-intake" hidden>
       <section class="panel" role="region" aria-label="Ingesta del repo">
         <h2 class="panel-h">
           <span class="material-symbols-outlined tab-icon" aria-hidden="true">download</span>Inventario del repo
@@ -310,7 +310,7 @@
         <div id="inventory"></div>
       </section>
     </section>
-    <section id="tab-log" hidden>
+    <section id="tab-log" role="tabpanel" aria-labelledby="tabbtn-log" hidden>
       <div class="loghead">
         <h2 class="panel-h">Log de actividad
           <button class="btn btn-secondary mini" id="clearLogBtn">Limpiar</button>

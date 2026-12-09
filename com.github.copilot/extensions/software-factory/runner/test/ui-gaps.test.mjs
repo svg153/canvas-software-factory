@@ -618,6 +618,32 @@ test("app.mjs: la línea pre-flight describe las consecuencias del arranque", as
   assert.match(els.preFlight.textContent, /se crearán issues y PRs en o\/r, hasta 3 rounds/);
 });
 
+test("a11y: las barras de pestañas exponen un tabset ARIA válido (#325)", () => {
+  const html = read("index.html");
+  const attrsOf = (tag) =>
+    Object.fromEntries([...tag.matchAll(/([a-z-]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+  const tabs = [...html.matchAll(/<button[^>]*data-tab="([a-z]+)"[^>]*>/g)].map((m) => ({
+    name: m[1],
+    attrs: attrsOf(m[0]),
+  }));
+  assert.equal(tabs.length, 8, `esperaba 8 pestañas (2 principales + 6 del dock)`);
+  for (const { name, attrs } of tabs) {
+    assert.equal(attrs.role, "tab", `la pestaña ${name} no declara role="tab"`);
+    assert.equal(attrs.id, `tabbtn-${name}`, `la pestaña ${name} necesita id estable`);
+    assert.equal(attrs["aria-controls"], `tab-${name}`, `${name} no apunta a su panel`);
+    assert.ok(
+      ["true", "false"].includes(attrs["aria-selected"]),
+      `${name} no declara aria-selected`,
+    );
+    assert.ok(["0", "-1"].includes(attrs.tabindex), `${name} necesita roving tabindex`);
+    const panel = html.match(new RegExp(`<section[^>]*id="tab-${name}"[^>]*>`));
+    assert.ok(panel, `falta el panel #tab-${name}`);
+    const panelAttrs = attrsOf(panel[0]);
+    assert.equal(panelAttrs.role, "tabpanel", `#tab-${name} no declara role="tabpanel"`);
+    assert.equal(panelAttrs["aria-labelledby"], `tabbtn-${name}`);
+  }
+});
+
 // --- #98 ronda 2: persistencia, atajos, filtro, progreso, log -----------------
 
 test("app.mjs: el pre-flight refleja la carpeta que resuelve el servidor (sin ?repo=)", async () => {

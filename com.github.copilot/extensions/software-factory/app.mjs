@@ -405,8 +405,14 @@ if (typeof window !== "undefined" && window.addEventListener)
 
 function selectTab(name, { user = true } = {}) {
   activeTabName = name;
-  for (const btn of [...tabButtons, ...dockButtons])
-    btn.classList.toggle("active", btn.dataset.tab === name);
+  for (const btn of [...tabButtons, ...dockButtons]) {
+    const active = btn.dataset.tab === name;
+    btn.classList.toggle("active", active);
+    // Patrón ARIA Tabs: estado de selección + roving tabindex (solo la activa es
+    // tabulable). Las llamadas son opcionales para no romper el DOM mínimo de tests.
+    btn.setAttribute?.("aria-selected", String(active));
+    btn.tabIndex = active ? 0 : -1;
+  }
   for (const id of TAB_NAMES) {
     const section = document.getElementById(`tab-${id}`);
     if (section) section.hidden = id !== name;
@@ -430,6 +436,29 @@ function selectTab(name, { user = true } = {}) {
 }
 for (const btn of [...tabButtons, ...dockButtons])
   btn.addEventListener("click", () => selectTab(btn.dataset.tab));
+
+// ARIA Tabs (APG): ←/→ mueven y activan, Home/End van a los extremos. Sin esto el
+// tabset solo era navegable con los atajos 1–5, que no se anuncian.
+function wireTablistKeys(host) {
+  if (!host?.addEventListener || typeof host.querySelectorAll !== "function") return;
+  host.addEventListener("keydown", (event) => {
+    const buttons = [...host.querySelectorAll('[role="tab"]')].filter((b) => !b.disabled);
+    const index = buttons.indexOf(event.target);
+    if (index < 0) return;
+    let next = null;
+    if (event.key === "Home") next = buttons[0];
+    else if (event.key === "End") next = buttons[buttons.length - 1];
+    else if (event.key === "ArrowRight") next = buttons[(index + 1) % buttons.length];
+    else if (event.key === "ArrowLeft")
+      next = buttons[(index - 1 + buttons.length) % buttons.length];
+    if (!next) return;
+    event.preventDefault?.();
+    next.focus?.();
+    selectTab(next.dataset.tab);
+  });
+}
+wireTablistKeys(document.getElementById("tabs"));
+wireTablistKeys(document.getElementById("docktabs"));
 
 // Filtro compartido Tablero/Grafo/Orden: ui.mjs lee #tabFilter al renderizar.
 document.getElementById("tabFilter").oninput = () => renderAll();
