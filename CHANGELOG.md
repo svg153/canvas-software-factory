@@ -109,6 +109,21 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Fixed
 
+- **Detección de deriva de la instalación (PR #319)**: al reinstalar la extensión a mano
+  aparecieron tres huecos reales:
+  - `install.ps1 -Check` solo buscaba ficheros **faltantes**, así que un módulo obsoleto
+    (`debug-allow.mjs`, retirado del repo hace tiempo) sobrevivía mientras el check decía
+    «sincronizada». Ahora reporta obsoletos (sin contar `node_modules`, `artifacts/`,
+    `.software-factory/` ni los marcadores) y explica cómo retirarlos.
+  - `install.ps1` no borraba nada por diseño, así que la deriva no podía auto-repararse:
+    ahora mantiene `.sf-shipped.json` y retira **solo** lo que instaló antes y ya no
+    existe en el origen, dejando intactos los ficheros del usuario.
+  - `sf-install.mjs --check` trataba la falta de marcador como «no instalado» aunque
+    todos los ficheros coincidieran (el caso tras `install.ps1`, que no escribe ese
+    marcador); ahora verifica por huellas y lo indica.
+  - `docs/harnesses.md` documenta los dos layouts (canvas de la app vs runner dentro del
+    skill) y qué verificador corresponde a cada uno.
+
 - **Escala, robustez y accesibilidad del canvas (PRs #316 y #317)**, detectado
   probando un repo real de 300 issues en el navegador:
   - Un `depends_on` no-array (estado editado a mano o legacy) lanzaba
