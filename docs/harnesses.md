@@ -45,6 +45,15 @@ Nota: la existencia de `~/.codex/`, `~/.config/opencode/` y `~/.copilot/skills/`
 
 Requisitos: Node.js 20+, `git`, `gh` autenticado y el CLI del arnés elegido.
 
+> **Dos layouts de instalación (no los confundas)**
+>
+> - `install.ps1` → **canvas de la app** en `~/.copilot/extensions/software-factory`
+>   (+ `SKILL.md` en `~/.copilot/skills/software-factory`). Verifica con `install.ps1 -Check`.
+> - `node tools/sf-install.mjs --harness <x>` → **runner + skill dentro del skill** del arnés
+>   (p. ej. `~/.claude/skills/software-factory/runner`), para uso headless fuera de la app.
+>   Verifica con `--check`; es un destino distinto, así que `--harness copilot --check`
+>   puede fallar aunque el canvas esté perfectamente instalado.
+
 ```bash
 sf=com.github.copilot/extensions/software-factory/runner/sf.mjs
 

@@ -340,6 +340,53 @@ It "install.ps1 -Check pasa tras instalar y detecta version/skill desfasadas" {
     Assert-True ($LASTEXITCODE -eq 1) "-Check no detecto version instalada desfasada"
   } finally { Remove-Item -Recurse -Force $h -ErrorAction SilentlyContinue }
 }
+It "install.ps1 -Check detecta ficheros obsoletos y no los confunde con artefactos" {
+  $h = New-TempHome
+  try {
+    & pwsh -NoProfile -File (Join-Path $RepoRoot "install.ps1") -CopilotHome $h -Force *> $null
+    Assert-True ($LASTEXITCODE -eq 0) "instalacion fallo"
+    $ext = Join-Path $h "extensions\software-factory"
+    New-Item -ItemType Directory -Force (Join-Path $ext "artifacts") | Out-Null
+    Set-Content (Join-Path $ext "artifacts\nota.txt") "del usuario"
+    & pwsh -NoProfile -File (Join-Path $RepoRoot "install.ps1") -CopilotHome $h -Check *> $null
+    Assert-True ($LASTEXITCODE -eq 0) "un fichero en artifacts/ no debe contar como obsoleto (exit $LASTEXITCODE)"
+    Set-Content (Join-Path $ext "modulo-eliminado.mjs") "viejo"
+    $out = & pwsh -NoProfile -File (Join-Path $RepoRoot "install.ps1") -CopilotHome $h -Check 2>&1
+    Assert-True ($LASTEXITCODE -eq 1) "-Check no detecto el fichero obsoleto"
+    Assert-True (($out -join "`n") -match 'modulo-eliminado\.mjs') "el obsoleto no aparece en la salida"
+    Assert-True (($out -join "`n") -match 'sf-shipped') "falta la pista de como retirarlo"
+  } finally { Remove-Item -Recurse -Force $h -ErrorAction SilentlyContinue }
+}
+It "install.ps1 retira lo que instalo antes y ya no existe, conservando lo del usuario" {
+  $h = New-TempHome
+  try {
+    & pwsh -NoProfile -File (Join-Path $RepoRoot "install.ps1") -CopilotHome $h -Force *> $null
+    $ext = Join-Path $h "extensions\software-factory"
+    $manifestPath = Join-Path $ext ".sf-shipped.json"
+    $manifest = Get-Content $manifestPath -Raw | ConvertFrom-Json
+    $manifest.files += "antes-instalado.mjs"
+    $manifest | ConvertTo-Json | Set-Content $manifestPath -Encoding utf8
+    Set-Content (Join-Path $ext "antes-instalado.mjs") "viejo"
+    Set-Content (Join-Path $ext "mi-propio.mjs") "usuario"
+    & pwsh -NoProfile -File (Join-Path $RepoRoot "install.ps1") -CopilotHome $h -Force *> $null
+    Assert-True (-not (Test-Path (Join-Path $ext "antes-instalado.mjs"))) "no retiro el fichero que instalo antes"
+    Assert-True (Test-Path (Join-Path $ext "mi-propio.mjs")) "borro un fichero que no instalo el script"
+  } finally { Remove-Item -Recurse -Force $h -ErrorAction SilentlyContinue }
+}
+It "sf-install: --check sin marcador verifica por huellas en vez de decir no instalado" {
+  $h = New-TempHome
+  try {
+    & node (Join-Path $RepoRoot "tools\sf-install.mjs") --harness copilot --home $h *> $null
+    Assert-True ($LASTEXITCODE -eq 0) "install fallo"
+    Remove-Item (Join-Path $h ".copilot\skills\software-factory\.sf-install.json") -Force
+    $out = & node (Join-Path $RepoRoot "tools\sf-install.mjs") --harness copilot --home $h --check 2>&1
+    Assert-True ($LASTEXITCODE -eq 0) "--check deberia pasar por huellas sin marcador (exit $LASTEXITCODE)"
+    Assert-True (($out -join "`n") -match 'sin marcador') "falta la nota de verificacion por huellas"
+    Set-Content (Join-Path $h ".copilot\skills\software-factory\runner\lib\actions.mjs") "drift"
+    & node (Join-Path $RepoRoot "tools\sf-install.mjs") --harness copilot --home $h --check *> $null
+    Assert-True ($LASTEXITCODE -eq 1) "sin marcador, --check no detecto el archivo alterado"
+  } finally { Remove-Item -Recurse -Force $h -ErrorAction SilentlyContinue }
+}
 It "tools/check-release.mjs acepta el repo y la extension declara engines.node" {
   $v = & cmd /c ("node `"" + (Join-Path $RepoRoot "tools\check-release.mjs") + "`" `"" + $RepoRoot + "`" 2>nul")
   Assert-True ($LASTEXITCODE -eq 0) "check-release.mjs fallo (exit $LASTEXITCODE)"
