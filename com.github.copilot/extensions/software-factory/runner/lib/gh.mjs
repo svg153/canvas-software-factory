@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { isClosedPr, loadState, nowIso, redactSecrets, sameIssue, updateState } from "./state.mjs";
 import { rebuildGraph } from "./graph.mjs";
+import { mapPool, DEFAULT_CONCURRENCY } from "./pool.mjs";
 import { planProjectStatusWrites } from "./issue-status.mjs";
 import { normalizeDraftItems, orderForMaterialization, linkSubIssue } from "./sub-issues.mjs";
 import { syncNativeDependencies, dependenciesSupported } from "./dependencies.mjs";
@@ -323,11 +324,20 @@ export async function syncPrStatuses(repoPath, { runGh = gh } = {}) {
   }
   const changes = [];
   const seen = new Set();
+  const queue = [];
   for (const pr of pending) {
     const number = Number(pr.number);
     if (seen.has(number)) continue;
     seen.add(number);
+    queue.push({ pr, number });
+  }
+  // Escala (#331): una llamada `gh` por PR abierto, en paralelo acotado en lugar de
+  // en serie (25 PRs abiertos ⇒ ~20 s de espera en cada `next`).
+  const statuses = await mapPool(queue, DEFAULT_CONCURRENCY, async ({ pr, number }) => {
     const info = await getPrStatus(slug, number, { runGh });
+    return { pr, number, info };
+  });
+  for (const { pr, number, info } of statuses) {
     if (!info) continue;
     const status = prStatusFromGh(info);
     if (status !== (pr.status || "open") || (info.head && !pr.head)) {

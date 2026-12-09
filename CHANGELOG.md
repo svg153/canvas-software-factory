@@ -95,6 +95,16 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Changed
 
+- **`sf next` deja de tardar ~45 s con cientos de issues (#331)**: el comando central del
+  bucle hacía una llamada `gh` **en serie** por PR abierto (`syncPrStatuses`) y por objetivo de
+  dependencia (`refreshDeliveryEvidence`): ~75 subprocesos de 0,5–0,8 s por invocación, mientras
+  el mismo cálculo con `--dry` tardaba 98 ms. Ahora `lib/pool.mjs` ejecuta ambas fases con
+  concurrencia acotada (8) y la evidencia de entrega se reutiliza durante 90 s
+  (`SF_DELIVERY_TTL_MS`, `0` la desactiva). La caché no puede cambiar de fase con evidencia
+  rancia: si no queda trabajo reclamable y se saltó alguna lectura, `next` repite la
+  reconciliación **sin caché** antes de decidir. Medido con 500 issues: 53,3 s / 45,0 s /
+  39,8 s → 10,5 s en frío y 1,2 s en las siguientes.
+
 - **La cola de decisiones del Centro deja de llenarse de no-decisiones (#329)**: cada issue
   bloqueada por dependencia generaba su propia tarjeta, así que con 180 bloqueadas la cola se
   llenaba de ruido mecánico y las decisiones reales (fallos, PRs en revisión) quedaban fuera de
@@ -371,6 +381,12 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
   passthroughs deliberados).
 
 ### Tests
+
+- **Concurrencia y caché de la evidencia de entrega (#331)**: `runner/test/pool.test.mjs` fija
+  el contrato de `mapPool` (orden preservado, tope de concurrencia alcanzado y nunca superado,
+  lista vacía, límite inválido, propagación de errores). En `delivery.test.mjs`: el TTL
+  reutiliza la evidencia fresca sin llamar a `gh` (1 llamada para 2 objetivos, `skipped=1`),
+  `maxAgeMs=0` relee siempre, y 10 objetivos se procesan en paralelo acotado (pico ≤ límite).
 
 - **Regresión de escala del grafo y del reparto del dock (#321)**: `graph.test.mjs` fija que
   500 issues en una ola producen un `viewBox` acotado (<2000 px) con varias filas y que las
