@@ -270,6 +270,64 @@ test("refreshDeliveryEvidence persiste evidencia y cuenta por estado", async () 
   assert.equal(state.issues[0].delivery, undefined);
 });
 
+test("refreshDeliveryEvidence: TTL reutiliza evidencia fresca y se salta las llamadas gh (#331)", async () => {
+  const fresh = new Date(Date.now() - 5_000).toISOString();
+  const stale = new Date(Date.now() - 600_000).toISOString();
+  const state = {
+    issues: [
+      { number: 1, depends_on: [2, 3] },
+      { number: 2, depends_on: [], delivery: { state: "merged", checked_at: fresh } },
+      { number: 3, depends_on: [], delivery: { state: "waiting", checked_at: stale } },
+    ],
+  };
+  let calls = 0;
+  const runGh = async () => {
+    calls += 1;
+    return json({ state: "OPEN", stateReason: null, closedByPullRequestsReferences: [] });
+  };
+  const res = await refreshDeliveryEvidence(state, {
+    slug: "o/r",
+    runGh,
+    maxAgeMs: 90_000,
+    now: () => "2026-12-08T00:00:00Z",
+  });
+  assert.equal(res.targets, 2, "ambas son objetivo de dependencia");
+  assert.equal(res.skipped, 1, "#2 tenía evidencia fresca");
+  assert.equal(res.checked, 1, "solo se relee la obsoleta");
+  assert.equal(calls, 1, "una única llamada a gh");
+  // La evidencia fresca se conserva y no se reestampa.
+  assert.equal(state.issues[1].delivery.state, "merged");
+  assert.equal(state.issues[1].delivery.checked_at, fresh);
+  // Con maxAgeMs=0 (por defecto) se relee siempre: sin caché implícita.
+  calls = 0;
+  const again = await refreshDeliveryEvidence(state, { slug: "o/r", runGh });
+  assert.equal(again.skipped, 0);
+  assert.equal(calls, 2);
+});
+
+test("refreshDeliveryEvidence: procesa objetivos en paralelo acotado (#331)", async () => {
+  const issues = [{ number: 1, depends_on: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11] }];
+  for (let n = 2; n <= 11; n++) issues.push({ number: n, depends_on: [] });
+  let active = 0;
+  let peak = 0;
+  const runGh = async () => {
+    active += 1;
+    peak = Math.max(peak, active);
+    await new Promise((r) => setTimeout(r, 10));
+    active -= 1;
+    return json({ state: "OPEN", stateReason: null, closedByPullRequestsReferences: [] });
+  };
+  const res = await refreshDeliveryEvidence(issues.length && { issues }, {
+    slug: "o/r",
+    runGh,
+    concurrency: 4,
+    now: () => "2026-12-08T00:00:00Z",
+  });
+  assert.equal(res.checked, 10);
+  assert.ok(peak > 1, `serializado: pico ${peak}`);
+  assert.ok(peak <= 4, `excede el límite: pico ${peak}`);
+});
+
 test("depSatisfied: la evidencia manda sobre la tarea local (#174)", () => {
   const base = { tasks: [{ phase: "implement", status: "done", issue: { number: 2 } }] };
   assert.equal(depSatisfied({ ...base, issues: [{ number: 2 }] }, 2), true);

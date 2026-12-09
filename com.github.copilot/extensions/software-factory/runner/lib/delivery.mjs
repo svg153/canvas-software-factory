@@ -25,6 +25,8 @@
 //
 // Solo `merged` satisface una dependencia (`deliverySatisfies`).
 
+import { mapPool, DEFAULT_CONCURRENCY } from "./pool.mjs";
+
 export const DELIVERY_STATES = ["unknown", "blocked", "implemented", "waiting", "merged", "failed"];
 
 // Estados de cierre de GitHub que NO equivalen a completar trabajo.
@@ -361,6 +363,11 @@ export function selectDeliveryTargets(issues, { maxIssues = 50 } = {}) {
 
 // Refresca `issue.delivery` para los objetivos de dependencia y devuelve un
 // resumen. MUTA el state en memoria; el llamador persiste si `changed`.
+//
+// Escala (#331): las llamadas a `gh` se hacen con concurrencia acotada (antes en serie,
+// ~50 s por invocación con 500 issues) y las evidencias más recientes que `maxAgeMs` se
+// reutilizan. La caché solo puede RETRASAR un desbloqueo, nunca liberar trabajo sin
+// evidencia: sigue siendo fail-closed.
 export async function refreshDeliveryEvidence(
   state,
   {
@@ -371,16 +378,26 @@ export async function refreshDeliveryEvidence(
     nonCodeFor = () => false,
     onNote = () => {},
     maxIssues = 50,
+    maxAgeMs = 0,
+    concurrency = DEFAULT_CONCURRENCY,
     now = () => new Date().toISOString(),
   } = {},
 ) {
   const issues = Array.isArray(state?.issues) ? state.issues : [];
   const targets = selectDeliveryTargets(issues, { maxIssues });
+  const checkedAt = Date.now();
+  const isFresh = (it) => {
+    if (!(Number(maxAgeMs) > 0)) return false;
+    const parsed = Date.parse(it?.delivery?.checked_at || "");
+    return Number.isFinite(parsed) && checkedAt - parsed < Number(maxAgeMs);
+  };
+  const pending = targets.filter((it) => !isFresh(it));
   let changed = 0;
   let checked = 0;
   let noted = 0;
   const tally = Object.fromEntries(DELIVERY_STATES.map((s) => [s, 0]));
-  for (const it of targets) {
+  const notes = [];
+  const evidenceList = await mapPool(pending, concurrency, async (it) => {
     const n = Number(it.number);
     let nonCode = false;
     try {
@@ -394,6 +411,12 @@ export async function refreshDeliveryEvidence(
       nonCode,
       checkContained,
     });
+    return { it, evidence, n };
+  });
+  const stamp = now();
+  // Agregación en orden para que `tally`, `changed` y las notas sean deterministas
+  // aunque las lecturas se hayan ejecutado en paralelo.
+  for (const { it, evidence, n } of evidenceList) {
     tally[evidence.state] = (tally[evidence.state] || 0) + 1;
     checked += 1;
     const prev = it.delivery;
@@ -405,15 +428,25 @@ export async function refreshDeliveryEvidence(
       prev.verified === (evidence.verified ?? null) &&
       (prev.reason ?? null) === (evidence.reason ?? null);
     if (!same) {
-      it.delivery = { ...evidence, checked_at: now() };
+      it.delivery = { ...evidence, checked_at: stamp };
       changed += 1;
     } else {
-      it.delivery = { ...prev, checked_at: now() };
+      it.delivery = { ...prev, checked_at: stamp };
     }
     if (evidence.state === "unknown" || evidence.state === "failed") {
       noted += 1;
-      onNote(`delivery #${n}: ${evidence.state}${evidence.reason ? ` (${evidence.reason})` : ""}`);
+      notes.push(
+        `delivery #${n}: ${evidence.state}${evidence.reason ? ` (${evidence.reason})` : ""}`,
+      );
     }
   }
-  return { checked, changed, noted, tally, targets: targets.length };
+  for (const note of notes) onNote(note);
+  return {
+    checked,
+    changed,
+    noted,
+    tally,
+    targets: targets.length,
+    skipped: targets.length - pending.length,
+  };
 }

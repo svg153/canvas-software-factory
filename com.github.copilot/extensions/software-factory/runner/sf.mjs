@@ -77,6 +77,15 @@ const flags = (name) => {
 };
 // --dry y --dry-run son equivalentes: antes "next --dry-run" se ignoraba y creaba issues reales.
 const isDryRun = () => flags("dry") !== undefined || flags("dry-run") !== undefined;
+
+// #331: TTL de la evidencia de entrega. Por defecto 90 s (el bucle llama a `next` en
+// ráfaga); `SF_DELIVERY_TTL_MS=0` desactiva la caché y fuerza una lectura real.
+const deliveryTtlMs = () => {
+  const raw = process.env.SF_DELIVERY_TTL_MS;
+  if (raw === undefined || raw === "") return 90_000;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 90_000;
+};
 // La simulación SOLO existe donde está implementada (clon aislado). init/start/
 // pause/complete/status no la implementan: deben rechazar la bandera en vez de
 // ignorarla en silencio y mutar el estado igualmente.
@@ -430,6 +439,10 @@ async function cmdNext() {
         slug,
         runGh: gh,
         targetBase,
+        // #331: reutiliza evidencia más reciente que el TTL para no repetir decenas de
+        // llamadas `gh` en cada invocación del bucle (solo puede retrasar, nunca liberar
+        // sin evidencia). `SF_DELIVERY_TTL_MS=0` fuerza a releer siempre.
+        maxAgeMs: deliveryTtlMs(),
         checkContained: (sha) => isCommitInBase(repoPath, sha, targetBase),
         nonCodeFor: (it) => isNonCodeIssue(it),
         onNote: (msg) => {
@@ -437,6 +450,23 @@ async function cmdNext() {
         },
       });
       if (delivery.changed || delivery.noted) await saveState(repoPath, state0);
+      // La caché del TTL solo puede retrasar un desbloqueo, así que NUNCA debe hacer que
+      // el round avance de fase con evidencia rancia: si no queda trabajo reclamable y se
+      // saltó alguna lectura, se repite sin caché antes de decidir (una vez por `next`).
+      if (delivery.skipped > 0 && !claimableIssues(state0).length) {
+        const forced = await refreshDeliveryEvidence(state0, {
+          slug,
+          runGh: gh,
+          targetBase,
+          maxAgeMs: 0,
+          checkContained: (sha) => isCommitInBase(repoPath, sha, targetBase),
+          nonCodeFor: (it) => isNonCodeIssue(it),
+          onNote: (msg) => {
+            state0.notes = (state0.notes || "") + `\n${msg}`;
+          },
+        });
+        if (forced.changed || forced.noted) await saveState(repoPath, state0);
+      }
       if (delivery.targets) {
         await logEvent(
           repoPath,
