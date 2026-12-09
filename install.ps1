@@ -69,17 +69,45 @@ if (-not $canvasMeta.main -or -not (Test-Path (Join-Path $extSource $canvasMeta.
 }
 
 # --- Sincronización aditiva: copia archivo a archivo, nunca borra ------------
+# Excepto los ficheros que ESTE script instaló antes y ya no existen en el
+# origen (p. ej. un módulo eliminado del repo): esos se retiran usando el
+# registro `.sf-shipped.json`. Nunca se toca nada que no esté en ese registro,
+# así que los archivos del usuario se conservan.
+$shippedManifest = ".sf-shipped.json"
+
+function Get-ShippedList {
+  param([string]$Destination)
+  $p = Join-Path $Destination $shippedManifest
+  if (-not (Test-Path $p)) { return @() }
+  try { return @((Get-Content $p -Raw | ConvertFrom-Json).files) } catch { return @() }
+}
+
 function Sync-Tree {
   param([string]$Source, [string]$Destination)
   if (-not (Test-Path $Destination)) { New-Item -ItemType Directory -Force $Destination | Out-Null }
   $srcFull = (Resolve-Path $Source).Path.TrimEnd('\', '/')
+  $previous = @(Get-ShippedList -Destination $Destination)
+  $current = New-Object System.Collections.Generic.List[string]
   foreach ($file in Get-ChildItem -Recurse -File $srcFull) {
     $rel = $file.FullName.Substring($srcFull.Length).TrimStart('\', '/')
     $destFile = Join-Path $Destination $rel
     $destDir = Split-Path $destFile
     if (-not (Test-Path $destDir)) { New-Item -ItemType Directory -Force $destDir | Out-Null }
     Copy-Item -Force $file.FullName $destFile
+    $current.Add($rel.Replace('\', '/'))
   }
+  # Retira lo que instalamos antes y ya no está en el origen.
+  foreach ($old in $previous) {
+    if ([string]::IsNullOrWhiteSpace($old)) { continue }
+    $relNorm = $old.Replace('\', '/')
+    if ($current.Contains($relNorm)) { continue }
+    $stalePath = Join-Path $Destination ($relNorm.Replace('/', '\'))
+    if (Test-Path $stalePath) {
+      Remove-Item -Force $stalePath
+      Write-Host "retirado obsoleto: $relNorm"
+    }
+  }
+  @{ files = @($current) } | ConvertTo-Json | Set-Content -Path (Join-Path $Destination $shippedManifest) -Encoding utf8
 }
 
 if ($Check) {
@@ -94,6 +122,23 @@ if ($Check) {
       if (-not (Test-Path (Join-Path $extT $rel))) { $rel }
     })
     if ($missingInstalled.Count) { $problems += "faltan archivos instalados: $($missingInstalled -join ', ')" }
+    # Ficheros OBSOLETOS: presentes en el destino y ausentes en el origen (p. ej.
+    # un módulo eliminado del repo). Antes no se detectaban y sobrevivían para
+    # siempre, aunque -Check dijera "sincronizado". Se excluyen los artefactos
+    # legítimos del destino: dependencias, canvas.json generado, marker de
+    # sf-install y datos del usuario.
+    $keepPattern = '(^|[\\/])(node_modules|artifacts|\.software-factory|\.git)([\\/]|$)'
+    $keepNames = @('canvas.json', '.sf-install.json', '.sf-shipped.json')
+    $staleInstalled = @(Get-ChildItem -Recurse -File $extT | ForEach-Object {
+      $rel = $_.FullName.Substring((Resolve-Path $extT).Path.TrimEnd('\', '/').Length).TrimStart('\', '/')
+      if ($keepNames -contains $_.Name) { return }
+      if ($rel -match $keepPattern) { return }
+      if (-not (Test-Path (Join-Path $extSource $rel))) { $rel }
+    })
+    if ($staleInstalled.Count) {
+      $problems += "ficheros obsoletos en la instalacion: $($staleInstalled -join ', ')"
+      $problems += "  (si no los añadiste tú, bórralos a mano; install.ps1 solo retira los que constan en .sf-shipped.json)"
+    }
     $instPkg = Join-Path $extT "package.json"
     if (Test-Path $instPkg) {
       $instVersion = (Get-Content $instPkg -Raw | ConvertFrom-Json).version
@@ -139,4 +184,7 @@ Write-Host "Canvas+runner -> $extTarget"
 Write-Host "Skill         -> $skillTarget"
 Write-Host "canvas.json   -> $canvasManifestPath (generado desde canvas-meta.json + plugin.json)"
 Write-Host "Instalación completa (archivos ajenos como artifacts/ se conservan)."
+Write-Host "Verifica la deriva con: install.ps1 -Check"
+Write-Host "Nota: 'sf-install.mjs --harness <x>' instala el layout runner+SKILL dentro del skill"
+Write-Host "      (para arneses headless); es un destino distinto del canvas de la app."
 Write-Host "Recarga las extensiones en la app de Copilot (o reiníciala)."
