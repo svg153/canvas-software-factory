@@ -95,6 +95,14 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Changed
 
+- **La cola de decisiones del Centro deja de llenarse de no-decisiones (#329)**: cada issue
+  bloqueada por dependencia generaba su propia tarjeta, así que con 180 bloqueadas la cola se
+  llenaba de ruido mecánico y las decisiones reales (fallos, PRs en revisión) quedaban fuera de
+  la ventana de 8. Ahora el bloqueo se agrega en una tarjeta (`Bloqueado · N issue(s)`, con tres
+  números de muestra y puntero a «Olas y merge») y las decisiones reales siguen siendo
+  individuales. Además la cola pasa a rejilla adaptable (2–3 tarjetas por fila) en vez de una
+  columna: medido con 500 issues, 953 px → 170 px y el pipeline vuelve a la primera pantalla.
+
 - **El filtro del grafo localiza el resultado (#327)**: al atenuar en vez de ocultar (decisión
   de #179 para no perder la forma del DAG), con 500 issues el nodo coincidente podía quedar a
   6.700 px del borde superior sin ninguna señal. Ahora `#graphStats` muestra
