@@ -20,13 +20,14 @@ import {
   blockedIssues,
   depSatisfied,
   deriveBoard,
+  colsForWidth,
   graphLayout,
   issueColumn,
   mergeOrder,
 } from "./runner/lib/graph.mjs";
 // #179: vistas primarias (árbol de épicas, camino crítico, próxima acción).
 import { issueTree, criticalPath, nextActions, leafProgress } from "./runner/lib/views.mjs";
-export { deriveBoard, graphLayout };
+export { deriveBoard, graphLayout, colsForWidth };
 
 // Estado de selección del master-detail «Por Issue» y del inspector del grafo.
 // Vive en el módulo porque la selección es solo de presentación (no persiste).
@@ -1002,7 +1003,15 @@ function renderTreeView(state, doc) {
 function renderGraphView(state, doc) {
   const host = doc.getElementById("graph");
   if (!host || typeof doc.createElementNS !== "function") return;
-  const layout = graphLayout(state || {});
+  // Escala: el número de columnas se deriva del ancho real de la ventana descontando
+  // el chrome del dock (márgenes 48px + padding del panel 48px + padding de la tarjeta
+  // y bordes ≈ 100px). Así el SVG nunca excede el contenedor y el texto de los nodos no
+  // se encoge. Si no hay viewport fiable, se usa el máximo por defecto.
+  const viewport = Number((doc.defaultView || globalThis).innerWidth) || 0;
+  const hostW = Number(host.clientWidth) || 0;
+  const available = hostW > 0 ? hostW : viewport > 0 ? Math.max(320, viewport - 208) : 0;
+  const maxCols = available ? colsForWidth(available) : 8;
+  const layout = graphLayout(state || {}, { maxCols });
   const stats = doc.getElementById("graphStats");
   if (stats) {
     stats.replaceChildren();

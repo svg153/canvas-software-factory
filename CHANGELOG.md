@@ -95,6 +95,21 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Changed
 
+- **Escala del grafo y reparto del espacio con cientos de issues (#321)**: con 500 issues
+  el SVG medía `100010 × 86` (una sola fila, 66× el ancho de la ventana) y, al abrir una
+  pestaña del dock, `main#views` quedaba oculta pero conservaba su `flex:1`, dejando ~430 px
+  de zona muerta.
+  - `graphLayout(state, { maxCols })` envuelve cada ola en filas de como máximo `maxCols`
+    nodos; `colsForWidth(px)` deriva las columnas del ancho real disponible para que el SVG
+    quepa sin escalar el texto de los nodos.
+  - `#graph` tiene su propio viewport (`overflow:auto; max-height:62vh`): con 500 nodos el
+    DAG mide 11.374 px de alto y así la cabecera, los chips y la próxima acción siguen
+    visibles al recorrerlo.
+  - El dock es el panel principal cuando la pestaña activa es suya: `#views` se oculta y el
+    panel se ancla con `top: var(--dock-top)` / `bottom: 20px` (+428 px de área útil).
+    `--dock-top` se recalcula tras cada render, al plegar el drawer de ajustes y al
+    redimensionar, en lugar de fijarse una vez.
+
 - `PHASES` con fuente de verdad única (#32): el runner ya importaba el `PHASES` exportado
   por `runner/lib/state.mjs`; la copia local de `ui.mjs` queda declarada como vigilada y
   dos tests en `runner/test/ui-gaps.test.mjs` fallan si diverge del orden autoritativo o
@@ -108,6 +123,13 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
   in flight and init validates the `owner/repo` format. DOM ids and action payloads unchanged.
 
 ### Fixed
+
+- **Dock sin panel y sin espacio muerto (#321)**: con una vista principal activa y el dock
+  abierto, las seis secciones del panel estaban ocultas y `#dock-body` se pintaba como una
+  caja vacía de 49 px flotando bajo el contenido; además, con una pestaña del dock activa la
+  vista principal vacía seguía reservando su alto. Ahora el cuerpo del panel solo existe si
+  la pestaña activa es del dock (`.dock.panel-open`) y, en una vista principal, el botón del
+  dock abre su última pestaña usada (`sf.docktab`) en vez de mostrar un hueco.
 
 - **Detección de deriva de la instalación (PR #319)**: al reinstalar la extensión a mano
   aparecieron tres huecos reales:
@@ -320,6 +342,13 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
   passthroughs deliberados).
 
 ### Tests
+
+- **Regresión de escala del grafo y del reparto del dock (#321)**: `graph.test.mjs` fija que
+  500 issues en una ola producen un `viewBox` acotado (<2000 px) con varias filas y que las
+  olas pequeñas conservan sus coordenadas; `colsForWidth` se comprueba con la fórmula real de
+  ancho (no desperdicia columna, respeta `maxCols`, tolera `NaN`). `ui-gaps.test.mjs` verifica
+  que una pestaña del dock oculta `#views` y expande el panel, y que al volver a una vista
+  principal el panel deja de pintarse (antes: caja vacía).
 
 - **Cobertura desktop Tauri ampliada (#120)**: nuevos `desktop/test/sidecar-paths.test.mjs`
   (DEFAULT_SERVER existe y resuelve al runner standalone, DEFAULT_PORT, boundaries de

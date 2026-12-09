@@ -9,7 +9,13 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { createInitPayload, renderGithub, renderState, roundLabel, routeWithRepo } from "../../ui.mjs";
+import {
+  createInitPayload,
+  renderGithub,
+  renderState,
+  roundLabel,
+  routeWithRepo,
+} from "../../ui.mjs";
 import { PHASES as CANONICAL_PHASES } from "../../runner/lib/state.mjs";
 
 const extDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -30,21 +36,41 @@ class El {
       contains: (c) => cls.has(c),
     };
   }
-  get textContent() { return this._text + this.children.map((c) => c.textContent).join(""); }
-  set textContent(v) { this._text = String(v); this.children = []; }
-  set innerHTML(_v) { this.innerHTMLSet = true; }
-  appendChild(c) { this.children.push(c); }
-  replaceChildren() { this.children = []; this._text = ""; }
+  get textContent() {
+    return this._text + this.children.map((c) => c.textContent).join("");
+  }
+  set textContent(v) {
+    this._text = String(v);
+    this.children = [];
+  }
+  set innerHTML(_v) {
+    this.innerHTMLSet = true;
+  }
+  appendChild(c) {
+    this.children.push(c);
+  }
+  replaceChildren() {
+    this.children = [];
+    this._text = "";
+  }
 }
 function fakeDoc() {
   const els = {};
   return {
     els,
-    getElementById(id) { return (els[id] ||= new El("div")); },
-    createElement(tag) { return new El(tag); },
+    getElementById(id) {
+      return (els[id] ||= new El("div"));
+    },
+    createElement(tag) {
+      return new El(tag);
+    },
   };
 }
-const walk = (el, out = []) => { out.push(el); el.children.forEach((c) => walk(c, out)); return out; };
+const walk = (el, out = []) => {
+  out.push(el);
+  el.children.forEach((c) => walk(c, out));
+  return out;
+};
 
 test("createInitPayload usa claves del contrato init (repo = owner/repo de GitHub)", () => {
   assert.deepEqual(
@@ -62,12 +88,18 @@ test("#88: createInitPayload añade force solo cuando está marcado", () => {
     createInitPayload({ repo: "o/r", project: "5", projectOwner: "me", rounds: 2, force: false }),
     { repo: "o/r", project: "5", project_owner: "me", rounds: 2 },
   );
-  assert.equal("force" in createInitPayload({ repo: "o/r", project: "", projectOwner: "", rounds: 3 }), false);
+  assert.equal(
+    "force" in createInitPayload({ repo: "o/r", project: "", projectOwner: "", rounds: 3 }),
+    false,
+  );
 });
 
 test("routeWithRepo codifica el repo y omite query vacía", () => {
   assert.equal(routeWithRepo("/state", ""), "/state");
-  assert.equal(routeWithRepo("/state", "C:\\a b&c"), `/state?repo=${encodeURIComponent("C:\\a b&c")}`);
+  assert.equal(
+    routeWithRepo("/state", "C:\\a b&c"),
+    `/state?repo=${encodeURIComponent("C:\\a b&c")}`,
+  );
 });
 
 test("renderState: estado nulo muestra estados degradados", () => {
@@ -83,16 +115,22 @@ test("renderState: estado nulo muestra estados degradados", () => {
 test("renderState: contenido no confiable como texto y solo enlaces https", () => {
   const doc = fakeDoc();
   const evil = "<img src=x onerror=alert(1)>";
-  renderState({
-    status: "running", phase: "implement", round: 1, max_rounds: 3,
-    tasks: [{ id: "t1", phase: "implement", status: "bogus", title: evil }],
-    issues: [
-      { number: 1, title: evil, url: "https://github.com/o/r/issues/1" },
-      { number: 2, title: "js", url: "javascript:alert(1)" },
-      { number: 3, title: "http", url: "http://x.test/" },
-      { number: 4, title: "bad", url: "no es url" },
-    ],
-  }, doc);
+  renderState(
+    {
+      status: "running",
+      phase: "implement",
+      round: 1,
+      max_rounds: 3,
+      tasks: [{ id: "t1", phase: "implement", status: "bogus", title: evil }],
+      issues: [
+        { number: 1, title: evil, url: "https://github.com/o/r/issues/1" },
+        { number: 2, title: "js", url: "javascript:alert(1)" },
+        { number: 3, title: "http", url: "http://x.test/" },
+        { number: 4, title: "bad", url: "no es url" },
+      ],
+    },
+    doc,
+  );
   const all = [...walk(doc.els.tasks), ...walk(doc.els.issues), ...walk(doc.els.pipeline)];
   assert.ok(all.every((e) => !e.innerHTMLSet));
   assert.ok(doc.els.tasks.textContent.includes(evil));
@@ -112,42 +150,83 @@ test("renderState: contenido no confiable como texto y solo enlaces https", () =
 
 test("renderState: marca fase activa y fases completadas", () => {
   const doc = fakeDoc();
-  renderState({ status: "running", phase: "grill", tasks: [{ phase: "plan", status: "done" }] }, doc);
+  renderState(
+    { status: "running", phase: "grill", tasks: [{ phase: "plan", status: "done" }] },
+    doc,
+  );
   const cls = doc.els.pipeline.children.map((c) => c.className);
-  assert.deepEqual(cls.map((c) => c.includes("donep")), [true, true, false, false, false, false]);
+  assert.deepEqual(
+    cls.map((c) => c.includes("donep")),
+    [true, true, false, false, false, false],
+  );
   assert.ok(cls[2].includes("active"));
   assert.equal(doc.els.pipeline.children[1].children[1].textContent, "1/1 tareas");
 });
 
-async function runApp({ search = "", token = "tok", state = { status: "running", phase: "plan" }, fetchImpl } = {}) {
+async function runApp({
+  search = "",
+  token = "tok",
+  state = { status: "running", phase: "plan" },
+  fetchImpl,
+} = {}) {
   const els = {};
   const docHandlers = {};
-  const mk = (id) => (els[id] ||= Object.assign(new El("div"), { value: "", onclick: null, scrollTop: 0, scrollHeight: 7 }));
-  for (const id of ["status", "round", "pipeline", "tasks", "issues", "log", "play", "pause", "initBtn", "ghrepo", "project", "projectOwner", "rounds"]) mk(id);
+  const mk = (id) =>
+    (els[id] ||= Object.assign(new El("div"), {
+      value: "",
+      onclick: null,
+      scrollTop: 0,
+      scrollHeight: 7,
+    }));
+  for (const id of [
+    "status",
+    "round",
+    "pipeline",
+    "tasks",
+    "issues",
+    "log",
+    "play",
+    "pause",
+    "initBtn",
+    "ghrepo",
+    "project",
+    "projectOwner",
+    "rounds",
+  ])
+    mk(id);
   const calls = [];
   const sources = [];
   class FakeES {
-    constructor(url) { this.url = url; sources.push(this); }
+    constructor(url) {
+      this.url = url;
+      sources.push(this);
+    }
   }
   const g = {
     document: {
       getElementById: (id) => mk(id),
       createElement: (t) => new El(t),
       querySelector: () => (token === null ? null : { content: token }),
-      addEventListener: (type, fn) => { docHandlers[type] = fn; },
+      addEventListener: (type, fn) => {
+        docHandlers[type] = fn;
+      },
     },
     location: { search },
     EventSource: FakeES,
     fetch: async (url, opts) => {
       calls.push({ url, opts });
       if (fetchImpl) return fetchImpl(url, opts);
-      return { json: async () => (url === "/token" ? { token } : url.startsWith("/action") ? { status: "ok" } : state) };
+      return {
+        json: async () =>
+          url === "/token" ? { token } : url.startsWith("/action") ? { status: "ok" } : state,
+      };
     },
   };
-  for (const k of Object.keys(g)) Object.defineProperty(globalThis, k, { value: g[k], configurable: true, writable: true });
-    const uiUrl = pathToFileURL(join(extDir, "ui.mjs")).href;
-    const src = read("app.mjs").replace('"/ui.mjs"', JSON.stringify(uiUrl)) + `\n//${Math.random()}`;
-    await import(`data:text/javascript,${encodeURIComponent(src)}`);
+  for (const k of Object.keys(g))
+    Object.defineProperty(globalThis, k, { value: g[k], configurable: true, writable: true });
+  const uiUrl = pathToFileURL(join(extDir, "ui.mjs")).href;
+  const src = read("app.mjs").replace('"/ui.mjs"', JSON.stringify(uiUrl)) + `\n//${Math.random()}`;
+  await import(`data:text/javascript,${encodeURIComponent(src)}`);
   return { els, calls, sources, docHandlers };
 }
 
@@ -178,10 +257,16 @@ test("app.mjs: acciones play/pause/init envían token y payload; errores se regi
   assert.deepEqual(JSON.parse(play.opts.body), { actionName: "play", input: {} });
   assert.match(els.log.textContent, /✔ ok/);
 
-  els.ghrepo.value = "o/r"; els.project.value = "3"; els.projectOwner.value = "me"; els.rounds.value = "x";
+  els.ghrepo.value = "o/r";
+  els.project.value = "3";
+  els.projectOwner.value = "me";
+  els.rounds.value = "x";
   await els.initBtn.onclick();
   const init = JSON.parse(calls.at(-1).opts.body);
-  assert.deepEqual(init, { actionName: "init", input: { repo: "o/r", project: "3", project_owner: "me", rounds: 3 } });
+  assert.deepEqual(init, {
+    actionName: "init",
+    input: { repo: "o/r", project: "3", project_owner: "me", rounds: 3 },
+  });
 
   await els.pause.onclick();
   assert.equal(JSON.parse(calls.at(-1).opts.body).actionName, "pause");
@@ -189,12 +274,19 @@ test("app.mjs: acciones play/pause/init envían token y payload; errores se regi
 
 test("app.mjs: respuesta con error y fallo de fetch inicial se registran en el log", async () => {
   const bad = await runApp({
-    fetchImpl: async (url) => ({ json: async () => (url.startsWith("/action") ? { error: "sf_csrf_token_invalido" } : { status: "running" }) }),
+    fetchImpl: async (url) => ({
+      json: async () =>
+        url.startsWith("/action") ? { error: "sf_csrf_token_invalido" } : { status: "running" },
+    }),
   });
   await bad.els.play.onclick();
   assert.match(bad.els.log.textContent, /⚠ sf_csrf_token_invalido/);
 
-  const down = await runApp({ fetchImpl: async () => { throw new Error("boom"); } });
+  const down = await runApp({
+    fetchImpl: async () => {
+      throw new Error("boom");
+    },
+  });
   assert.match(down.els.log.textContent, /error: boom/);
   assert.equal(down.sources.length, 0);
 });
@@ -205,7 +297,13 @@ test("app.mjs: setRepo autodetecta owner/repo y Project (#82/#83)", async () => 
       if (url.startsWith("/action")) {
         const body = JSON.parse(opts.body);
         if (body.actionName === "autofill") {
-          return { json: async () => ({ status: "autofill", github_repo: "o/r", projects: [{ number: 5, title: "Board", owner: "me" }] }) };
+          return {
+            json: async () => ({
+              status: "autofill",
+              github_repo: "o/r",
+              projects: [{ number: 5, title: "Board", owner: "me" }],
+            }),
+          };
         }
         return { json: async () => ({ status: "ok" }) };
       }
@@ -221,26 +319,44 @@ test("app.mjs: setRepo autodetecta owner/repo y Project (#82/#83)", async () => 
   els.ghrepo.value = "manual/x";
   await els.setRepo.onclick();
   assert.equal(els.ghrepo.value, "manual/x");
-  const autofills = calls.filter((c) => c.url.startsWith("/action") && JSON.parse(c.opts.body).actionName === "autofill");
+  const autofills = calls.filter(
+    (c) => c.url.startsWith("/action") && JSON.parse(c.opts.body).actionName === "autofill",
+  );
   assert.equal(autofills.length, 1);
 });
 
 test("#130: cambiar de repo descarta lastGithub (no se heredan las columnas Done del repo anterior)", async () => {
-  const stateWithIssues = { status: "running", phase: "plan", issues: [{ number: 1, title: "Open" }, { number: 2, title: "Closed" }] };
+  const stateWithIssues = {
+    status: "running",
+    phase: "plan",
+    issues: [
+      { number: 1, title: "Open" },
+      { number: 2, title: "Closed" },
+    ],
+  };
   const { els, calls } = await runApp({
     fetchImpl: async (url, opts) => {
       if (url.startsWith("/action")) {
         const body = JSON.parse(opts.body);
         if (body.actionName === "github_status") {
           // Solo #1 sigue abierta en GitHub: #130 pinta #2 en Done vía closedNumbers.
-          return { json: async () => ({ status: "github_status", slug: "o/r", issues: [{ number: 1, title: "Open", url: "https://github.com/o/r/issues/1" }], pulls: [], note: "" }) };
+          return {
+            json: async () => ({
+              status: "github_status",
+              slug: "o/r",
+              issues: [{ number: 1, title: "Open", url: "https://github.com/o/r/issues/1" }],
+              pulls: [],
+              note: "",
+            }),
+          };
         }
         return { json: async () => ({ status: "ok" }) };
       }
       return { json: async () => stateWithIssues };
     },
   });
-  const doneText = () => (walk(els.board).find((e) => /col-done\b/.test(e.className))?.textContent || "");
+  const doneText = () =>
+    walk(els.board).find((e) => /col-done\b/.test(e.className))?.textContent || "";
   // Lectura de GitHub: #2 (no abierta) aparece en Done.
   await els.ghBtn.onclick();
   assert.match(doneText(), /#2 Closed/);
@@ -263,12 +379,18 @@ test("extension.mjs: acciones, init_factory (github_repo vs repo-dir) y guardas"
   const svc = read(join("runner", "lib", "service.mjs"));
   assert.match(svc, /initRunnerArgs\(repoDir, input\)/);
   // #88: la rama init captura el exit 1 del runner y lo traduce (aviso needs_force o ActionError).
-  assert.match(svc, /if \(\/--force\/\.test\(detail\)\) return \{ status: "aviso", needs_force: true, message: detail \}/);
+  assert.match(
+    svc,
+    /if \(\/--force\/\.test\(detail\)\) return \{ status: "aviso", needs_force: true, message: detail \}/,
+  );
   assert.match(svc, /throw new ActionError\("sf_init_fallo", detail\)/);
   assert.match(svc, /startGuardError\(await readState\(repoDir\)\)/);
   assert.match(svc, /throw new ActionError\("sf_unknown_action"/);
   // Todo spawn del runner debe ocultar la consola: windowsHide en cada sitio execFile.
-  assert.ok((svc.match(/windowsHide: true/g) || []).length >= 2, "cada execFile debe ocultar la consola");
+  assert.ok(
+    (svc.match(/windowsHide: true/g) || []).length >= 2,
+    "cada execFile debe ocultar la consola",
+  );
   assert.match(svc, /promisify\(execFile\)/);
   assert.match(svc, /setInterval\([\s\S]*2500\)/);
   assert.match(svc, /clearInterval\(timer\)/);
@@ -278,7 +400,9 @@ test("extension.mjs: acciones, init_factory (github_repo vs repo-dir) y guardas"
 
 test("index.html: ids que usan app.mjs/ui.mjs, token CSRF y módulo", () => {
   const html = read("index.html");
-  const ids = new Set([...(read("app.mjs") + read("ui.mjs")).matchAll(/getElementById\("(\w+)"\)/g)].map((m) => m[1]));
+  const ids = new Set(
+    [...(read("app.mjs") + read("ui.mjs")).matchAll(/getElementById\("(\w+)"\)/g)].map((m) => m[1]),
+  );
   assert.ok(ids.size >= 10);
   for (const id of ids) assert.ok(html.includes(`id="${id}"`), id);
   // Tras la fusión el token se sirve por /token: nada de placeholders en el HTML.
@@ -291,16 +415,33 @@ test("index.html: ids que usan app.mjs/ui.mjs, token CSRF y módulo", () => {
 test("renderGithub: contenido no confiable como texto y solo enlaces https", () => {
   const doc = fakeDoc();
   const evil = "<img src=x onerror=alert(1)>";
-  renderGithub({
-    issues: [
-      { number: 1, title: evil, url: "https://github.com/o/r/issues/1", labels: [evil, "bug"] },
-      { number: 2, title: "js", url: "javascript:alert(1)", labels: [] },
-    ],
-    pulls: [
-      { number: 3, title: "d", url: "https://github.com/o/r/pull/3", isDraft: true, mergeable: "CONFLICTING", checks: "fail" },
-      { number: 4, title: "bad", url: "no es url", isDraft: false, mergeable: "MERGEABLE", checks: "none" },
-    ],
-  }, doc);
+  renderGithub(
+    {
+      issues: [
+        { number: 1, title: evil, url: "https://github.com/o/r/issues/1", labels: [evil, "bug"] },
+        { number: 2, title: "js", url: "javascript:alert(1)", labels: [] },
+      ],
+      pulls: [
+        {
+          number: 3,
+          title: "d",
+          url: "https://github.com/o/r/pull/3",
+          isDraft: true,
+          mergeable: "CONFLICTING",
+          checks: "fail",
+        },
+        {
+          number: 4,
+          title: "bad",
+          url: "no es url",
+          isDraft: false,
+          mergeable: "MERGEABLE",
+          checks: "none",
+        },
+      ],
+    },
+    doc,
+  );
   const all = [...walk(doc.els.ghIssues), ...walk(doc.els.ghPulls)];
   assert.ok(all.every((e) => !e.innerHTMLSet));
   const rows = doc.els.ghIssues.children;
@@ -329,7 +470,31 @@ test("app.mjs: ghBtn/importBtn llaman github_status/import_issues y registran el
       if (url.startsWith("/action")) {
         const body = JSON.parse(opts.body);
         if (body.actionName === "github_status") {
-          return { json: async () => ({ status: "github_status", slug: "o/r", issues: [{ number: 5, title: "Algo", url: "https://github.com/o/r/issues/5", labels: ["enhancement"] }], pulls: [{ number: 7, title: "PR", url: "https://github.com/o/r/pull/7", isDraft: false, mergeable: "MERGEABLE", checks: "pass" }], note: "" }) };
+          return {
+            json: async () => ({
+              status: "github_status",
+              slug: "o/r",
+              issues: [
+                {
+                  number: 5,
+                  title: "Algo",
+                  url: "https://github.com/o/r/issues/5",
+                  labels: ["enhancement"],
+                },
+              ],
+              pulls: [
+                {
+                  number: 7,
+                  title: "PR",
+                  url: "https://github.com/o/r/pull/7",
+                  isDraft: false,
+                  mergeable: "MERGEABLE",
+                  checks: "pass",
+                },
+              ],
+              note: "",
+            }),
+          };
         }
         if (body.actionName === "import_issues") {
           return { json: async () => ({ status: "import_issues", imported: 3, open: 5 }) };
@@ -423,21 +588,31 @@ test("app.mjs: SSE caído muestra «desconectado» y la recuperación lo anuncia
 
 test("app.mjs: errores de acción y de carga aparecen en el banner inline", async () => {
   const bad = await runApp({
-    fetchImpl: async (url) => ({ json: async () => (url.startsWith("/action") ? { error: "sf_csrf_token_invalido" } : { status: "running" }) }),
+    fetchImpl: async (url) => ({
+      json: async () =>
+        url.startsWith("/action") ? { error: "sf_csrf_token_invalido" } : { status: "running" },
+    }),
   });
   assert.notEqual(bad.els.actionError?.hidden, false);
   await bad.els.play.onclick();
   assert.equal(bad.els.actionError.hidden, false);
   assert.match(bad.els.actionError.textContent, /sf_csrf_token_invalido/);
 
-  const down = await runApp({ fetchImpl: async () => { throw new Error("boom"); } });
+  const down = await runApp({
+    fetchImpl: async () => {
+      throw new Error("boom");
+    },
+  });
   assert.equal(down.els.actionError.hidden, false);
   assert.match(down.els.actionError.textContent, /boom/);
 });
 
 test("app.mjs: la línea pre-flight describe las consecuencias del arranque", async () => {
   const { els } = await runApp({ search: "?repo=C%3A%5Cx" });
-  assert.match(els.preFlight.textContent, /Al arrancar se crearán issues y PRs en el repo configurado, hasta 3 rounds/);
+  assert.match(
+    els.preFlight.textContent,
+    /Al arrancar se crearán issues y PRs en el repo configurado, hasta 3 rounds/,
+  );
   els.ghrepo.value = "o/r";
   els.ghrepo.oninput();
   assert.match(els.preFlight.textContent, /se crearán issues y PRs en o\/r, hasta 3 rounds/);
@@ -452,6 +627,21 @@ test("#98: atajos 1-4 cambian de pestaña y se ignoran mientras se teclea", asyn
   assert.equal(els["tab-pipeline"].hidden, true);
   docHandlers.keydown({ key: "4", target: { tagName: "INPUT" } });
   assert.equal(els["tab-order"].hidden, true);
+});
+
+test("escala/UX: el dock ocupa el alto liberado y no deja una zona muerta", async () => {
+  const { els, docHandlers } = await runApp({ search: "?repo=C%3A%5Cx" });
+  // Pestaña del dock: la vista principal se oculta (antes reservaba su flex:1 vacía)
+  // y el panel flotante pasa a expandirse en el alto disponible.
+  docHandlers.keydown({ key: "3", target: {} });
+  assert.equal(els.views.hidden, true, "la vista principal no debe reservar espacio");
+  assert.ok(els.dock.classList.contains("expanded"), "el panel debe expandirse");
+  assert.ok(els.dock.classList.contains("panel-open"));
+  // Vuelta a una vista principal: la barra del dock queda sola, sin caja vacía.
+  docHandlers.keydown({ key: "1", target: {} });
+  assert.equal(els.views.hidden, false);
+  assert.ok(!els.dock.classList.contains("panel-open"), "sin pestaña del dock no hay panel");
+  assert.ok(!els.dock.classList.contains("expanded"));
 });
 
 test("#98: Ctrl+Enter lanza la acción y Esc colapsa los ajustes", async () => {
@@ -476,9 +666,12 @@ test("#98: el banner de error se cierra con su botón ✕", async () => {
   const bad = await runApp({
     search: "?repo=x",
     fetchImpl: async (url) => ({
-      json: async () => (url === "/token"
-        ? { token: "tok" }
-        : url.startsWith("/action") ? { error: "boom", message: "allo" } : { status: "running", phase: "plan" }),
+      json: async () =>
+        url === "/token"
+          ? { token: "tok" }
+          : url.startsWith("/action")
+            ? { error: "boom", message: "allo" }
+            : { status: "running", phase: "plan" },
     }),
   });
   await bad.els.play.onclick();
@@ -491,7 +684,11 @@ test("#98: el banner de error se cierra con su botón ✕", async () => {
 });
 
 test("#98: el registro estampa «ahora» y Limpiar lo vacía", async () => {
-  const down = await runApp({ fetchImpl: async () => { throw new Error("boom"); } });
+  const down = await runApp({
+    fetchImpl: async () => {
+      throw new Error("boom");
+    },
+  });
   const stamps = walk(down.els.log).filter((e) => e.className === "ts");
   assert.ok(stamps.length, "debe haber líneas con marca de tiempo");
   assert.equal(stamps[0].textContent, "ahora");
@@ -502,8 +699,12 @@ test("#98: el registro estampa «ahora» y Limpiar lo vacía", async () => {
 test("#98: config y pestaña se persisten y se restauran con localStorage", async () => {
   const data = new Map();
   Object.defineProperty(globalThis, "localStorage", {
-    value: { getItem: (k) => (data.has(k) ? data.get(k) : null), setItem: (k, v) => data.set(k, String(v)) },
-    configurable: true, writable: true,
+    value: {
+      getItem: (k) => (data.has(k) ? data.get(k) : null),
+      setItem: (k, v) => data.set(k, String(v)),
+    },
+    configurable: true,
+    writable: true,
   });
   try {
     const first = await runApp({ search: "?repo=C%3A%5Cx" });
@@ -525,13 +726,18 @@ test("#98: config y pestaña se persisten y se restauran con localStorage", asyn
 test("#98: el filtro deja solo los issues coincidentes en Tablero y Orden", () => {
   const doc = fakeDoc();
   doc.getElementById("tabFilter").value = "2";
-  renderState({
-    status: "running", phase: "issues", tasks: [],
-    issues: [
-      { number: 2, title: "Alfa", url: "https://github.com/o/r/issues/2" },
-      { number: 3, title: "Beta", url: "https://github.com/o/r/issues/3" },
-    ],
-  }, doc);
+  renderState(
+    {
+      status: "running",
+      phase: "issues",
+      tasks: [],
+      issues: [
+        { number: 2, title: "Alfa", url: "https://github.com/o/r/issues/2" },
+        { number: 3, title: "Beta", url: "https://github.com/o/r/issues/3" },
+      ],
+    },
+    doc,
+  );
   assert.match(doc.els.board.textContent, /#2 Alfa/);
   assert.doesNotMatch(doc.els.board.textContent, /#3/);
   assert.match(doc.els.order.textContent, /#2 Alfa/);
@@ -540,17 +746,23 @@ test("#98: el filtro deja solo los issues coincidentes en Tablero y Orden", () =
 
 test("#98: el filtro atenúa nodos y aristas no coincidentes en el grafo", () => {
   const doc = fakeDoc();
-  doc.createElementNS = (_ns, tag) => Object.assign(new El(tag), {
-    attrs: {},
-    setAttribute(k, v) { this.attrs[k] = v; },
-  });
+  doc.createElementNS = (_ns, tag) =>
+    Object.assign(new El(tag), {
+      attrs: {},
+      setAttribute(k, v) {
+        this.attrs[k] = v;
+      },
+    });
   doc.getElementById("tabFilter").value = "#2";
-  renderState({
-    issues: [
-      { number: 2, title: "Alfa", wave: 0 },
-      { number: 3, title: "Beta", wave: 1, depends_on: [2] },
-    ],
-  }, doc);
+  renderState(
+    {
+      issues: [
+        { number: 2, title: "Alfa", wave: 0 },
+        { number: 3, title: "Beta", wave: 1, depends_on: [2] },
+      ],
+    },
+    doc,
+  );
   const svg = doc.els.graph.children.find((c) => c.tag === "svg");
   const nodes = svg.children.filter((c) => c.tag === "g");
   const edge = svg.children.find((c) => c.tag === "path");
@@ -561,13 +773,17 @@ test("#98: el filtro atenúa nodos y aristas no coincidentes en el grafo", () =>
 
 test("#98: la barra de progreso cuenta las tareas de la fase actual", () => {
   const doc = fakeDoc();
-  renderState({
-    status: "running", phase: "implement",
-    tasks: [
-      { id: "a", phase: "implement", status: "done" },
-      { id: "b", phase: "implement", status: "pending" },
-    ],
-  }, doc);
+  renderState(
+    {
+      status: "running",
+      phase: "implement",
+      tasks: [
+        { id: "a", phase: "implement", status: "done" },
+        { id: "b", phase: "implement", status: "pending" },
+      ],
+    },
+    doc,
+  );
   assert.equal(doc.els.roundProgress.hidden, false);
   assert.match(doc.els.roundProgressText.textContent, /1\/2 tareas de la fase implement/);
 });
@@ -575,7 +791,10 @@ test("#98: la barra de progreso cuenta las tareas de la fase actual", () => {
 // --- #129: contadores y barra de progreso filtrados por round -----------------
 
 const multiRoundState = () => ({
-  status: "running", round: 2, max_rounds: 3, phase: "implement",
+  status: "running",
+  round: 2,
+  max_rounds: 3,
+  phase: "implement",
   tasks: [
     // round 1 (cerrado): no debe contaminate los contadores del round 2
     { id: "r1-discover-01", round: 1, phase: "discover", status: "done", title: "auditoría r1" },
@@ -584,7 +803,13 @@ const multiRoundState = () => ({
     // round 2 (en curso)
     { id: "r2-discover-01", round: 2, phase: "discover", status: "done", title: "auditoría r2" },
     { id: "r2-implement-01", round: 2, phase: "implement", status: "done", title: "nueva r2" },
-    { id: "r2-implement-02", round: 2, phase: "implement", status: "awaiting_agent", title: "activa r2" },
+    {
+      id: "r2-implement-02",
+      round: 2,
+      phase: "implement",
+      status: "awaiting_agent",
+      title: "activa r2",
+    },
   ],
   issues: [],
 });
@@ -601,7 +826,9 @@ test("#129: los contadores del header solo cuentan las tareas del round actual",
 test("#129: el pipeline cuenta tareas por fase del round actual", () => {
   const doc = fakeDoc();
   renderState(multiRoundState(), doc);
-  const byPhase = Object.fromEntries(doc.els.pipeline.children.map((c) => [c.children[0].textContent, c.children[1].textContent]));
+  const byPhase = Object.fromEntries(
+    doc.els.pipeline.children.map((c) => [c.children[0].textContent, c.children[1].textContent]),
+  );
   assert.equal(byPhase["Descubrimiento"], "1/1 tareas", "r1-discover queda fuera");
   assert.equal(byPhase["Implementación"], "1/2 tareas");
 });
@@ -610,8 +837,13 @@ test("#129: la barra de progreso y la lista de tareas ignoran rounds anteriores"
   const doc = fakeDoc();
   renderState(multiRoundState(), doc);
   assert.equal(doc.els.roundProgress.hidden, false);
-  assert.match(doc.els.roundProgressText.textContent, /^Round 2\/3 · 1\/2 tareas de la fase implement$/);
-  const ids = walk(doc.els.tasks).map((e) => e.textContent).join(" ");
+  assert.match(
+    doc.els.roundProgressText.textContent,
+    /^Round 2\/3 · 1\/2 tareas de la fase implement$/,
+  );
+  const ids = walk(doc.els.tasks)
+    .map((e) => e.textContent)
+    .join(" ");
   assert.ok(ids.includes("r2-implement-01") && ids.includes("r2-implement-02"));
   assert.ok(!ids.includes("r1-implement-01"), "tarea del round 1 no debe listarse en el round 2");
 });
@@ -626,11 +858,17 @@ test("#129: el contador del header se oculta sin estado y las tareas sin round s
 
   // state.json legado: tareas sin campo round -> siguen visibles (no se vacía el panel)
   const legacy = fakeDoc();
-  renderState({
-    status: "running", round: 3, max_rounds: 3, phase: "review",
-    tasks: [{ id: "x1", phase: "review", status: "done", title: "legado" }],
-    issues: [],
-  }, legacy);
+  renderState(
+    {
+      status: "running",
+      round: 3,
+      max_rounds: 3,
+      phase: "review",
+      tasks: [{ id: "x1", phase: "review", status: "done", title: "legado" }],
+      issues: [],
+    },
+    legacy,
+  );
   assert.equal(legacy.els.sDone.textContent, "1");
   assert.match(legacy.els.tasks.textContent, /legado/);
 });
@@ -646,6 +884,9 @@ test("#32: la copia local de PHASES en ui.mjs coincide con la canónica de state
 
 test("#32: no reaparecen copias extra de PHASES fuera de state.mjs y ui.mjs", () => {
   for (const name of ["extension.mjs", "app.mjs"]) {
-    assert.ok(!new RegExp(`const PHASES\\s*=`).test(read(name)), `${name} no debe redefinir PHASES`);
+    assert.ok(
+      !new RegExp(`const PHASES\\s*=`).test(read(name)),
+      `${name} no debe redefinir PHASES`,
+    );
   }
 });

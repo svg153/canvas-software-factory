@@ -13,6 +13,7 @@ import {
   blockedIssues,
   issueColumn,
   deriveBoard,
+  colsForWidth,
   graphLayout,
   mergeOrder,
   normTitle,
@@ -26,7 +27,11 @@ function index(issues) {
   for (const it of issues) {
     numbers.set(Number(it.number), it);
     if (it.draft_id) byDraftId.set(String(it.draft_id), Number(it.number));
-    const t = String(it.title ?? "").normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+    const t = String(it.title ?? "")
+      .normalize("NFKC")
+      .toLowerCase()
+      .replace(/\s+/g, " ")
+      .trim();
     if (t && !byTitle.has(t)) byTitle.set(t, Number(it.number));
   }
   return { byDraftId, numbers, byTitle };
@@ -155,24 +160,48 @@ test("claimableIssues/blockedIssues gatean por olas según el estado de tareas",
     tasks: [],
   });
   const s0 = base();
-  assert.deepEqual(claimableIssues(s0).map((i) => i.number), [1]);
-  assert.deepEqual(blockedIssues(s0).map((i) => i.number), [2, 3]);
+  assert.deepEqual(
+    claimableIssues(s0).map((i) => i.number),
+    [1],
+  );
+  assert.deepEqual(
+    blockedIssues(s0).map((i) => i.number),
+    [2, 3],
+  );
 
   s0.tasks.push({ phase: "implement", issue: { number: 1 }, status: "done" });
-  assert.deepEqual(claimableIssues(s0).map((i) => i.number), [2]);
-  assert.deepEqual(blockedIssues(s0).map((i) => i.number), [3]);
+  assert.deepEqual(
+    claimableIssues(s0).map((i) => i.number),
+    [2],
+  );
+  assert.deepEqual(
+    blockedIssues(s0).map((i) => i.number),
+    [3],
+  );
 
   // dependencia fallida → sigue bloqueada (historial de fallos no satisface)
   const sf = base();
   sf.tasks.push({ phase: "implement", issue: { number: 1 }, status: "failed" });
-  assert.deepEqual(claimableIssues(sf).map((i) => i.number), [1]); // 1 es re-reclamable
-  assert.deepEqual(blockedIssues(sf).map((i) => i.number), [2, 3]);
+  assert.deepEqual(
+    claimableIssues(sf).map((i) => i.number),
+    [1],
+  ); // 1 es re-reclamable
+  assert.deepEqual(
+    blockedIssues(sf).map((i) => i.number),
+    [2, 3],
+  );
 
   // tarea viva (awaiting_agent) excluye del claimable pero no bloquea a los demás
   const sa = base();
   sa.tasks.push({ phase: "implement", issue: { number: 1 }, status: "awaiting_agent" });
-  assert.deepEqual(claimableIssues(sa).map((i) => i.number), []);
-  assert.deepEqual(blockedIssues(sa).map((i) => i.number), [2, 3]);
+  assert.deepEqual(
+    claimableIssues(sa).map((i) => i.number),
+    [],
+  );
+  assert.deepEqual(
+    blockedIssues(sa).map((i) => i.number),
+    [2, 3],
+  );
 });
 
 test("dependencias fuera del run no bloquean (issue ya existente/cerrada)", () => {
@@ -181,7 +210,10 @@ test("dependencias fuera del run no bloquean (issue ya existente/cerrada)", () =
     tasks: [],
   };
   assert.equal(depSatisfied(state, 99), true);
-  assert.deepEqual(claimableIssues(state).map((i) => i.number), [7]);
+  assert.deepEqual(
+    claimableIssues(state).map((i) => i.number),
+    [7],
+  );
 });
 
 test("latestImplementTask devuelve la última tarea implement de la issue", () => {
@@ -217,7 +249,12 @@ test("deriveBoard: columnas kanban derivadas del estado + closedNumbers", () => 
   assert.deepEqual(col("in_progress"), [2]);
   assert.deepEqual(col("in_review"), [1]); // PR abierto; el merge es humano
   assert.deepEqual(col("done"), []);
-  assert.deepEqual(deriveBoard(state, new Set([1])).columns.find((c) => c.key === "done").cards.map((i) => i.number), [1]);
+  assert.deepEqual(
+    deriveBoard(state, new Set([1]))
+      .columns.find((c) => c.key === "done")
+      .cards.map((i) => i.number),
+    [1],
+  );
   assert.equal(issueColumn(state, state.issues[0], new Set([1])), "done");
 });
 
@@ -240,11 +277,64 @@ test("graphLayout: olas de arriba a abajo, coordenadas estables y edges por depe
   assert.equal(byNum.get(3).x, 20 + 170 + 30);
   assert.equal(byNum.get(4).y, 20 + 2 * (46 + 90)); // ola 2 abajo
   assert.deepEqual(layout.edges, [
-    { from: 1, to: 2 }, { from: 1, to: 3 }, { from: 3, to: 4 },
+    { from: 1, to: 2 },
+    { from: 1, to: 3 },
+    { from: 3, to: 4 },
   ]);
   assert.equal(layout.nodeW, 170);
   assert.equal(layout.nodeH, 46);
   assert.ok(layout.width >= 170 && layout.height >= 3 * 46 + 2 * 90);
+});
+
+test("graphLayout acota el ancho con muchas issues en una ola (escala)", () => {
+  // 500 issues independientes caen en la misma ola: antes el SVG medía ~100.000px.
+  const issues = Array.from({ length: 500 }, (_, i) => ({
+    number: i + 1,
+    title: `T${i + 1}`,
+    wave: 0,
+    depends_on: [],
+  }));
+  const layout = graphLayout({ issues });
+  assert.equal(layout.nodes.length, 500);
+  assert.equal(layout.waves, 1);
+  // Ancho acotado: 8 columnas como máximo.
+  assert.ok(layout.width < 2000, `ancho excesivo: ${layout.width}`);
+  const ys = new Set(layout.nodes.map((n) => n.y));
+  assert.ok(ys.size > 1, "los nodos deben envolverse en varias filas");
+  // Determinismo: la misma entrada produce el mismo layout.
+  assert.deepEqual(graphLayout({ issues }).nodes, layout.nodes);
+  // Olas pequeñas NO cambian de comportamiento (compatibilidad).
+  const small = graphLayout({
+    issues: [
+      { number: 1, wave: 0, depends_on: [] },
+      { number: 2, wave: 1, depends_on: [1] },
+    ],
+  });
+  assert.equal(small.nodes[0].x, 20);
+  assert.equal(small.nodes[1].y, 20 + 46 + 90);
+});
+
+test("colsForWidth: el grafo cabe en el ancho disponible sin scroll horizontal", () => {
+  // ancho = pad*2 + cols*(nodeW+gapX) - gapX  →  cols que caben
+  const fits = (avail, cols) => 40 + cols * 200 - 30 <= avail;
+  for (const avail of [904, 1418, 1600, 9000]) {
+    const cols = colsForWidth(avail);
+    assert.ok(fits(avail, cols), `${cols} columnas no caben en ${avail}px`);
+    if (cols < 8) assert.ok(!fits(avail, cols + 1), `desperdicia ancho en ${avail}px`);
+  }
+  assert.equal(colsForWidth(1418), 7);
+  assert.equal(colsForWidth(904), 4);
+  assert.equal(colsForWidth(100), 1);
+  assert.equal(colsForWidth(9000), 8, "nunca supera el máximo por defecto");
+  assert.equal(colsForWidth(Number.NaN), 1);
+  // Integración: el layout con esas columnas cabe de verdad.
+  const issues = Array.from({ length: 500 }, (_, i) => ({
+    number: i + 1,
+    wave: 0,
+    depends_on: [],
+  }));
+  const layout = graphLayout({ issues }, { maxCols: colsForWidth(1418) });
+  assert.ok(layout.width <= 1418, `ancho ${layout.width} excede el contenedor`);
 });
 
 test("mergeOrder: bloques por ola ascendente y número ascendente dentro (R3)", () => {
@@ -259,15 +349,30 @@ test("mergeOrder: bloques por ola ascendente y número ascendente dentro (R3)", 
     tasks: [],
   };
   const order = mergeOrder(state);
-  assert.deepEqual(order.map((b) => b.wave), [0, 1, 2]);
-  assert.deepEqual(order[0].issues.map((i) => i.number), [1]);
-  assert.deepEqual(order[1].issues.map((i) => i.number), [2, 3]);
-  assert.deepEqual(order[2].issues.map((i) => i.number), [4]);
+  assert.deepEqual(
+    order.map((b) => b.wave),
+    [0, 1, 2],
+  );
+  assert.deepEqual(
+    order[0].issues.map((i) => i.number),
+    [1],
+  );
+  assert.deepEqual(
+    order[1].issues.map((i) => i.number),
+    [2, 3],
+  );
+  assert.deepEqual(
+    order[2].issues.map((i) => i.number),
+    [4],
+  );
   assert.equal(order[1].issues[0].url, "https://github.com/o/r/issues/2");
   assert.deepEqual(order[1].issues[1].depends_on, [1]);
   assert.deepEqual(order[2].issues[0].depends_on, [3]);
   // waves sin definir cuentan como ola 0
-  assert.deepEqual(mergeOrder({ issues: [{ number: 5, title: "S" }] }).map((b) => b.wave), [0]);
+  assert.deepEqual(
+    mergeOrder({ issues: [{ number: 5, title: "S" }] }).map((b) => b.wave),
+    [0],
+  );
   // estados vacíos / undefined no revientan
   assert.deepEqual(mergeOrder({}), []);
   assert.deepEqual(mergeOrder(undefined), []);
@@ -290,5 +395,8 @@ test("normTitle y unclaimedIssues viven ahora en graph.mjs (R3, re-exportadas po
       { phase: "review", issue: { number: 4 }, status: "done" }, // otra fase: no cuenta
     ],
   };
-  assert.deepEqual(unclaimedIssues(state).map((i) => i.number), [2, 4]);
+  assert.deepEqual(
+    unclaimedIssues(state).map((i) => i.number),
+    [2, 4],
+  );
 });

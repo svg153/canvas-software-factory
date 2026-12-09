@@ -730,6 +730,21 @@ input:focus {
   max-width: calc(100vw - 48px);
 }
 .dock.closed #dock-body { display: none; }
+/* Sin pestaña del dock activa no hay panel: la barra de pestañas queda sola en vez de
+   mostrar una caja vacía flotando bajo el contenido. */
+.dock:not(.panel-open) #dock-body { display: none; }
+/* El <main> fija display:flex, que gana en especificidad al [hidden] del navegador. */
+#views[hidden] { display: none; }
+/* Dock como panel principal: ocupa el alto que libera la vista principal oculta y se
+   alinea con su ancho, en vez de limitarse a 60vh y dejar una zona muerta. */
+.dock.panel-open { width: calc(100vw - 48px); max-width: 1440px; }
+.dock.expanded {
+  top: var(--dock-top, 154px);
+  bottom: 20px;
+  display: flex;
+  flex-direction: column;
+}
+.dock.expanded #dock-body { flex: 1 1 auto; max-height: none; }
 .dockheader {
   display: flex;
   align-items: center;
@@ -865,7 +880,10 @@ input:focus {
    GRAPH (SVG dag)
    ═══════════════════════════════════════════════════ */
 
-.graph { overflow-x: auto; padding: 16px 0; }
+/* Escala: con cientos de nodos el DAG mide miles de píxeles de alto. Se le da su
+   propio viewport con scroll para que la cabecera, chips y próxima acción del panel
+   sigan visibles mientras se recorre el grafo. */
+.graph { overflow: auto; padding: 16px 0; max-height: 62vh; }
 
 .dag { display: block; }
 .dagEdge {
