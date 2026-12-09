@@ -95,6 +95,13 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Changed
 
+- **El filtro del grafo localiza el resultado (#327)**: al atenuar en vez de ocultar (decisión
+  de #179 para no perder la forma del DAG), con 500 issues el nodo coincidente podía quedar a
+  6.700 px del borde superior sin ninguna señal. Ahora `#graphStats` muestra
+  `N de M coincidencias` (o `sin coincidencias para «q»`) y `#graph` se desplaza a la primera
+  coincidencia **solo cuando cambia el filtro**, para no pelear con el scroll del usuario en
+  cada tick SSE.
+
 - **Escala del grafo y reparto del espacio con cientos de issues (#321)**: con 500 issues
   el SVG medía `100010 × 86` (una sola fila, 66× el ancho de la ventana) y, al abrir una
   pestaña del dock, `main#views` quedaba oculta pero conservaba su `flex:1`, dejando ~430 px

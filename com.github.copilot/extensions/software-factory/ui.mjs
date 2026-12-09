@@ -33,6 +33,8 @@ export { deriveBoard, graphLayout, colsForWidth };
 // Vive en el módulo porque la selección es solo de presentación (no persiste).
 let selectedIssueNumber = null;
 let selectedNodeNumber = null;
+// Último filtro aplicado al grafo: solo se desplaza el viewport cuando cambia.
+let lastGraphFilter = "";
 
 // #292: renderizado progresivo. Ventana de expansión por lista («Ver más»). Vive
 // en el módulo (mismo patrón que selectedIssueNumber) porque la expansión es solo
@@ -1012,6 +1014,10 @@ function renderGraphView(state, doc) {
   const available = hostW > 0 ? hostW : viewport > 0 ? Math.max(320, viewport - 208) : 0;
   const maxCols = available ? colsForWidth(available) : 8;
   const layout = graphLayout(state || {}, { maxCols });
+  // El filtro atenúa (no oculta) para no perder la forma del DAG, así que hace falta
+  // decir cuántos nodos coinciden: con 500 nodos el recuento de chips no lo revela.
+  const q = filterQuery(doc);
+  const matched = new Set(layout.nodes.filter((n) => issueMatches(n, q)).map((n) => n.number));
   const stats = doc.getElementById("graphStats");
   if (stats) {
     stats.replaceChildren();
@@ -1019,6 +1025,16 @@ function renderGraphView(state, doc) {
       stats.appendChild(makePill(doc, `${layout.waves} olas`, "wave"));
       stats.appendChild(makePill(doc, `${layout.nodes.length} nodos`, "wave"));
       stats.appendChild(makePill(doc, `${layout.edges.length} aristas`, "wave"));
+      if (q)
+        stats.appendChild(
+          makePill(
+            doc,
+            matched.size
+              ? `${matched.size} de ${layout.nodes.length} coincidencias`
+              : `sin coincidencias para «${q}»`,
+            "wave",
+          ),
+        );
     }
   }
   renderGraphNext(state || {}, doc);
@@ -1039,8 +1055,6 @@ function renderGraphView(state, doc) {
   svg.setAttribute("height", String(layout.height));
   svg.setAttribute("class", "dag");
   const byNumber = new Map(layout.nodes.map((n) => [n.number, n]));
-  const q = filterQuery(doc);
-  const matched = new Set(layout.nodes.filter((n) => issueMatches(n, q)).map((n) => n.number));
   for (const edge of layout.edges) {
     const a = byNumber.get(edge.from);
     const b = byNumber.get(edge.to);
@@ -1103,6 +1117,14 @@ function renderGraphView(state, doc) {
     svg.appendChild(g);
   }
   host.appendChild(svg);
+  // Escala: el primer resultado puede estar a miles de píxeles; sin desplazar el
+  // viewport el filtro parece no funcionar. Solo se reposiciona cuando el filtro
+  // cambia, para no pelear con el scroll del usuario en cada tick SSE.
+  if (q && q !== lastGraphFilter) {
+    lastGraphFilter = q;
+    const first = layout.nodes.find((n) => matched.has(n.number));
+    if (first) host.scrollTop = Math.max(0, first.y - 8);
+  } else if (!q) lastGraphFilter = "";
   if (selectedNodeNumber && byNumber.has(selectedNodeNumber)) renderNodeInspector(state || {}, doc);
 }
 
