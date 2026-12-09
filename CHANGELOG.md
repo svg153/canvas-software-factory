@@ -124,6 +124,13 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Fixed
 
+- **Aviso pre-flight contradiciendo la carpeta asignada (#323)**: con el servidor lanzado con
+  `--repo` (o abierto sin `?repo=`), la cabecera mostraba `Carpeta local: …` mientras el aviso
+  superior seguía pidiendo «Asigna la carpeta del workspace…». `repo` solo se asignaba en
+  `applyRepoPath()`, así que `loadRepo()` pintaba la ruta resuelta pero nunca refrescaba el
+  aviso. Ahora se rastrea la carpeta resuelta por el servidor (`state.repo_path`) y el texto
+  describe las consecuencias reales del arranque.
+
 - **Dock sin panel y sin espacio muerto (#321)**: con una vista principal activa y el dock
   abierto, las seis secciones del panel estaban ocultas y `#dock-body` se pintaba como una
   caja vacía de 49 px flotando bajo el contenido; además, con una pestaña del dock activa la
