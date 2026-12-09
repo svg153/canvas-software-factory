@@ -810,6 +810,39 @@ test("#98: el filtro atenúa nodos y aristas no coincidentes en el grafo", () =>
   assert.ok(!nodes[0].attrs.class.includes("dim"), "#2 coincide: sin atenuar");
   assert.ok(nodes[1].attrs.class.includes("dim"), "#3 no coincide: atenuado");
   assert.ok(edge.attrs.class.includes("dim"), "arista hacia nodo atenuado: arista atenuada");
+  // Escala: el filtro atenúa, no oculta, así que el recuento es la única señal de
+  // cuántos nodos coinciden (con 500 nodos los chips no lo revelan).
+  assert.match(doc.els.graphStats.textContent, /1 de 2 coincidencias/);
+});
+
+test("escala: el filtro del grafo informa y desplaza hasta la primera coincidencia", () => {
+  const doc = fakeDoc();
+  doc.createElementNS = (_ns, tag) =>
+    Object.assign(new El(tag), {
+      attrs: {},
+      setAttribute(k, v) {
+        this.attrs[k] = v;
+      },
+    });
+  const issues = [
+    { number: 1, title: "Alfa", wave: 0 },
+    { number: 2, title: "Beta", wave: 0 },
+    { number: 3, title: "Gamma", wave: 0 },
+  ];
+  doc.getElementById("tabFilter").value = "#3";
+  renderState({ issues }, doc);
+  assert.match(doc.els.graphStats.textContent, /1 de 3 coincidencias/);
+  // El nodo #3 está en la segunda fila: sin desplazar, el usuario ve un grafo atenuado
+  // sin resultado visible (6.700 px medidos con 500 issues en navegador).
+  assert.ok(doc.els.graph.scrollTop > 0, "debe desplazarse a la primera coincidencia");
+  // Sin coincidencias se dice explícitamente, en lugar de dejar el panel mudo.
+  doc.getElementById("tabFilter").value = "no-existe";
+  renderState({ issues }, doc);
+  assert.match(doc.els.graphStats.textContent, /sin coincidencias para «no-existe»/);
+  // Al limpiar el filtro desaparece el recuento.
+  doc.getElementById("tabFilter").value = "";
+  renderState({ issues }, doc);
+  assert.doesNotMatch(doc.els.graphStats.textContent, /coincidencias/);
 });
 
 test("#98: la barra de progreso cuenta las tareas de la fase actual", () => {
