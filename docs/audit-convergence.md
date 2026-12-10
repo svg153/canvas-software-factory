@@ -77,6 +77,9 @@ No es un fallo del modelo: es la consecuencia de tres decisiones de diseño.
 
 ## 5. Propuestas
 
+Las cuatro están agrupadas en el epic [#352](https://github.com/svg153/canvas-software-factory/issues/352),
+que actúa de contenedor y de grafo de orden (no es ejecutable por sí mismo).
+
 ### F1 — Ledger de auditoría con dedupe por huella ([#350](https://github.com/svg153/canvas-software-factory/issues/350))
 
 Persistir en `state.audit` (esquema versionado, migración incluida):
