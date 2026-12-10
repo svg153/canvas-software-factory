@@ -101,6 +101,13 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
   o `apm install <repo>/skills/<nombre> --target agent-skills`. El README documenta
   la nueva Opción D (solo skills). `tools/bump-version.mjs` aún no reescribe las
   versiones de `apm.yml`; mantenerlas sincronizadas a mano al liberar.
+- **Detección de solapamiento de CHANGELOG (#383)**: workflow
+  `.github/workflows/changelog-overlap.yml` (informativo, no bloquea el merge) que
+  en cada PR que toca `CHANGELOG.md` detecta otros PRs abiertos que modifican los
+  mismos anchors de `## [Unreleased]` y publica un comentario con el riesgo de
+  conflicto en el hunk. La lógica pura vive en `tools/changelog-overlap.mjs`
+  (parseo de hunks contra el archivo base, idempotencia del comentario vía marker)
+  y queda cubierta por `tools/test/changelog-overlap.test.mjs`.
 
 ### Changed
 

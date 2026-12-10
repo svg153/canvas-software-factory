@@ -1,0 +1,53 @@
+# Reporte informativo de solapamiento de CHANGELOG (issue #383): cuando un PR
+# toca CHANGELOG.md, detecta otros PRs abiertos que modifican los mismos
+# anchors de la región [Unreleased] (### Added/Changed/Fixed/Security/Tests)
+# y publica/actualiza un único comentario informativo en el PR. NO bloquea el
+# merge: es aviso temprano del conflicto de hunk que motivó la convención de
+# #376 y que los PRs de #358/#371/#372 volvían a colisionar (verificado en
+# round 7 con merge-tree sobre el anchor "### Fixed").
+#
+# Trigger: solo `pull_request` (+ `workflow_dispatch` manual). Un evento `push`
+# puro no tiene número de PR asociado, por lo que no podría comentar en nada;
+# `pull_request` con paths: CHANGELOG.md es el trigger más preciso.
+# La lógica (parseo de hunks, secciones, idempotencia del comentario) vive en
+# tools/changelog-overlap.mjs y está cubierta por tools/test/changelog-overlap.test.mjs.
+name: CHANGELOG overlap report
+
+on:
+  pull_request:
+    paths:
+      - "CHANGELOG.md"
+  workflow_dispatch:
+    inputs:
+      pr-number:
+        description: "Número del PR a analizar"
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: changelog-overlap-${{ github.event.pull_request.number || inputs.pr-number }}
+  cancel-in-progress: false
+
+jobs:
+  overlap-report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (SHA pineado; la etiqueta es mutable)
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4 (SHA pineado; la etiqueta es mutable)
+        with:
+          node-version: "20"
+
+      - name: Run CHANGELOG overlap report
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr-number }}
+        run: node tools/changelog-overlap.mjs --repo "$GITHUB_REPOSITORY" --pr "$PR_NUMBER"

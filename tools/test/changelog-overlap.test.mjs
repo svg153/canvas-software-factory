@@ -1,0 +1,179 @@
+// Tests del detector de solapamiento de CHANGELOG (issue #383).
+// Garantizan: detección de PRs que tocan los mismos anchors de [Unreleased],
+// y —crítico para el criterio de aceptación— SIN falsos positivos: PRs que no
+// tocan CHANGELOG.md, que tocan secciones ya liberadas (## v0.1.8), o que
+// usan anchors distintos, no deben generarse solapamientos.
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  buildCommentBody,
+  changedOldLinesFromPatch,
+  findOverlaps,
+  main,
+  parseBaseSections,
+  unreleasedAnchors,
+} from "../changelog-overlap.mjs";
+
+// CHANGELOG base que replica la estructura del repo (issue #224):
+// comentario de convención, ## [Unreleased] con subsecciones canónicas y una
+// versión liberada debajo.
+const BASE_CHANGELOG = [
+  "# Changelog",
+  "",
+  "<!-- Convención: issue #224. Anchors canónicos bajo [Unreleased]. -->",
+  "",
+  "## [Unreleased]",
+  "",
+  "### Added",
+  "",
+  "- algo existente",
+  "",
+  "### Changed",
+  "",
+  "### Fixed",
+  "",
+  "- bug existente",
+  "",
+  "### Security",
+  "",
+  "### Tests",
+  "",
+  "## v0.1.8",
+  "",
+  "### Fixed",
+  "",
+  "- fix de la versión liberada",
+  "",
+].join("\n");
+
+const PATCH_FIXED_UNRELEASED = [
+  "@@ -13,4 +13,5 @@ ### Fixed",
+  " ### Fixed",
+  " ",
+  "+- nueva entrada en Fixed",
+  " - bug existente",
+  " ",
+].join("\n");
+
+const PATCH_RELEASED_ONLY = [
+  "@@ -23,3 +23,4 @@ ## v0.1.8",
+  " ### Fixed",
+  " ",
+  "+- fix tardío en versión liberada",
+  "",
+].join("\n");
+
+const PATCH_ADDED_UNRELEASED = [
+  "@@ -7,3 +7,4 @@ ## [Unreleased]",
+  " ### Added",
+  " ",
+  "+- nueva feature",
+  " - algo existente",
+].join("\n");
+
+test("parseBaseSections: localiza H2/H3 por línea del archivo base", () => {
+  const { locate } = parseBaseSections(BASE_CHANGELOG);
+  const underUnreleasedFixed = locate(15); // dentro de ### Fixed de [Unreleased]
+  assert.equal(underUnreleasedFixed.h2, "[Unreleased]");
+  assert.equal(underUnreleasedFixed.h3, "Fixed");
+  const released = locate(25); // dentro de ## v0.1.8
+  assert.equal(released.h2, "v0.1.8");
+  assert.equal(released.h3, "Fixed");
+  assert.equal(locate(1), null); // antes de cualquier H2
+});
+
+test("changedOldLinesFromPatch: cuenta líneas old tocadas por hunks", () => {
+  const changed = changedOldLinesFromPatch(PATCH_FIXED_UNRELEASED);
+  assert.ok(changed.length >= 1, "debe registrar al menos la inserción");
+  assert.ok(changed.every((n) => Number.isInteger(n) && n > 0));
+});
+
+test("unreleasedAnchors: detecta el anchor 'Fixed' bajo [Unreleased]", () => {
+  const anchors = unreleasedAnchors(PATCH_FIXED_UNRELEASED, BASE_CHANGELOG);
+  assert.deepEqual(anchors, ["Fixed"]);
+});
+
+test("unreleasedAnchors: cambios en versión liberada no cuentan (sin falso positivo)", () => {
+  const anchors = unreleasedAnchors(PATCH_RELEASED_ONLY, BASE_CHANGELOG);
+  assert.deepEqual(anchors, []);
+});
+
+test("unreleasedAnchors: distingue anchors distintos ('Added' ≠ 'Fixed')", () => {
+  const anchors = unreleasedAnchors(PATCH_ADDED_UNRELEASED, BASE_CHANGELOG);
+  assert.deepEqual(anchors, ["Added"]);
+  const overlap = findOverlaps(anchors, [{ number: 7, title: "otro PR", anchors: ["Fixed"] }]);
+  assert.deepEqual(overlap, [], "anchors distintos no solapan");
+});
+
+test("findOverlaps: detecta el solapamiento en el mismo anchor", () => {
+  const overlaps = findOverlaps(
+    ["Fixed"],
+    [
+      { number: 12, title: "PR B", anchors: ["Added", "Fixed"] },
+      { number: 9, title: "PR A", anchors: ["Fixed"] },
+      { number: 5, title: "PR sin solape", anchors: ["Tests"] },
+      { number: 3, title: "PR sin CHANGELOG" }, // sin anchors: se ignora
+    ],
+  );
+  assert.deepEqual(overlaps, [
+    { number: 9, title: "PR A", sharedAnchors: ["Fixed"] },
+    { number: 12, title: "PR B", sharedAnchors: ["Fixed"] },
+  ]);
+});
+
+test("buildCommentBody: incluye marker, PRs solapados y anchors; null sin solapes", () => {
+  const body = buildCommentBody(
+    "owner/repo",
+    42,
+    ["Fixed"],
+    [{ number: 9, title: "PR A", sharedAnchors: ["Fixed"] }],
+  );
+  assert.ok(body.includes("<!-- changelog-overlap-report -->"));
+  assert.ok(body.includes("#9"));
+  assert.ok(body.includes("Fixed"));
+  assert.equal(buildCommentBody("owner/repo", 42, ["Fixed"], []), null);
+});
+
+test("main --dry-run: detecta solapes sin escribir en GitHub", async () => {
+  const calls = [];
+  const base64 = Buffer.from(BASE_CHANGELOG, "utf8").toString("base64");
+  const routes = {
+    "/repos/o/r/pulls/5": { base: { sha: "aaa" } },
+    "/repos/o/r/pulls/6": { base: { sha: "aaa" } },
+    "/repos/o/r/pulls/5/files?per_page=100&page=1": [
+      { filename: "CHANGELOG.md", patch: PATCH_FIXED_UNRELEASED },
+    ],
+    "/repos/o/r/pulls/6/files?per_page=100&page=1": [
+      { filename: "CHANGELOG.md", patch: PATCH_FIXED_UNRELEASED },
+    ],
+    "/repos/o/r/contents/CHANGELOG.md?ref=aaa": { content: base64 },
+    "/repos/o/r/pulls?state=open&per_page=100": [
+      { number: 5, title: "PR propio", base: { sha: "aaa" } },
+      { number: 6, title: "PR ajeno", base: { sha: "aaa" } },
+    ],
+    "/repos/o/r/issues/5/comments?per_page=100": [],
+  };
+  const api = async (path, { method = "GET" } = {}) => {
+    calls.push({ path, method });
+    if (routes[path]) return routes[path];
+    throw new Error(`ruta inesperada: ${method} ${path}`);
+  };
+  const logs = [];
+  const original = console.log;
+  console.log = (...args) => logs.push(args.join(" "));
+  let code;
+  try {
+    code = await main(["--repo", "o/r", "--pr", "5", "--dry-run"], { api, token: "t" });
+  } finally {
+    console.log = original;
+  }
+  assert.equal(code, 0);
+  const out = logs.join("\n");
+  assert.ok(out.includes("[dry-run]"), "debe anunciar el dry-run");
+  assert.ok(out.includes("#6"), "debe listar el PR solapado");
+  assert.ok(
+    calls.every((c) => c.method === "GET"),
+    "dry-run no debe escribir en GitHub",
+  );
+});
