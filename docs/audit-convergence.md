@@ -1,0 +1,160 @@
+# Convergencia de auditorías: por qué el bucle no termina
+
+**Fecha**: 2026-12-10 · **Evidencia**: sesiones del 2026-12-08 al 2026-12-10
+(canvas-software-factory, hipoteca-pro-simulad, future-family-flow, home-energy-analyzer,
+github-stars-contrib-mcp-server).
+
+## 1. Qué pasó (patrón repetido)
+
+En estas sesiones el objetivo no era "terminar algo", sino "seguir auditando y creando":
+un criterio de éxito abierto que ningún repo real puede satisfacer. Extractos literales de
+los prompts que dispararon los bucles:
+
+| Sesión                                | Prompt del owner                                                                                                                                 | Efecto observado                                                                              |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| `95126075` / `49a9855b` (home-energy) | `/goal ... creando nuevos issues con diversas auditorías ... código, perf, seguridad ... diseño, interfaz, casos de uso ... nuevas feats`        | 6 ejes de auditoría abiertos a la vez, sin orden ni tope: cada eje devuelve hallazgos siempre |
+| `6dd19be5` (hipoteca)                 | `/goal ... audita, crea issues si hay hallazgos nuevos, implementa, verifica y mergea, en bucle hasta agotar la cola`                            | La cola no se agota: auditar crea issues; reemitido 2 veces + `continua`                      |
+| `236da986` (future-family-flow)       | `/goal /roadmap-issue-implementation` reemitido 3 veces + 5 auditorías hijas (UX, design system, observabilidad IA, perf, feature map) en 22 min | Reauditoría de las mismas superficies tras cada handoff                                       |
+| `aa9d6d12` (stars-contrib)            | "vuelve a revisar", "revisa que no haya duplicadas", 23 turnos                                                                                   | Mismo trabajo rehecho porque no había ledger de lo ya cubierto                                |
+
+Señal de fondo en este repo: 71 ramas `task/*` huérfanas ([#334](https://github.com/svg153/canvas-software-factory/issues/334))
+y familias de issues de escala generadas por rondas sucesivas de auditoría
+([#327](https://github.com/svg153/canvas-software-factory/issues/327),
+[#329](https://github.com/svg153/canvas-software-factory/issues/329),
+[#331](https://github.com/svg153/canvas-software-factory/issues/331)).
+
+## 2. Anatomía del bucle
+
+```mermaid
+graph LR
+    G["/goal abierto<br/>'audita y crea issues'"] --> A["Auditoría (eje nuevo<br/>o el mismo eje)"]
+    A --> F["Hallazgos<br/>(siempre > 0)"]
+    F --> I["Issues nuevas"]
+    I --> M["Implementar + verificar"]
+    M --> H["Handoff / 'continua'"]
+    H --> A
+    M --> R["Review: 4–8 issues nuevas"]
+    R --> H
+```
+
+No es un fallo del modelo: es la consecuencia de tres decisiones de diseño.
+
+## 3. Causas raíz
+
+1. **Criterio de parada = ausencia de hallazgos.** Una auditoría es una consulta sobre un
+   espacio abierto; siempre hay un hallazgo P3 más. "Hasta agotar la cola" es
+   matematicamente no convergente porque la cola se alimenta a sí misma.
+2. **Sin ledger de cobertura.** Nada registra qué eje/superficie se auditó, cuándo y con
+   qué resultado. Tras un handoff se reaudita lo mismo porque el único estado es la prosa
+   del prompt ("ESTADO ACTUAL (verificado)"), que envejece en minutos.
+3. **Dedupe débil.** Solo se compara título exacto dentro de una invocación/fase
+   (`runner/lib/gh.mjs:690`) o en `issues` (`runner/sf.mjs:712`). Dos redacciones del mismo
+   defecto (mismo `archivo:línea`, otra regla) crean dos issues.
+4. **El review premia ampliar.** `runner/lib/prompts.mjs:294` pide "4–8 issues" nuevas cada
+   round; no pide demostrar que son nuevas ni que son materiales. `discover` pide siempre
+   "10 debilidades" (`prompts.mjs:65`) sin memoria de las 10 del round anterior.
+5. **El único tope es presupuestario, no de calidad.** `max_rounds` (3 por defecto,
+   `state.mjs:54`) corta por número de rondas (`sf.mjs:672`), no porque el repo haya
+   convergido. Subir el tope o reiniciar la fábrica reabre la misma superficie.
+6. **El bucle Goal no tiene presupuesto.** Aviso blando a las 5 iteraciones y
+   "Continue looping regardless" (`~/.copilot/skills/goal/SKILL.md:159-164`); el Inspector
+   siempre puede producir un FAIL nuevo. Sin regla de "evidencia nueva o stop", el bucle
+   no converge por construcción.
+
+## 4. Qué ya tenemos y qué falta
+
+| Pieza                      | Estado                        | Hueco                                            |
+| -------------------------- | ----------------------------- | ------------------------------------------------ |
+| `max_rounds`               | ✅ `state.mjs:54`             | Corta por número, no por convergencia            |
+| `inventory` (intake)       | ✅ `state.mjs:70`             | Evita recrear issues, pero no reauditar          |
+| Dedupe de títulos          | ✅ `gh.mjs:690`, `sf.mjs:712` | No detecta el mismo defecto redactado distinto   |
+| Veredicto review SÍ/NO     | ✅ `prompts.mjs:297`          | Es texto libre; nadie lo evalúa                  |
+| Evidencia de merge         | ✅ (#174)                     | Solo verifica entrega, no cobertura de auditoría |
+| Ledger de auditoría        | ❌                            | No existe                                        |
+| Presupuesto de hallazgos   | ❌                            | No existe                                        |
+| DoD por eje evaluable      | ❌                            | ADR-0002 dejó el fixture como follow-up          |
+| Manifiesto de continuación | ❌                            | Cada handoff reinicia intención y auditoría      |
+
+## 5. Propuestas
+
+### F1 — Ledger de auditoría con dedupe por huella ([#350](https://github.com/svg153/canvas-software-factory/issues/350))
+
+Persistir en `state.audit` (esquema versionado, migración incluida):
+
+```json
+{
+  "schema": 1,
+  "axes": { "security": { "last_round": 2, "coverage": 0.72, "findings": 14 } },
+  "findings": [
+    {
+      "fp": "security|runner/lib/gh.mjs|690|shell-interp",
+      "axis": "security",
+      "severity": "P2",
+      "round": 1,
+      "status": "fixed|open|wontfix|duplicate",
+      "issue": 331
+    }
+  ]
+}
+```
+
+`discover`/`review` emiten hallazgos con `fp` y `axis`; el runner los clasifica en
+`new | known | fixed` y **rechaza crear issues `known`**. La huella combina eje, archivo,
+línea aproximada y regla, no el título.
+
+**Aceptación**: un segundo round sobre una superficie intacta produce 0 issues nuevas
+(todos `known`); test con dos redacciones del mismo defecto → una sola issue; migración de
+estado cubierta.
+
+### F2 — Guard de convergencia y presupuesto decreciente ([#349](https://github.com/svg153/canvas-software-factory/issues/349))
+
+- Presupuesto de issues nuevas por round: `round 1 = 12`, luego mitad, mínimo 2
+  (`--audit-budget` para override explícito).
+- Regla de parada por rendimientos decrecientes: si un round no produce ningún hallazgo
+  `P1`/`P2` nuevo (solo `P3`/cosmético), la fábrica pasa a `converged` y termina aunque
+  queden rounds.
+- Reauditar un eje ya cubierto exige `--force-audit --reason "<justificación>"`, que queda
+  en `events.log`.
+
+**Aceptación**: test de 3 rounds sin hallazgos nuevos termina en el round 2 con
+`status: "done"`, `converged: true` y motivo; `sf status` y el canvas muestran el motivo y
+el presupuesto restante.
+
+### F3 — Contrato de auditoría por eje (determinista, sin LLM) ([#348](https://github.com/svg153/canvas-software-factory/issues/348))
+
+Cada eje (`code`, `tests`, `perf`, `security`, `a11y`, `ux`, `feature-gap`, `docs`) declara
+probes concretos y un predicado evaluable sobre el `result_file`: secciones obligatorias +
+al menos una evidencia `archivo:línea`. Es el fixture de
+[ADR-0002](adr/0002-kojo-goals-replay.md) llevado a la fase `discover`, sin critic LLM y sin
+red. `complete` de una tarea de auditoría falla si el contrato no pasa.
+
+**Aceptación**: fixtures positivo/negativo en `runner/test/`; una auditoría sin evidencia
+`archivo:línea` no se puede completar; el contrato por eje está documentado en este archivo
+o en `docs/api.md`.
+
+### F4 — `sf resume`: manifiesto de continuación ([#347](https://github.com/svg153/canvas-software-factory/issues/347))
+
+Un comando (y acción de canvas) que emite en una sola pantalla el estado durable:
+round/fase, issues abiertas por eje, cobertura y huecos del ledger, presupuesto restante y
+el siguiente work order. Sustituye el "ESTADO ACTUAL (verificado)" escrito a mano en cada
+handoff, que es lo que provoca la reauditoría al reemitir `/goal`.
+
+**Aceptación**: `sf resume <repo> --json` es determinista y no escribe estado; el canvas
+ofrece "Copiar continuación" con ese texto; un handoff que use el manifiesto no repite
+ningún eje ya cubierto.
+
+## 6. Cómo acotar el prompt (mientras F1–F4 no existan)
+
+```text
+/goal <objetivo acotado>
+Presupuesto: máx. 6 hallazgos NUEVOS en este pase; si no hay P1/P2 nuevos, PARA y reporta.
+Ejes: solo <eje1>, <eje2>. No audites ejes ya cubiertos en <enlace al informe>.
+Cada hallazgo: archivo:línea + regla + por qué no está ya en la lista.
+Prohibido crear issues duplicadas por redacción: compara archivo:línea, no el título.
+```
+
+## 7. Descartado
+
+- Añadir un critic LLM al bucle: introduce coste, no determinismo y una superficie de
+  inyección (misma conclusión que ADR-0002).
+- Bajar `max_rounds` a 1: oculta el problema (el owner reemite el prompt), no lo resuelve.
