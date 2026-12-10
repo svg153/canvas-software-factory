@@ -60,7 +60,7 @@ jobs:
           const built = JSON.parse(fs.readFileSync(path.join(out, 'factory-pipeline.json')));
           fs.writeFileSync(path.join(out, 'built.json'), JSON.stringify(built.extraction ?? built));
           JS
-          "$P" compare --before-extraction "$O/planned.json" --after-extraction "$O/built.json" --output "$O/planned-vs-built.json"
+          "$P" compare -p factory-pipeline --before-extraction "$O/planned.json" --after-extraction "$O/built.json" --output "$O/planned-vs-built.json"
           node --input-type=module - "$O" <<'JS'
           import fs from 'node:fs';
           import path from 'node:path';
