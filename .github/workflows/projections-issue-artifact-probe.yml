@@ -57,23 +57,19 @@ jobs:
               if isinstance(doc,dict):
                   print('response metadata:',json.dumps({k:doc.get(k) for k in ('number','id','type','html_url','message','errors') if k in doc})[:1200])
               return p.returncode, doc
-          # Probe PR without assuming its endpoint works; only create a tiny control if list is supported.
-          for n in (413,):
-              endpoint=base+str(n)+'/artifacts'
-              code, existing = call('GET',endpoint)
-              if code:
-                  continue
-              if not isinstance(existing,list):
-                  print('Unexpected list shape; skip mutation')
-                  continue
-              if any(a.get('name') == name for a in existing):
-                  print('Probe already exists; skip duplicate')
-                  continue
-              # PR: small control only. Issue: actual native HTML, fallback to small control if rejected.
-              small='<!doctype html><html lang="en"><meta charset="utf-8"><title>Projections compatibility probe</title><h1>HTML artifact control</h1><p>Static control for PR 413. Native HTML is linked in the PR comment.</p><details><summary>Expand test</summary>HTML preview controls work if this opens.</details></html>'
-              payload={'type':'embedded_html','name':name,'body':small}
-              code, doc = call('POST',endpoint,payload)
-              if code and n==364:
-                  print('Native HTML upload not accepted; try one small control')
-                  call('POST',endpoint,{'type':'embedded_html','name':name,'body':small})
+          # Update only our exact named control, never another artifact.
+          endpoint=base+'413/artifacts/1'
+          code, doc=call('GET',endpoint)
+          assert code==0
+          artifact=doc.get('artifact',doc)
+          assert artifact.get('id')==265135 and artifact.get('name')==name
+          code, doc=call('PATCH',endpoint,{'body':html})
+          if not code:
+              code, doc=call('GET',endpoint)
+              assert code==0
+              artifact=doc.get('artifact',doc)
+              body=artifact.get('body','')
+              assert hashlib.sha256(body.encode('utf-8')).hexdigest()==hashlib.sha256(data).hexdigest()
+              print('PR artifact native HTML verified:',len(body.encode('utf-8')),'bytes; id:',artifact.get('id'),'versions:',len(doc.get('versions',[])))
+              print('URL metadata:',json.dumps({k:artifact.get(k) for k in ('html_url','url') if k in artifact}))
           PY
