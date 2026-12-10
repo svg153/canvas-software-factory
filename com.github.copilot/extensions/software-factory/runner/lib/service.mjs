@@ -250,7 +250,17 @@ export function createFactoryService({
             });
             if (merged) {
               broadcast(repoDir, merged);
-              project = { adopted: { number: p.number, title: p.title } };
+              // #371: el reporte lee el current FINAL devuelto por el mutador. En una
+              // carrera (otro import puso project_id primero) el mutador devuelve current
+              // tal cual y merged sigue truthy: se cita el project_id efectivamente
+              // adoptado, no los datos del import actual.
+              const adoptedNumber = Number(merged.project_id);
+              project = {
+                adopted: {
+                  number: adoptedNumber,
+                  title: projects.find((x) => Number(x.number) === adoptedNumber)?.title ?? null,
+                },
+              };
             }
           } else if (projects.length > 1) {
             project = {
