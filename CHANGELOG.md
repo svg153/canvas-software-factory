@@ -169,6 +169,11 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Fixed
 
+- **Reporte `project.adopted` en carreras (#371)**: con dos `import_issues` concurrentes,
+  si otro proceso ponía `project_id` primero el mutador de `updateState` devolvía `current`
+  tal cual y `merged` quedaba truthy: el reporte citaba el Project del import actual aunque
+  el adoptado en paralelo fuera otro. El reporte ahora se construye leyendo el current final
+  devuelto por el mutador, citando el `project_id` efectivamente adoptado.
 - **Pestañas sin semántica ARIA (#325)**: `#tabs` y `#docktabs` declaraban `role="tablist"`
   pero sus botones no eran `role="tab"`: un lector de pantalla anunciaba «pestañas» sin
   ninguna, sin estado de selección ni relación con el panel, y el tabset solo era navegable
