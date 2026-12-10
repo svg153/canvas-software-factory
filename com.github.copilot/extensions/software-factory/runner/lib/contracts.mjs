@@ -14,7 +14,19 @@ import { AUDIT_AXES } from "./audit.mjs";
 // Evidencia `archivo:línea` (p. ej. `runner/lib/x.mjs:12`). Same shape que el
 // fixture de ADR-0002; también matchea rutas Windows porque `[\w./-]+` captura el
 // último tramo tras el separador (`y.mjs:12` en `C:\x\y.mjs:12`).
-export const EVIDENCE_RE = /\b[\w./-]+:\d+\b/;
+// El lookahead exige que el token contenga un punto o separador de ruta, para no
+// aceptar falsos positivos como horas (`10:30`) o ratios (`3:1`) (revisión PR #363).
+export const EVIDENCE_RE = /\b(?=[\w./-]*[./\\])[\w./-]+:\d+\b/;
+
+// Elimina bloques de código cercados (``` / ~~~): un informe que "eco" la plantilla
+// del contrato dentro de un fence no satisface las secciones obligatorias. La
+// evidencia `archivo:línea` sí se evalúa sobre el texto original (un log citado
+// dentro de un fence sigue contando como evidencia).
+function stripCodeFences(text) {
+  return String(text ?? "")
+    .replace(/```[\s\S]*?```/g, "")
+    .replace(/~~~[\s\S]*?~~~/g, "");
+}
 
 // Secciones comunes a TODO eje de auditoría (heredadas del fixture de ADR-0002).
 export const BASE_SECTIONS = ["## Hallazgos", "## Validación"];
@@ -89,7 +101,8 @@ export function requiredSections(axis) {
 // Predicado evaluable del contrato de un eje sobre el result_file.
 export function checkAuditContract(text, axis) {
   const required = requiredSections(axis);
-  const missingSections = required.filter((s) => !sectionPresent(text, s));
+  const stripped = stripCodeFences(text);
+  const missingSections = required.filter((s) => !sectionPresent(stripped, s));
   const hasEvidence = EVIDENCE_RE.test(String(text ?? ""));
   const reasons = [
     ...missingSections.map((s) => `falta la sección "${s}"`),

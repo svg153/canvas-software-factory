@@ -105,6 +105,28 @@ test("EVIDENCE_RE acepta rutas Windows y POSIX", () => {
   assert.equal(checkAuditReport("algo sin referencia").ok, false);
 });
 
+test("EVIDENCE_RE rechaza horas y ratios sin ruta (falsos positivos, revisión PR #363)", () => {
+  assert.equal(checkAuditReport("la reunión fue a las 10:30").ok, false);
+  assert.equal(checkAuditReport("ratio 3:1 ok").ok, false);
+  assert.equal(checkAuditReport("t02:12:15 sin ruta").ok, false);
+});
+
+test("checkAuditContract ignora secciones eco dentro de bloques de código", () => {
+  const eco = [
+    "```markdown",
+    "## Hallazgos",
+    "## Validación",
+    "## Deuda técnica",
+    "```",
+    "contenido real sin secciones",
+    "runner/lib/x.mjs:12",
+  ].join("\n");
+  const verdict = checkAuditContract(eco, "code");
+  assert.equal(verdict.ok, false);
+  assert.equal(verdict.hasEvidence, true); // la evidencia sí cuenta dentro del texto
+  assert.ok(verdict.missingSections.includes("## Hallazgos"));
+});
+
 test("checkAuditReport: sin eje solo exige evidencia", () => {
   const ok = checkAuditReport("texto libre con docs/audit-convergence.md:126");
   assert.equal(ok.ok, true);
