@@ -598,6 +598,10 @@ async function loadRepo() {
   } catch {
     log("no se pudo emitir el ticket de eventos; se reintentará");
   }
+  // #381: pedir el ticket es un punto de interleaving: si otra loadRepo comenzó
+  // mientras tanto, esta invocación queda obsoleta y no debe crear el EventSource
+  // (evita conexiones SSE huérfanas que puenten estado de otra repo).
+  if (seq !== loadSeq) return null;
   if (ticket) {
     events = new EventSource(
       `${routeWithRepo("/events", repo)}${repo ? "&" : "?"}ticket=${encodeURIComponent(ticket)}`,

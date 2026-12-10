@@ -204,7 +204,7 @@ test("#381: POST /events-ticket emite un ticket de corta vida que autoriza /even
     subscribe: (repo) => {
       subscription = repo;
     },
-    eventTicketTtlMs: 60,
+    eventTicketTtlMs: 1500,
   });
   await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
   t.after(
@@ -235,7 +235,7 @@ test("#381: POST /events-ticket emite un ticket de corta vida que autoriza /even
   const { ticket, expires_in } = await issued.json();
   assert.equal(typeof ticket, "string");
   assert.ok(ticket.length >= 32);
-  assert.equal(expires_in, 0.06);
+  assert.equal(expires_in, 1.5);
 
   // El ticket autoriza /events (SSE de solo lectura).
   const events = await fetch(`${baseUrl}/events?ticket=${ticket}`);
@@ -254,8 +254,8 @@ test("#381: POST /events-ticket emite un ticket de corta vida que autoriza /even
   const invalid = await fetch(`${baseUrl}/events?ticket=deadbeef`);
   assert.equal(invalid.status, 401);
 
-  // Ticket expirado: 401.
-  await new Promise((resolveWait) => setTimeout(resolveWait, 80));
+  // Ticket expirado: 401 (TTL de 1500 ms; holgado frente a I/O de CI).
+  await new Promise((resolveWait) => setTimeout(resolveWait, 1600));
   const expired = await fetch(`${baseUrl}/events?ticket=${ticket}`);
   assert.equal(expired.status, 401);
 });
