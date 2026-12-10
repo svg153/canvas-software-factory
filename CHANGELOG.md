@@ -17,6 +17,11 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- **ADRs de decisiones estructurales (#342)**: `docs/adr/0003` (ejecución de `implement`
+  por olas topológicas de dependencias), `docs/adr/0004` (embudo único de redacción de
+  secretos en `writeStateUnlocked`, #209) y `docs/adr/0005` (política CSP del canvas y
+  fuentes externas, #188). Enlazados desde el índice de docs del README. Sin cambios de
+  código.
 - **Convergencia de auditorías en el canvas (#350/#349)**: ledger `state.audit` con huella
   estable `eje|archivo|línea|regla`, CLI `sf audit record|show|update` (un hallazgo repetido
   devuelve `known` y no genera trabajo nuevo) y panel **Convergencia** en el canvas con
