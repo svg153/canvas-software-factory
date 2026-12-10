@@ -7,6 +7,7 @@ import { readFile, writeFile, chmod } from "node:fs/promises";
 import {
   loadState,
   saveState,
+  updateState,
   defaultState,
   logEvent,
   redactSecrets,
@@ -45,6 +46,7 @@ import { detectCapabilities } from "./lib/capabilities.mjs";
 import { validateTaskPrMapping, closingKeywordWarning } from "./lib/mapping.mjs";
 import { syncMainCheckout, isCommitInBase } from "./lib/git.mjs";
 import { claimableIssues, blockedIssues } from "./lib/graph.mjs";
+import { collectRoundProjections, collectProjectionReview, parseProjectionIds } from "./lib/projections.mjs";
 import { refreshDeliveryEvidence, isNonCodeIssue } from "./lib/delivery.mjs";
 import {
   readPrReadiness,
@@ -179,6 +181,15 @@ const phasePlan = {
 };
 
 async function emitTasks(state, { dryRun = false } = {}) {
+  // Optional mechanical evidence before the review work order is written.
+  // Never run external commands in preview mode or if not explicitly enabled.
+  if (!dryRun && state.phase === "review" && process.env.SF_PROJECTIONS_ENABLED === "1") {
+    try {
+      state.projections = await collectRoundProjections(state);
+    } catch {
+      state.projections = { round: state.round, advisoryOnly: true, reviews: [], reason: "Projection configuration or evidence unavailable" };
+    }
+  }
   const plan = phasePlan[state.phase]?.(state) || [];
   for (const entry of plan) {
     const t = newTask(state, state.phase, entry.title);
@@ -1307,6 +1318,21 @@ async function cmdMigrate() {
   );
 }
 
+async function cmdProjections() {
+  const state = need(await loadState(repoPath));
+  const ids = parseProjectionIds(flags("ids") || process.env.SF_PROJECTIONS_IDS);
+  const number = flags("pr");
+  const evidence = number
+    ? { round: state.round, advisoryOnly: true, reviews: [await collectProjectionReview({ repoPath, repo: repoSlug(state), pr: Number(number), ids })] }
+    : await collectRoundProjections(state, { rawIds: ids.join(",") });
+  await updateState(repoPath, (current) => {
+    if (!current || current.round !== state.round || current.repo !== state.repo) return false;
+    current.projections = evidence;
+    return current;
+  });
+  console.log(JSON.stringify(evidence, null, 2));
+}
+
 async function main() {
   // Rechazo explícito ANTES de cualquier escritura: un comando sin previsualización
   // real no puede fingir que simula (antes start/pause/init/complete ignoraban la
@@ -1335,6 +1361,8 @@ async function main() {
       return cmdStatus();
     case "audit":
       return cmdAudit();
+    case "projections":
+      return cmdProjections();
     case "next":
       return cmdNext();
     case "complete":
@@ -1378,7 +1406,7 @@ Comandos:
   idea <repo> "texto"  (guarda una idea del usuario como semilla; la proxima fase plan
       la descompone en 1+ issues origin:user que pasan por grill/issues/implement igual
       que las de la auditoria; no lanza un round propio)
-  intake <repo>  (detecta primero las capacidades del destino via el adapter capabilities
+  projections <repo> --ids factory-ci[,other] [--pr N] (evidencia estructural advisory; CLI 0.4.0 instalado, sin trust)\n  intake <repo>  (detecta primero las capacidades del destino via el adapter capabilities
       (#168: projectsV2, issue types, custom fields; degrada a [] con nota si gh falla) y
       despues lee con gh el trabajo YA abierto del repo: issues abiertas, PRs abiertas
       e items del Project; lo guarda en state.inventory. Es de SOLO LECTURA y resiliente
