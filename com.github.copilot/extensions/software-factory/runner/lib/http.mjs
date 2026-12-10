@@ -50,9 +50,11 @@ const SECURITY_HEADERS = {
 // atributos inline style="" (2 ocurrencias); moverlos a styles.css es trabajo
 // de una issue aparte. frame-ancestors restringido a 'self' (antes *): el
 // canvas no debe poder incrustarse en otros orígenes.
-// #146: añadido Google Fonts para compatibilidad con MD3 redesign.
+// #375: fuentes self-hosted — fuera fonts.googleapis.com/fonts.gstatic.com;
+// font-src queda 'self' (fonts.css + assets/fonts/*.woff2 servidos por el runner).
+// El canvas ya no hace ninguna petición a la red externa.
 const buildCsp = (nonce) =>
-  `default-src 'self'; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'`;
+  `default-src 'self'; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'`;
 
 // #188: asigna el nonce del request a los scripts inline (sin src). Los
 // externos (src=...) quedan cubiertos por 'self'; los que ya traen nonce
@@ -226,6 +228,28 @@ export function createFactoryServer({
           "Cache-Control": "no-store",
         });
         res.end(await readFile(join(extensionDir, "styles.css"), "utf8"));
+        return;
+      }
+      // #375: fuentes self-hosted. Hoja @font-face local (sustituye a los <link> de
+      // Google Fonts) y binarios woff2 bajo /assets/fonts/. La regex ancla el nombre
+      // exacto (sin path traversal, sin subdirectorios, extensión fija) — mismo
+      // criterio de mínimo privilegio que las rutas fijas de arriba.
+      if (req.method === "GET" && path === "/fonts.css") {
+        res.writeHead(200, {
+          "Content-Type": "text/css; charset=utf-8",
+          "Cache-Control": "no-store",
+        });
+        res.end(await readFile(join(extensionDir, "fonts.css"), "utf8"));
+        return;
+      }
+      if (req.method === "GET" && /^\/assets\/fonts\/[a-z0-9-]+\.woff2$/.test(path)) {
+        const fontFile = path.slice("/assets/fonts/".length);
+        res.writeHead(200, {
+          "Content-Type": "font/woff2",
+          // Woff2 inmutable por versión del binario: cache largo es seguro.
+          "Cache-Control": "public, max-age=31536000, immutable",
+        });
+        res.end(await readFile(join(extensionDir, "assets", "fonts", fontFile)));
         return;
       }
       if (req.method === "GET" && path === "/state") {

@@ -302,6 +302,13 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Security
 
+- **CSP desktop explícita y fuentes self-hosted (#375)**: `tauri.conf.json` pasa de
+  `"csp": null` a una CSP completa con placeholder `{{csp-nonce}}`, `ipc:` /
+  `http://ipc.localhost` para el bridge Tauri y sin orígenes remotos (justificación por
+  directiva en `docs/adr/0003`). El canvas deja de pedir Google Fonts: Outfit, Geist,
+  Geist Mono y Material Symbols se sirven self-hosted como woff2 variable desde
+  `assets/fonts/` vía `fonts.css`, y la CSP del runner pasa a `font-src 'self'` (se
+  quitan las excepciones `fonts.googleapis.com`/`fonts.gstatic.com`).
 - **Backup de `sf migrate` con permisos 0600**: era la única escritura de estado sin
   modo restringido; ahora usa `mode: 0o600` + `chmod` (no-op en Windows, documentado),
   igual que `atomicWrite` y `events.log`. El contenido ya pasaba por `redactSecrets`.
