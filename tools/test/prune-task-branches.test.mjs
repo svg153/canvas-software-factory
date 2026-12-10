@@ -145,3 +145,62 @@ test("falla closed: si gh pr list responde basura, ninguna rama se borra", async
     false,
   );
 });
+
+test("falla closed: merge-base con codigo distinto de 1 aborta sin borrar", async () => {
+  // Exit 128 (objeto no descargado) no significa "no es ancestro": el
+  // script debe propagar el error y no ejecutar push --delete.
+  const calls = [];
+  const exec = async (cmd, args) => {
+    calls.push([cmd, ...args]);
+    if (cmd === "git" && args[0] === "fetch") return { stdout: "" };
+    if (cmd === "git" && args[0] === "ls-remote")
+      return { stdout: `${SHA_B}\trefs/heads/task/orphan\n` };
+    if (cmd === "git" && args[0] === "rev-parse") return { stdout: `${MAIN}\n` };
+    if (cmd === "gh" && args[0] === "pr") return { stdout: "[]" };
+    if (cmd === "git" && args[0] === "merge-base") {
+      const err = new Error("unknown object");
+      err.code = 128;
+      throw err;
+    }
+    if (cmd === "git" && args[0] === "push") return { stdout: "" };
+    throw new Error(`unexpected: ${cmd}`);
+  };
+  await assert.rejects(() => pruneTaskBranches({ exec, apply: true }));
+  assert.equal(
+    calls.some((c) => c[0] === "git" && c[1] === "push"),
+    false,
+  );
+});
+
+test("re-check TOCTOU: una PR abierta justo antes del push protege la rama", async () => {
+  // La primera consulta de PRs (para clasificar) no incluye task/orphan,
+  // pero la re-consulta previa al push si: el push debe excluir task/orphan.
+  let ghCalls = 0;
+  const calls = [];
+  const exec = async (cmd, args) => {
+    calls.push([cmd, ...args]);
+    if (cmd === "git" && args[0] === "fetch") return { stdout: "" };
+    if (cmd === "git" && args[0] === "ls-remote")
+      return { stdout: `${SHA_B}\trefs/heads/task/orphan\n` };
+    if (cmd === "git" && args[0] === "rev-parse") return { stdout: `${MAIN}\n` };
+    if (cmd === "gh" && args[0] === "pr") {
+      ghCalls += 1;
+      const prs = ghCalls === 1 ? [] : [{ headRefName: "task/orphan" }];
+      return { stdout: JSON.stringify(prs) };
+    }
+    if (cmd === "git" && args[0] === "merge-base") {
+      const err = new Error("not an ancestor");
+      err.code = 1;
+      throw err;
+    }
+    if (cmd === "git" && args[0] === "push") return { stdout: "" };
+    throw new Error(`unexpected: ${cmd}`);
+  };
+  const r = await pruneTaskBranches({ exec, apply: true });
+  assert.equal(ghCalls, 2, "debe re-consultar PRs antes del push");
+  assert.deepEqual(r.deleted, []);
+  assert.equal(
+    calls.some((c) => c[0] === "git" && c[1] === "push"),
+    false,
+  );
+});

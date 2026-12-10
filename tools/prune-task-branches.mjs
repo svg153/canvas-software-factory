@@ -21,10 +21,32 @@ const execFileAsync = promisify(execFile);
 export function parseLsRemote(stdout) {
   const entries = [];
   for (const line of String(stdout).split(/\r?\n/)) {
-    const m = line.match(/^([0-9a-f]{7,40})\trefs\/heads\/(.+)$/);
+    const m = line.match(/^([0-9a-f]{7,64})\trefs\/heads\/(.+)$/);
     if (m) entries.push({ sha: m[1], name: m[2] });
   }
   return entries;
+}
+
+const GH_PR_LIMIT = 1000;
+
+/**
+ * Open PR head refs. Fail-closed: returns null when the gh output cannot be
+ * parsed or looks truncated (limit hit), so callers protect every branch.
+ */
+export async function fetchOpenPrBranches(exec, execOpts) {
+  const { stdout: prsOut } = await exec(
+    "gh",
+    ["pr", "list", "--state", "open", "--json", "headRefName", "--limit", String(GH_PR_LIMIT)],
+    execOpts,
+  );
+  let prs;
+  try {
+    prs = JSON.parse(prsOut || "[]");
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(prs) || prs.length >= GH_PR_LIMIT) return null;
+  return new Set(prs.map((p) => p.headRefName));
 }
 
 /**
@@ -72,19 +94,22 @@ export async function pruneTaskBranches(opts) {
   );
   const all = parseLsRemote(lsRemote).filter((e) => e.name.startsWith("task/"));
 
+  // merge-base is a purely local operation: unmerged task-branch tips are not
+  // reachable from origin/main, so their objects would be missing locally
+  // (exit 128). Fetch the task refs explicitly so every candidate SHA exists.
+  if (all.length > 0) {
+    await exec(
+      "git",
+      ["fetch", "--no-tags", "origin", "+refs/heads/task/*:refs/remotes/origin/task/*"],
+      execOpts,
+    );
+  }
+
   const { stdout: mainShaOut } = await exec("git", ["rev-parse", "origin/main"], execOpts);
   const mainSha = mainShaOut.trim();
 
-  const { stdout: prsOut } = await exec(
-    "gh",
-    ["pr", "list", "--state", "open", "--json", "headRefName", "--limit", "1000"],
-    execOpts,
-  );
-  let openPrBranches = new Set();
-  try {
-    const prs = JSON.parse(prsOut || "[]");
-    openPrBranches = new Set(prs.map((p) => p.headRefName));
-  } catch {
+  let openPrBranches = await fetchOpenPrBranches(exec, execOpts);
+  if (openPrBranches === null) {
     // Fail closed: if we cannot read open PRs, treat every branch as protected.
     openPrBranches = new Set(all.map((e) => e.name));
   }
@@ -94,7 +119,7 @@ export async function pruneTaskBranches(opts) {
       await exec("git", ["merge-base", "--is-ancestor", sha, mainSha], execOpts);
       return true;
     } catch (err) {
-      // Exit code 1 = not an ancestor; any other failure propagates.
+      // Exit code 1 = not an ancestor; any other failure propagates (fail closed).
       if (err && err.code === 1) return false;
       throw err;
     }
@@ -111,9 +136,14 @@ export async function pruneTaskBranches(opts) {
 
   const deleted = [];
   if (opts.apply && targets.length > 0) {
-    const refs = targets.map((e) => e.name);
-    await exec("git", ["push", "origin", "--delete", ...refs], execOpts);
-    deleted.push(...refs);
+    // Re-check open PRs right before deleting (small TOCTOU window remains).
+    const freshPrs = await fetchOpenPrBranches(exec, execOpts);
+    const freshProtected = freshPrs === null ? new Set(targets.map((e) => e.name)) : freshPrs;
+    const refs = targets.filter((e) => !freshProtected.has(e.name)).map((e) => e.name);
+    if (refs.length > 0) {
+      await exec("git", ["push", "origin", "--delete", ...refs], execOpts);
+      deleted.push(...refs);
+    }
   }
 
   return {
@@ -128,6 +158,7 @@ function printReport(r, apply, includeMerged) {
   console.log(
     `task/* branches: merged=${r.merged.length} orphaned=${r.orphaned.length} protected-by-open-PR=${r.protectedByPr.length}`,
   );
+  for (const name of r.merged) console.log(`  MERGED    ${name}`);
   for (const name of r.orphaned) console.log(`  ORPHANED  ${name}`);
   for (const name of r.protectedByPr) console.log(`  OPEN-PR   ${name}`);
   if (!apply) {
