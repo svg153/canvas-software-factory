@@ -69,6 +69,12 @@ function parseArgs(argv) {
 async function readInput(args) {
   if (args.prJson) {
     const data = JSON.parse(await readFile(resolve(args.prJson), "utf8"));
+    // Fail-closed: un JSON sin headRefName no puede demostrar su scope; sin él
+    // no se puede distinguir PR factory (exigible) de PR externo (exento), así
+    // que se rechaza como entrada inválida en vez de declararse EXENTO.
+    if (typeof data.headRefName !== "string") {
+      throw new Error("el JSON de --pr-json debe incluir headRefName (string)");
+    }
     return { body: data.body, headRefName: data.headRefName };
   }
   if (args.head && args.bodyFile) {

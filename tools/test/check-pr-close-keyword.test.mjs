@@ -132,3 +132,16 @@ test("CLI: argumentos insuficientes fallan (fail-closed, nunca falso positivo)",
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("CLI: --pr-json sin headRefName falla en vez de declararse EXENTO (fail-closed)", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sf-closekw-"));
+  try {
+    const noHead = join(root, "pr-no-head.json");
+    await writeFile(noHead, JSON.stringify({ body: "Resuelve #337" }), "utf8");
+    const { code, stderr } = await runCli(["--pr-json", noHead], root);
+    assert.equal(code, 1, `se esperaba exit 1, obtenido ${code}`);
+    assert.match(stderr, /headRefName/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
