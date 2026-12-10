@@ -17,6 +17,10 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- **`docs/audit-convergence.md`**: análisis de por qué los bucles de auditoría abiertos no
+  convergen, con las causas mapeadas al runner (`prompts.mjs`, `sf.mjs`, `state.mjs`) y
+  cuatro propuestas (ledger, presupuesto, contrato de evidencia y `sf resume`) agrupadas en
+  el epic #352.
 - **Serie Graph-first round 4 (#173–#182)**: entrega verificada, WIP=1 y vistas primarias.
   - **Evidencia de entrega (#174)**: `lib/delivery.mjs` clasifica cada issue como
     `unknown | blocked | implemented | waiting | merged | failed` a partir de las
