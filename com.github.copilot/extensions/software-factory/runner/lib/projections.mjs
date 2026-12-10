@@ -7,12 +7,13 @@ const exec = promisify(execFile);
 const SHA = /^[a-f0-9]{40}$/;
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.][A-Za-z0-9_.-]*$/;
 const ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
-const allowedStatus = new Set(["added", "removed", "modified", "renamed", "unchanged"]);
+const allowedStatus = new Set(["added", "removed", "modified", "unchanged"]);
 const MAX_PRS = 3;
 const MAX_IDS = 3;
 const MAX_SAMPLE = 12;
 
 export function parseProjectionIds(raw) {
+  if (typeof raw !== "string") throw new Error("Projection IDs must be a string");
   const values = [...new Set(String(raw || "").split(",").map((s) => s.trim()).filter(Boolean))];
   if (!values.length || values.length > MAX_IDS || !values.every((id) => ID.test(id))) {
     throw new Error("Specify 1-3 projection IDs (comma separated, lowercase alphanumeric/hyphens)");
@@ -34,7 +35,7 @@ export function normalizeComparison(doc, id) {
     return { id, status: "incomplete", reason: "unknown comparison change schema" };
   }
   const meaningful = changes.filter((c) => c.status !== "unchanged");
-  const counts = { added: 0, removed: 0, modified: 0, renamed: 0 };
+  const counts = { added: 0, removed: 0, modified: 0 };
   for (const c of meaningful) counts[c.status]++;
   const before = doc.before.extraction.entities.length;
   const after = doc.after.extraction.entities.length;
@@ -46,7 +47,7 @@ export function normalizeComparison(doc, id) {
     before, after, counts, notices,
     sample: meaningful.slice(0, MAX_SAMPLE).map((c) => ({
       status: c.status,
-      id: c.id.slice(0, 120).replace(/[\u0000-\u001f\u007f]/g, ""),
+      id: [...c.id.slice(0, 120)].filter((ch) => ch.charCodeAt(0) >= 32 && ch.charCodeAt(0) !== 127).join(""),
     })),
   };
 }
