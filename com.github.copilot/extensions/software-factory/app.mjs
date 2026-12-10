@@ -483,12 +483,23 @@ async function refreshGithub() {
 }
 
 // Vincula las issues abiertas al run: la fase issues no las duplicará al crear.
+// Conserva la estructura del repo (épicas/sub-issues) y, si el run no tiene Project
+// pero el repo ya tiene uno vinculado, lo adopta para continuar donde lo dejó.
 async function importExisting() {
   const result = await action("import_issues");
   if (!result || result.error) return result;
-  log(
-    `vinculadas ${result.imported} de ${result.open} issues abiertas (no se duplicarán al crear)`,
-  );
+  const parts = [`vinculadas ${result.imported} de ${result.open} issues abiertas`];
+  if (result.epics) parts.push(`${result.epics} épicas`);
+  if (result.linked) parts.push(`${result.linked} bajo épica`);
+  log(`${parts.join(", ")} (no se duplicarán al crear)`);
+  if (result.project?.adopted)
+    log(`Project adoptado: #${result.project.adopted.number} «${result.project.adopted.title}»`);
+  else if (result.project?.available?.length)
+    log(
+      `varios Projects vinculados al repo: ${result.project.available
+        .map((p) => `#${p.number} ${p.title}`)
+        .join(", ")} — escribe el nº que quieras usar en Init`,
+    );
   return result;
 }
 
