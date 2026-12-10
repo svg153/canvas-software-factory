@@ -391,6 +391,13 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Tests
 
+- **Aserción de timing determinista en `--timeout` (#382)**: el test de
+  `sf-run --timeout 1` deja de medir wall-clock desde el spawn (flake bajo carga:
+  el arranque de node + init del estado puede tardar >5 s) y verifica la señal
+  determinista — exit 124 y el mensaje `timeout de 1s excedido` de `bail()` en
+  stderr — más muerte del árbol del harness con polling acotado (deadline 10 s,
+  paso 100 ms) en lugar de una única espera fija de 300 ms.
+
 - **Concurrencia y caché de la evidencia de entrega (#331)**: `runner/test/pool.test.mjs` fija
   el contrato de `mapPool` (orden preservado, tope de concurrencia alcanzado y nunca superado,
   lista vacía, límite inválido, propagación de errores). En `delivery.test.mjs`: el TTL
