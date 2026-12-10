@@ -13,7 +13,7 @@ jobs:
       contents: read
       actions: read
       issues: write
-      pull-requests: read
+      pull-requests: write
     steps:
       - name: Download exact previously published native HTML
         uses: actions/download-artifact@v8
@@ -58,7 +58,7 @@ jobs:
                   print('response metadata:',json.dumps({k:doc.get(k) for k in ('number','id','type','html_url','message','errors') if k in doc})[:1200])
               return p.returncode, doc
           # Probe PR without assuming its endpoint works; only create a tiny control if list is supported.
-          for n in (413,364):
+          for n in (413,):
               endpoint=base+str(n)+'/artifacts'
               code, existing = call('GET',endpoint)
               if code:
@@ -71,7 +71,7 @@ jobs:
                   continue
               # PR: small control only. Issue: actual native HTML, fallback to small control if rejected.
               small='<!doctype html><html lang="en"><meta charset="utf-8"><title>Projections compatibility probe</title><h1>HTML artifact control</h1><p>Static control for PR 413. Native HTML is linked in the PR comment.</p><details><summary>Expand test</summary>HTML preview controls work if this opens.</details></html>'
-              payload={'type':'embedded_html','name':name,'body':small if n==413 else html}
+              payload={'type':'embedded_html','name':name,'body':small}
               code, doc = call('POST',endpoint,payload)
               if code and n==364:
                   print('Native HTML upload not accepted; try one small control')
