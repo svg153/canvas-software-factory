@@ -14,6 +14,7 @@ import {
 import { dirname, join } from "node:path";
 import { normTitle } from "./graph.mjs";
 import { CURRENT_SCHEMA } from "./state-migration.mjs";
+import { emptyAudit } from "./audit.mjs";
 
 export const SF_DIR = ".software-factory";
 export const PHASES = ["discover", "plan", "grill", "issues", "implement", "review"];
@@ -68,6 +69,9 @@ export function defaultState(repoPath, opts = {}) {
     // abiertas y items del Project — para que un repo "a medias" continúe de forma
     // autónoma. Lo rellena `sf.mjs intake`; null = aún sin ingesta.
     inventory: null,
+    // Ledger de auditoría (#350): huellas de hallazgos ya vistos + presupuesto y
+    // señal de convergencia. Lo alimenta `sf audit record`; la UI solo lo lee.
+    audit: emptyAudit(),
     updated_at: nowIso(),
   };
 }

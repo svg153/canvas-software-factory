@@ -12,6 +12,8 @@
 //
 // El backup y la escritura los hace el CLI (`sf migrate`), no este módulo.
 
+import { emptyAudit } from "./audit.mjs";
+
 export const CURRENT_SCHEMA = 2;
 
 // Campos que un estado v2 debe tener con un default seguro.
@@ -141,6 +143,12 @@ export function planMigration(state) {
     }
   }
 
+  // #350: estados anteriores al ledger de auditoría reciben uno vacío. No es un
+  // conflicto: el ledger es aditivo y la UI muestra "sin evidencia todavía".
+  if (!isPlainObject(state.audit)) {
+    changes.push({ kind: "default", path: "audit", value: emptyAudit() });
+  }
+
   if (typeof state.notes !== "string") warnings.push("notes no es string; se conservará vacío");
   // `needed` refleja solo lo que la migración puede REPARAR (cambios aplicables)
   // o una subida de esquema. Los conflictos se reportan pero no se auto-resuelven,
@@ -170,6 +178,7 @@ export function applyMigration(state, { now = () => new Date().toISOString() } =
     if (!Array.isArray(next[key])) next[key] = [];
   }
   if (typeof next.notes !== "string") next.notes = "";
+  if (!isPlainObject(next.audit)) next.audit = emptyAudit();
   next.issues = next.issues.map((issue, index) => {
     if (!isPlainObject(issue)) return issue;
     const out = { ...issue };

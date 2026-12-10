@@ -208,6 +208,16 @@ export function createFactoryServer({
         res.end(await readFile(join(extensionDir, "runner", "lib", "views.mjs"), "utf8"));
         return;
       }
+      // #350: ui.mjs importa audit.mjs (ledger/cobertura/convergencia) para no
+      // duplicar la derivación en el navegador. Misma ruta fija y criterio.
+      if (req.method === "GET" && path === "/runner/lib/audit.mjs") {
+        res.writeHead(200, {
+          "Content-Type": "text/javascript; charset=utf-8",
+          "Cache-Control": "no-store",
+        });
+        res.end(await readFile(join(extensionDir, "runner", "lib", "audit.mjs"), "utf8"));
+        return;
+      }
       // R1: hoja de estilos externa (antes CSS inline en index.html). Solo este archivo:
       // ninguna otra ruta de assets se sirve (mismo criterio de mínimo privilegio que /ui.mjs).
       if (req.method === "GET" && path === "/styles.css") {
