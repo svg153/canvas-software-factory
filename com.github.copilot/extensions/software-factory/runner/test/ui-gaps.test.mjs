@@ -11,12 +11,16 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
   createInitPayload,
+  deriveBoard,
+  graphLayout,
+  colsForWidth,
   renderGithub,
   renderState,
   roundLabel,
   routeWithRepo,
 } from "../../ui.mjs";
 import { PHASES as CANONICAL_PHASES } from "../../runner/lib/state.mjs";
+import * as CANONICAL_GRAPH from "../lib/graph.mjs";
 
 const extDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (name) => readFileSync(join(extDir, name), "utf8");
@@ -988,5 +992,51 @@ test("#32: no reaparecen copias extra de PHASES fuera de state.mjs y ui.mjs", ()
       !new RegExp(`const PHASES\\s*=`).test(read(name)),
       `${name} no debe redefinir PHASES`,
     );
+  }
+});
+
+// --- #341: fuente única del layout del tablero/grafo --------------------------
+// R3/#105 eliminó el espejo display-only: ui.mjs importa runner/lib/graph.mjs y
+// lo re-exporta. Estos tests candan que la duplicación no reaparezca.
+
+test("#341: ui.mjs importa el layout canónico de runner/lib/graph.mjs y no lo redefine", () => {
+  const src = read("ui.mjs");
+  assert.match(
+    src,
+    /import\s*{[^}]*graphLayout[^}]*}\s*from\s*"(\.\/runner\/lib\/graph\.mjs)"/,
+    "ui.mjs debe importar graphLayout del módulo canónico",
+  );
+  for (const fn of [
+    "graphLayout",
+    "deriveBoard",
+    "mergeOrder",
+    "issueColumn",
+    "colsForWidth",
+    "rebuildGraph",
+  ]) {
+    assert.ok(
+      !new RegExp(`function\\s+${fn}\\s*\\(`).test(src),
+      `ui.mjs no debe redefinir ${fn} (duplicación de graph.mjs)`,
+    );
+  }
+});
+
+test("#341: paridad — ui.mjs y graph.mjs producen el mismo layout para el mismo fixture", () => {
+  const fixture = {
+    phase: "implement",
+    round: 1,
+    tasks: [],
+    issues: [
+      { number: 1, title: "A", wave: 0, depends_on: [] },
+      { number: 2, title: "B", wave: 1, depends_on: [1] },
+      { number: 3, title: "C", wave: 1, depends_on: [1] },
+      { number: 4, title: "D", wave: 2, depends_on: [2, 3] },
+      { number: 5, title: "E", wave: 0, depends_on: [], delivery: { state: "merged" } },
+    ],
+  };
+  assert.deepEqual(graphLayout(fixture), CANONICAL_GRAPH.graphLayout(fixture));
+  assert.deepEqual(deriveBoard(fixture, null), CANONICAL_GRAPH.deriveBoard(fixture, null));
+  for (const width of [0, 320, 768, 1440, Number.NaN]) {
+    assert.equal(colsForWidth(width), CANONICAL_GRAPH.colsForWidth(width));
   }
 });
