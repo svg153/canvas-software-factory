@@ -4,9 +4,15 @@ on:
     paths:
       - '.github/projections/**'
       - '.github/workflows/projections-pilot.yml'
+      - '.github/workflows/validate.yml'
+      - 'com.github.copilot/extensions/software-factory/runner/lib/state.mjs'
+      - 'com.github.copilot/extensions/software-factory/runner/lib/harnesses.mjs'
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: projections-pilot-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   experiment:
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
@@ -150,4 +156,101 @@ jobs:
               assert p.stat().st_size > 1000, name
               print(f'{name}: {p.stat().st_size} bytes')
           assert json.loads(Path('evidence/rules-planned.sarif').read_text())['version'] == '2.1.0'
+          PY
+  publish-preview:
+    # Separate job, no checkout and no execution of artifact code.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.repository.private == false
+    needs: [experiment, evidence]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: projections-pilot-evidence
+          path: evidence
+      - name: Publish only validated PNGs and one advisory comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python - <<'PY'
+          import base64, json, os, re, struct, subprocess
+          from pathlib import Path
+          repo, pr, base, head = (os.environ[k] for k in ('GITHUB_REPOSITORY','PR','BASE','HEAD'))
+          assert re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo)
+          assert re.fullmatch(r'[1-9][0-9]*',pr)
+          assert all(re.fullmatch(r'[0-9a-f]{40}', s) for s in (base,head))
+          api = 'repos/'+repo
+          def gh(endpoint, method='GET', payload=None, missing=False):
+              cmd=['gh','api','--method',method,endpoint]
+              raw=None
+              if payload is not None:
+                  cmd+=['--input','-']
+                  raw=json.dumps(payload)
+              p=subprocess.run(cmd,input=raw,text=True,capture_output=True,timeout=30)
+              if missing and p.returncode and 'HTTP 404' in p.stderr:
+                  return None
+              if p.returncode:
+                  raise RuntimeError(p.stderr[:500])
+              return json.loads(p.stdout) if p.stdout.strip() else None
+          def current():
+              p=gh(api+'/pulls/'+pr)
+              return (p['state']=='open' and p['base']['sha']==base and p['head']['sha']==head
+                      and p['head']['repo']['full_name']==repo)
+          if not current():
+              print('Obsolete PR revisions; publication skipped')
+              raise SystemExit(0)
+          branch='projections-preview/pr-'+pr
+          old=gh(api+'/git/ref/heads/'+branch,missing=True)
+          parent=old['object']['sha'] if old else base
+          tree=[]
+          names=['pr-ci-diff.light.png','pr-ci-diff.dark.png',
+                 'planned-vs-built.light.png','planned-vs-built.dark.png',
+                 'planned-vs-built.side-by-side.png']
+          for name in names:
+              p=Path('evidence')/name
+              assert p.is_file() and not p.is_symlink()
+              data=p.read_bytes()
+              assert 24 < len(data) <= 2_000_000 and data[:8]==b'\x89PNG\r\n\x1a\n'
+              width,height=struct.unpack('>II',data[16:24])
+              assert 0<width<=8192 and 0<height<=8192
+              blob=gh(api+'/git/blobs','POST',{'content':base64.b64encode(data).decode('ascii'),'encoding':'base64'})
+              tree.append({'path':name,'mode':'100644','type':'blob','sha':blob['sha']})
+          sha=gh(api+'/git/trees','POST',{'tree':tree})['sha']
+          commit=gh(api+'/git/commits','POST',{'message':'Projections preview for PR #'+pr+' '+head[:12],'tree':sha,'parents':[parent]})['sha']
+          if not current():
+              print('PR changed; publication skipped')
+              raise SystemExit(0)
+          if old:
+              gh(api+'/git/refs/heads/'+branch,'PATCH',{'sha':commit,'force':False})
+          else:
+              gh(api+'/git/refs','POST',{'ref':'refs/heads/'+branch,'sha':commit})
+          if not current():
+              print('PR changed; comment skipped')
+              raise SystemExit(0)
+          url='https://raw.githubusercontent.com/'+repo+'/'+commit+'/'
+          run='https://github.com/'+repo+'/actions/runs/'+os.environ['GITHUB_RUN_ID']
+          marker='<!-- sf-projections-visual-preview -->'
+          body=marker+'\n## Projections: structural review (advisory)\n\n'
+          body+='Exact revisions: '+base[:12]+'..'+head[:12]+'\n\n'
+          body+='### Real PR workflow diff\n\n<picture><source media="(prefers-color-scheme: dark)" srcset="'+url+'pr-ci-diff.dark.png"><img alt="Structural workflow diff" src="'+url+'pr-ci-diff.light.png"></picture>\n\n'
+          body+='### Controlled planned vs built example (synthetic)\n\n![Synthetic plan comparison]('+url+'planned-vs-built.light.png)\n\n'
+          body+='[Run, JSON, HTML, and SARIF evidence]('+run+') · [Side-by-side view]('+url+'planned-vs-built.side-by-side.png)\n\nInformational only; not a code approval or proof of behavioral correctness.'
+          previous=None
+          for page in range(1,11):
+              comments=gh(api+'/issues/'+pr+'/comments?per_page=100&page='+str(page))
+              previous=next((c for c in comments if c.get('user',{}).get('login')=='github-actions[bot]' and c.get('body','').startswith(marker)),None)
+              if previous or len(comments)<100: break
+          else:
+              raise RuntimeError('Comment search limit reached')
+          if previous:
+              gh(api+'/issues/comments/'+str(previous['id']),'PATCH',{'body':body})
+          else:
+              gh(api+'/issues/'+pr+'/comments','POST',{'body':body})
+          print('Published immutable preview commit '+commit)
           PY
