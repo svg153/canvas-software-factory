@@ -95,6 +95,12 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Changed
 
+- **Paso CI no-op eliminado y comentario de `.gitignore` corregido (#335)**: el paso
+  "Audit committed lockfiles (#222)" de `validate.yml` tenía un `run:` solo con un
+  comentario (no ejecutaba nada; la auditoría real vive en los pasos
+  "Dependency audit gate" y `npm ci` ya falla si los lockfiles no están sincronizados).
+  El encabezado de `.gitignore` ahora refleja la realidad: los lockfiles de raíz
+  (E2E), extensión y desktop están commiteados y CI los consume con `npm ci`.
 - **`sf next` deja de tardar ~45 s con cientos de issues (#331)**: el comando central del
   bucle hacía una llamada `gh` **en serie** por PR abierto (`syncPrStatuses`) y por objetivo de
   dependencia (`refreshDeliveryEvidence`): ~75 subprocesos de 0,5–0,8 s por invocación, mientras
