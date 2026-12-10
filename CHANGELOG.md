@@ -17,6 +17,15 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- **`sf sync-deps <repo>` (#370)**: republish de los `depends_on` de `state.issues` como
+  `blocked_by` nativo en GitHub para issues creadas fuera de la fase issues (import con
+  estructura de #333, issues manuales o adoptadas). Reutiliza la orquestación de la fase
+  issues (`syncNativeDependencies` → `persistBlockedBy` por arista, idempotente), actualiza
+  `dep_state`/`wave` vía `reconcileDependencies` y reporta un tally JSON
+  `{linked, already, external, unsupported, cyclic, errors, ...}`. Un fallo de gh por arista
+  se registra y no aborta el resto; ciclo y superficie no soportada degradan sin escribir.
+  Tests CLI con fake-gh extendido (`SF_TEST_FAKE_GH_DEPS`): publicación, idempotencia
+  (2ª ejecución `linked=0`), superficie no soportada y ciclos.
 - **Convergencia de auditorías en el canvas (#350/#349)**: ledger `state.audit` con huella
   estable `eje|archivo|línea|regla`, CLI `sf audit record|show|update` (un hallazgo repetido
   devuelve `known` y no genera trabajo nuevo) y panel **Convergencia** en el canvas con
