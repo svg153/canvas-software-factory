@@ -17,6 +17,11 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- **Convergencia de auditorías en el canvas (#350/#349)**: ledger `state.audit` con huella
+  estable `eje|archivo|línea|regla`, CLI `sf audit record|show|update` (un hallazgo repetido
+  devuelve `known` y no genera trabajo nuevo) y panel **Convergencia** en el canvas con
+  presupuesto decreciente por round, cobertura por eje y últimos hallazgos. Los prompts de
+  `discover`/`review` registran cada hallazgo en el ledger.
 - **`docs/audit-convergence.md`**: análisis de por qué los bucles de auditoría abiertos no
   convergen, con las causas mapeadas al runner (`prompts.mjs`, `sf.mjs`, `state.mjs`) y
   cuatro propuestas (ledger, presupuesto, contrato de evidencia y `sf resume`) agrupadas en
