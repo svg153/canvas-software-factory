@@ -67,6 +67,10 @@ test("planMigration reporta cambios y conflictos sin mutar", () => {
   assert.ok(plan.changes.some((c) => c.path === "issues[0].depends_on"));
   assert.ok(plan.changes.some((c) => c.path === "issues[0].relations"));
   assert.ok(plan.changes.some((c) => c.path === "prs[0].status"));
+  assert.ok(
+    plan.changes.some((c) => c.path === "audit"),
+    "un estado sin ledger de auditoría recibe uno vacío (#350)",
+  );
   const kinds = plan.conflicts.map((c) => c.kind).sort();
   assert.deepEqual(kinds, ["dep_ref", "duplicate", "issue"]);
   assert.deepEqual(state, before, "el plan no muta el estado");
@@ -88,6 +92,7 @@ test("applyMigration es no destructiva y preserva el flujo", () => {
   assert.equal(next.issues[0].depends_on_conflicts, true);
   assert.deepEqual(next.issues[0].relations, []);
   assert.equal(next.prs[0].status, "open");
+  assert.deepEqual(next.audit, { schema: 1, axes: {}, findings: [] });
   assert.equal(next.issues.length, 3, "no se elimina ninguna issue (aunque duplique)");
 });
 

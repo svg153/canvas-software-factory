@@ -61,6 +61,13 @@ import {
 } from "./lib/state-migration.mjs";
 import { startGuardError } from "./lib/actions.mjs";
 import {
+  AUDIT_AXES,
+  SEVERITIES,
+  auditSummary,
+  recordFinding,
+  setFindingStatus,
+} from "./lib/audit.mjs";
+import {
   acquireClaim,
   renewClaim,
   releaseClaim,
@@ -354,6 +361,79 @@ async function cmdIntake() {
       2,
     ),
   );
+}
+
+// Ledger de auditoría (#350): `record` alimenta la huella estable por hallazgo;
+// `show` devuelve cobertura/presupuesto/convergencia; `update` marca fixed/wontfix.
+async function cmdAudit() {
+  const state = need(await loadState(repoPath));
+  const sub = rest[0] || "show";
+
+  if (sub === "show" || sub === "summary") {
+    console.log(JSON.stringify({ ok: true, ...auditSummary(state) }, null, 2));
+    return;
+  }
+
+  if (sub === "record") {
+    const value = (name) => {
+      const v = flags(name);
+      return typeof v === "string" ? v : undefined;
+    };
+    try {
+      const result = recordFinding(state.audit, {
+        axis: value("axis"),
+        file: value("file") ?? value("ref"),
+        severity: value("severity"),
+        rule: value("rule"),
+        issue: value("issue"),
+        round: state.round,
+      });
+      state.audit = result.audit;
+      await logEvent(repoPath, `audit record ${result.status} ${result.fp}`);
+      await saveState(repoPath, state);
+      console.log(
+        JSON.stringify(
+          { ok: true, status: result.status, fp: result.fp, summary: auditSummary(state) },
+          null,
+          2,
+        ),
+      );
+    } catch (e) {
+      console.error(`audit record: ${e.message}`);
+      process.exit(1);
+    }
+    return;
+  }
+
+  if (sub === "update") {
+    const fp = flags("fp");
+    const status = flags("status");
+    if (typeof fp !== "string" || typeof status !== "string") {
+      console.error(
+        "uso: node sf.mjs audit <repo> update --fp <huella> --status fixed|wontfix|known",
+      );
+      process.exit(1);
+    }
+    try {
+      state.audit = setFindingStatus(state.audit, fp, status);
+      await logEvent(repoPath, `audit update ${status} ${fp}`);
+      await saveState(repoPath, state);
+      console.log(JSON.stringify({ ok: true, summary: auditSummary(state) }, null, 2));
+    } catch (e) {
+      console.error(`audit update: ${e.message}`);
+      process.exit(1);
+    }
+    return;
+  }
+
+  console.error(
+    "uso: node sf.mjs audit <repo> record --axis <eje> --file <archivo[:línea]> " +
+      "[--severity P1|P2|P3] [--rule <regla>] [--issue N]",
+  );
+  console.error("     node sf.mjs audit <repo> show");
+  console.error("     node sf.mjs audit <repo> update --fp <huella> --status fixed|wontfix|known");
+  console.error(`     ejes: ${AUDIT_AXES.join(", ")} · severidades: ${SEVERITIES.join(", ")}`);
+  process.exit(1);
 }
 
 async function cmdStatus() {
@@ -1253,6 +1333,8 @@ async function main() {
       return cmdIntake();
     case "status":
       return cmdStatus();
+    case "audit":
+      return cmdAudit();
     case "next":
       return cmdNext();
     case "complete":
@@ -1303,6 +1385,11 @@ Comandos:
       (una fuente que falla se degrada a [] con nota). discover/plan (round 1) lo usan para
       continuar un repo "a medias" y NO recrear issues existentes; para adoptar una issue
       abierta ya creada, pon su number real en el draft y issues la registra sin crear otra)
+  audit <repo> [show] | record --axis <eje> --file <archivo[:línea]> [--severity P1|P2|P3]
+      [--rule <regla>] [--issue N] | update --fp <huella> --status fixed|wontfix|known
+      (ledger de auditoría: huella estable eje|archivo|línea|regla. Un hallazgo ya
+      registrado se devuelve como "known" y no debe generar una issue nueva; el canvas
+      muestra cobertura por eje, presupuesto decreciente y señal de convergencia)
   start|pause|status|next <repo>
       (next/advance refrescan el inventory automaticamente al entrar en cada fase (#267);
        --no-intake omite ese refresh para ejecuciones manuales)

@@ -27,6 +27,8 @@ import {
 } from "./runner/lib/graph.mjs";
 // #179: vistas primarias (árbol de épicas, camino crítico, próxima acción).
 import { issueTree, criticalPath, nextActions, leafProgress } from "./runner/lib/views.mjs";
+// #350: ledger de auditoría y señal de convergencia (misma fuente que el runner).
+import { AUDIT_AXES, auditSummary } from "./runner/lib/audit.mjs";
 export { deriveBoard, graphLayout, colsForWidth };
 
 // Estado de selección del master-detail «Por Issue» y del inspector del grafo.
@@ -263,6 +265,109 @@ export function roundLabel(state) {
   return Number.isFinite(max) ? `Round ${round}/${max}` : `Round ${round}`;
 }
 
+// #350/#349: superficie de convergencia en el canvas. No decide nada por su
+// cuenta: pinta el ledger que alimenta `sf audit record` y la derivación pura de
+// audit.mjs (misma fuente que el CLI).
+const AUDIT_AXIS_LABELS = {
+  code: "Código",
+  tests: "Tests",
+  perf: "Rendimiento",
+  security: "Seguridad",
+  a11y: "Accesibilidad",
+  ux: "UX/casos de uso",
+  "feature-gap": "Features",
+  docs: "Docs",
+};
+const CONVERGENCE_REASONS = {
+  done: "Fábrica terminada",
+  no_new_material_findings: "Sin hallazgos P1/P2 nuevos este round",
+  auditing: "Auditando",
+  no_evidence_yet: "Sin evidencia todavía",
+};
+
+function renderConvergence(state, doc) {
+  const host = doc.getElementById("convergence");
+  if (!host) return;
+  const summary = auditSummary(state || {});
+  const badge = doc.getElementById("convergenceBadge");
+  if (badge) {
+    badge.textContent = summary.converged ? "CONVERGIDA" : summary.stop ? "TOPE" : "EN CURSO";
+    badge.className = `chip conv-${summary.converged ? "ok" : summary.stop ? "warn" : "live"}`;
+  }
+
+  host.replaceChildren();
+  const { budget, findings } = summary;
+  const head = doc.createElement("div");
+  head.className = "conv-head";
+  const reason = doc.createElement("span");
+  reason.className = "conv-reason";
+  reason.textContent = summary.converged
+    ? CONVERGENCE_REASONS[summary.reason] || "Convergida"
+    : summary.stop
+      ? "Tope de hallazgos alcanzado: no se abre trabajo nuevo"
+      : `${CONVERGENCE_REASONS[summary.reason] || "Auditando"} · round ${summary.round}`;
+  head.appendChild(reason);
+  const counter = doc.createElement("span");
+  counter.className = "conv-budget-txt";
+  counter.textContent = `${budget.used}/${budget.total} este round · quedan ${budget.remaining}`;
+  head.appendChild(counter);
+  host.appendChild(head);
+
+  const bar = doc.createElement("div");
+  bar.className = "conv-bar";
+  bar.setAttribute?.("role", "progressbar");
+  bar.setAttribute?.("aria-valuemin", "0");
+  bar.setAttribute?.("aria-valuemax", String(budget.total));
+  bar.setAttribute?.("aria-valuenow", String(Math.min(budget.used, budget.total)));
+  bar.setAttribute?.("aria-label", "Hallazgos nuevos frente al presupuesto del round");
+  const fill = doc.createElement("div");
+  fill.className = "conv-bar-fill";
+  if (fill.style)
+    fill.style.width = `${Math.min(100, Math.round((budget.used / budget.total) * 100))}%`;
+  bar.appendChild(fill);
+  host.appendChild(bar);
+
+  if (!findings.total) {
+    appendEmpty(host, "Sin auditorías registradas todavía.", doc);
+    return;
+  }
+
+  const axisRow = doc.createElement("div");
+  axisRow.className = "conv-axes";
+  for (const axis of AUDIT_AXES) {
+    const stats = summary.axes[axis];
+    if (!stats || !stats.total) continue;
+    const chip = doc.createElement("span");
+    chip.className = "chip conv-axis";
+    chip.textContent = `${AUDIT_AXIS_LABELS[axis] || axis} ${stats.open}/${stats.total}`;
+    chip.title = `${stats.total} hallazgo(s), ${stats.fixed} corregido(s)`;
+    axisRow.appendChild(chip);
+  }
+  host.appendChild(axisRow);
+
+  const latest = doc.createElement("div");
+  latest.className = "conv-latest";
+  for (const f of summary.latest) {
+    const row = doc.createElement("div");
+    row.className = "conv-finding";
+    const sev = doc.createElement("span");
+    sev.className = `chip conv-sev conv-sev-${f.severity.toLowerCase()}`;
+    sev.textContent = f.severity;
+    row.appendChild(sev);
+    const where = doc.createElement("span");
+    where.className = "conv-where";
+    where.textContent = `${f.file}${f.line ? `:${f.line}` : ""} · ${f.rule}`;
+    where.title = where.textContent;
+    row.appendChild(where);
+    const stateChip = doc.createElement("span");
+    stateChip.className = "chip";
+    stateChip.textContent = f.issue ? `#${f.issue}` : f.status;
+    row.appendChild(stateChip);
+    latest.appendChild(row);
+  }
+  host.appendChild(latest);
+}
+
 export function renderState(state, doc = document, closedNumbers = null) {
   const status = doc.getElementById("status");
   status.textContent = state?.status || "sin estado";
@@ -456,6 +561,7 @@ export function renderState(state, doc = document, closedNumbers = null) {
     }
   }
 
+  renderConvergence(state, doc);
   renderDecisionQueue(state, doc, closedNumbers);
   renderRunningNow(state, doc);
   renderIssueMasterDetail(state, doc, closedNumbers);

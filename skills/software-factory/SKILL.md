@@ -60,6 +60,10 @@ en `<repo>/.software-factory/state.json`. Tú eres el **motor cognitivo**: ejecu
 - **discover**: 10 debilidades priorizadas con evidencia archivo:línea. Rápido, sin edits.
   Si `state.inventory` existe (ingesta previa), ten en cuenta el trabajo abierto: prioriza
   cerrar/avanzar PRs sin revisar e issues a medio hacer además de las nuevas debilidades.
+  Registra cada debilidad con `node <runner>/sf.mjs audit <repo> record --axis <eje>
+  --file <archivo:línea> --severity P1|P2|P3 --rule "<regla>"`. Si responde `known`, ya
+  estaba registrada: NO la conviertas en issue nueva. El canvas muestra esa cobertura y la
+  señal de convergencia en el panel **Convergencia**.
 - **plan**: estilo GSD (Goal → Spec → Deliverables) **a nivel roadmap**, no por lotes de
   implementación: epic → fase → hoja. olas wave1 quick wins / wave2 estructural /
   wave3 deuda+seguridad. 6–12 issues en el draft JSON, criterios de aceptación medibles.
@@ -94,6 +98,8 @@ en `<repo>/.software-factory/state.json`. Tú eres el **motor cognitivo**: ejecu
   `sf prs` muestra readiness y el orden del PR train.
 - **review**: subagente code-review + security-review sobre los PRs del round; añade
   nuevas oportunidades al draft para el siguiente round; veredicto SÍ/NO continuar.
+  Registra cada oportunidad con `sf audit record` antes de proponerla: `known` significa
+  que ya se vio en un round anterior y no debe reabrir trabajo.
 
 ## Seguridad y límites
 

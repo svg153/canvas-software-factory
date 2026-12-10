@@ -352,3 +352,49 @@ test("#292: listas pequeñas no muestran botón «Ver más»", () => {
   assert.ok(all.every((e) => !String(e.className).includes("show-more")));
   resetExpandedLists();
 });
+
+test("#350: renderState pinta convergencia con presupuesto, ejes y huellas", () => {
+  const doc = fakeDoc();
+  const withAudit = {
+    phase: "discover",
+    round: 2,
+    max_rounds: 3,
+    tasks: [],
+    issues: [],
+    audit: {
+      schema: 1,
+      axes: {},
+      findings: [
+        {
+          fp: "security|runner/lib/x.mjs|12|shell",
+          axis: "security",
+          file: "runner/lib/x.mjs",
+          line: 12,
+          rule: "shell",
+          severity: "P2",
+          round: 1,
+          status: "new",
+          issue: null,
+          created_at: "2026-12-10T00:00:00.000Z",
+          last_seen_round: 1,
+        },
+      ],
+    },
+  };
+  renderState(withAudit, doc, null);
+  assert.equal(doc.els.convergenceBadge.textContent, "CONVERGIDA");
+  assert.match(doc.els.convergence.textContent, /Seguridad 1\/1/);
+  assert.match(doc.els.convergence.textContent, /runner\/lib\/x\.mjs:12/);
+  assert.ok(
+    walk(doc.els.convergence).every((e) => !e.innerHTMLSet),
+    "solo textContent",
+  );
+});
+
+test("#350: sin ledger la convergencia explica que falta evidencia", () => {
+  const doc = fakeDoc();
+  renderState({ phase: "discover", round: 1, tasks: [], issues: [] }, doc, null);
+  assert.equal(doc.els.convergenceBadge.textContent, "EN CURSO");
+  assert.match(doc.els.convergence.textContent, /Sin evidencia todavía/);
+  assert.match(doc.els.convergence.textContent, /Sin auditorías registradas/);
+});

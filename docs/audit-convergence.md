@@ -156,7 +156,16 @@ Cada hallazgo: archivo:línea + regla + por qué no está ya en la lista.
 Prohibido crear issues duplicadas por redacción: compara archivo:línea, no el título.
 ```
 
-## 7. Descartado
+## 7. Estado de implementación (2026-12-10)
+
+- **F1 (parcial)**: `state.audit` + huella estable + `sf audit record|show|update`. Un
+  hallazgo repetido devuelve `known` y no se duplica en el ledger.
+- **F2 (superficie)**: presupuesto decreciente (12, 6, 3, 2…) y señal de convergencia
+  calculados en `runner/lib/audit.mjs`; el canvas los pinta en el panel **Convergencia**.
+  El corte automático de la fase `issues` por presupuesto sigue pendiente (#349).
+- **F3/F4**: sin implementar; siguen como issues del epic.
+
+## 8. Descartado
 
 - Añadir un critic LLM al bucle: introduce coste, no determinismo y una superficie de
   inyección (misma conclusión que ADR-0002).
