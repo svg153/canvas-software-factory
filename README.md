@@ -28,7 +28,7 @@ list; blocked issues never launch early).
 - [`docs/harnesses.md`](docs/harnesses.md) — headless harness configuration.
 - [`docs/merge-order.md`](docs/merge-order.md) — merge-order semantics.
 - [`docs/audit-convergence.md`](docs/audit-convergence.md) — why open-ended audit loops do not converge, and the proposed audit ledger/budget.
-- [`docs/adr/`](docs/adr/) — architecture decision records (repository boards vs internal kanban, Kojo goals/replay).
+- [`docs/adr/`](docs/adr/) — architecture decision records (repository boards vs internal kanban, Kojo goals/replay, merge-first delivery y olas de dependencias).
 
 ## Requirements
 

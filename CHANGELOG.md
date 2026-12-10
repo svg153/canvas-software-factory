@@ -17,6 +17,12 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- **ADR 0006: delivery merge-first y liberación por olas (#359)**: nuevo
+  `docs/adr/0006-merge-first-delivery.md` que documenta las decisiones estructurales
+  de delivery (#174 release por merge, #176 WIP=1 opt-in, #177 liberación de olas al
+  mergear), complementando al ADR 0003 (olas de `implement`). Índice de docs del
+  README actualizado.
+
 - **Convergencia de auditorías en el canvas (#350/#349)**: ledger `state.audit` con huella
   estable `eje|archivo|línea|regla`, CLI `sf audit record|show|update` (un hallazgo repetido
   devuelve `known` y no genera trabajo nuevo) y panel **Convergencia** en el canvas con
