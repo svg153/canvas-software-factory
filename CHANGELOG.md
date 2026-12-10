@@ -17,6 +17,10 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- **Caché de navegadores Playwright en CI (#398)**: el job `test` de `validate.yml` cachea
+  `~/.cache/ms-playwright` con `actions/cache@v4`, key por OS + lockfile + hash del workflow
+  y `restore-keys` de fallback. En cache-hit, `npx playwright install --with-deps chromium`
+  omite la descarga (~1-2 min ahorrados por run).
 - **Convergencia de auditorías en el canvas (#350/#349)**: ledger `state.audit` con huella
   estable `eje|archivo|línea|regla`, CLI `sf audit record|show|update` (un hallazgo repetido
   devuelve `known` y no genera trabajo nuevo) y panel **Convergencia** en el canvas con
