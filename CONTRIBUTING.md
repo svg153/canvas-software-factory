@@ -40,6 +40,12 @@ Useful scripts:
 
 - `npm run lint` — run ESLint over the whole repository.
 - `npm run format` / `npm run format:check` — run Prettier over the whole repository.
+- `node tools/prune-task-branches.mjs` — dry-run report of stale `task/*` remote
+  branches, classified as merged (ancestor of `origin/main`), orphaned, or
+  protected by an open PR. Add `--apply` to delete the orphaned branches
+  (branches with an open PR are never deleted; if `gh pr list` cannot be
+  parsed, nothing is deleted). `--apply --include-merged` also deletes merged
+  branches. Tests: `node --test tools/test/prune-task-branches.test.mjs`.
 
 Many pre-existing files are not Prettier-clean yet: the hook reformats a file
 when your commit touches it, so expect small formatting diffs in older files.
@@ -129,6 +135,7 @@ disposable E2E toolchain, and the runner itself uses only Node built-ins.
 This repository uses .gitattributes to normalize line endings to LF (Unix-style).
 
 **For contributors:**
+
 - New commits will automatically use LF line endings
 - Existing files have been renormalized to LF
 - Git will warn about whitespace errors on Windows if your editor uses CRLF, but commits will be normalized
