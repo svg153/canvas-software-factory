@@ -15,6 +15,10 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ## [Unreleased]
 
+## v0.1.9
+
+Fecha: 2026-12-10
+
 ### Added
 
 - **Convergencia de auditorías en el canvas (#350/#349)**: ledger `state.audit` con huella
