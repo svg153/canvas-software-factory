@@ -1,0 +1,79 @@
+name: Temporary Projections issue artifact compatibility probe
+on:
+  pull_request:
+    types: [synchronize]
+    paths: ['.github/workflows/projections-issue-artifact-probe.yml']
+permissions: {}
+jobs:
+  probe:
+    if: github.event.pull_request.number == 413 && github.event.pull_request.head.ref == 'svg153/projections-direct-html' && github.event.pull_request.head.repo.full_name == github.repository && github.repository == 'svg153/canvas-software-factory'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+      pull-requests: read
+    steps:
+      - name: Download exact previously published native HTML
+        uses: actions/download-artifact@v8
+        with:
+          name: pr-ci-diff.html
+          run-id: 48670361140
+          github-token: ${{ github.token }}
+          path: probe
+      - name: Probe documented issue endpoint and PR compatibility
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import json, os, subprocess, hashlib
+          from pathlib import Path
+          f = Path('probe/pr-ci-diff.html')
+          data = f.read_bytes()
+          print('round-trip native HTML bytes:', len(data), 'sha256:', hashlib.sha256(data).hexdigest())
+          assert len(data) == 4931546 and data[:100].lstrip().lower().startswith((b'<!doctype html',b'<!--',b'<html'))
+          html = data.decode('utf-8')
+          base = 'repos/svg153/canvas-software-factory/issues/'
+          name = 'Projections compatibility probe PR 413'
+          def call(method, endpoint, payload=None):
+              cmd = ['gh','api','--include','--method',method,'-H','X-GitHub-Api-Version: 2026-03-10',endpoint]
+              raw = None
+              if payload is not None:
+                  cmd += ['--input','-']
+                  raw = json.dumps(payload)
+              p = subprocess.run(cmd,input=raw,text=True,capture_output=True,timeout=60)
+              # Headers and large bodies must not be copied to logs.
+              text = p.stdout
+              headers, sep, body = text.partition('\n\n')
+              status = headers.splitlines()[0] if headers else 'no response'
+              try:
+                  doc = json.loads(body)
+              except Exception:
+                  doc = {}
+              if p.returncode and not sep:
+                  status = 'request failed: ' + p.stderr.splitlines()[-1][:160] if p.stderr else 'request failed'
+              print(method,endpoint,status)
+              if isinstance(doc,dict):
+                  print('response metadata:',json.dumps({k:doc.get(k) for k in ('number','id','type','html_url','message','errors') if k in doc})[:1200])
+              return p.returncode, doc
+          # Probe PR without assuming its endpoint works; only create a tiny control if list is supported.
+          for n in (413,364):
+              endpoint=base+str(n)+'/artifacts'
+              code, existing = call('GET',endpoint)
+              if code:
+                  continue
+              if not isinstance(existing,list):
+                  print('Unexpected list shape; skip mutation')
+                  continue
+              if any(a.get('name') == name for a in existing):
+                  print('Probe already exists; skip duplicate')
+                  continue
+              # PR: small control only. Issue: actual native HTML, fallback to small control if rejected.
+              small='<!doctype html><html lang="en"><meta charset="utf-8"><title>Projections compatibility probe</title><h1>HTML artifact control</h1><p>Static control for PR 413. Native HTML is linked in the PR comment.</p><details><summary>Expand test</summary>HTML preview controls work if this opens.</details></html>'
+              payload={'type':'embedded_html','name':name,'body':small if n==413 else html}
+              code, doc = call('POST',endpoint,payload)
+              if code and n==364:
+                  print('Native HTML upload not accepted; try one small control')
+                  call('POST',endpoint,{'type':'embedded_html','name':name,'body':small})
+          PY
