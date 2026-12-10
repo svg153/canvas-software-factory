@@ -368,6 +368,52 @@ function renderConvergence(state, doc) {
   host.appendChild(latest);
 }
 
+function renderProjections(state, doc) {
+  const host = doc.getElementById("projectionsEvidence");
+  if (!host) return;
+  host.replaceChildren();
+  const evidence = state?.projections;
+  if (!evidence || evidence.round !== state.round || !Array.isArray(evidence.reviews) || !evidence.reviews.length) {
+    appendEmpty(host, "Sin evidencia estructural para este round; no equivale a una revisión limpia.", doc);
+    return;
+  }
+  for (const review of evidence.reviews.slice(0, 3)) {
+    const row = doc.createElement("div");
+    row.className = "conv-latest";
+    const title = doc.createElement("div");
+    title.className = "conv-head";
+    const label = doc.createElement("strong");
+    label.textContent = "PR #" + Number(review.pr) + " · " + (["findings", "incomplete", "no-structural-change"].includes(review.status) ? review.status : "incomplete");
+    title.appendChild(label);
+    if (/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.][A-Za-z0-9_.-]*$/.test(review.repo || "") && Number.isSafeInteger(review.pr) && review.pr > 0) {
+      const link = doc.createElement("a");
+      link.href = "https://github.com/" + review.repo + "/pull/" + review.pr;
+      link.textContent = "Abrir PR y artefactos";
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      title.appendChild(link);
+    }
+    row.appendChild(title);
+    for (const p of (Array.isArray(review.projections) ? review.projections : []).slice(0, 3)) {
+      const line = doc.createElement("div");
+      line.className = "conv-finding";
+      line.textContent = String(p.id).slice(0, 80) + " · +" + Number(p.counts?.added || 0) + " / −" + Number(p.counts?.removed || 0) + " / ~" + Number(p.counts?.modified || 0) + " · " + String(p.status).slice(0, 40);
+      row.appendChild(line);
+      for (const c of (Array.isArray(p.sample) ? p.sample : []).slice(0, 12)) {
+        const change = doc.createElement("div");
+        change.className = "conv-where";
+        change.textContent = String(c.status).slice(0, 20) + ": " + String(c.id).slice(0, 120);
+        row.appendChild(change);
+      }
+    }
+    host.appendChild(row);
+  }
+  const hint = doc.createElement("p");
+  hint.className = "empty";
+  hint.textContent = "Advisory: evidencia de los SHA observados, no un permiso de merge. Revalidar si la PR cambia.";
+  host.appendChild(hint);
+}
+
 export function renderState(state, doc = document, closedNumbers = null) {
   const status = doc.getElementById("status");
   status.textContent = state?.status || "sin estado";
@@ -561,6 +607,7 @@ export function renderState(state, doc = document, closedNumbers = null) {
     }
   }
 
+  renderProjections(state, doc);
   renderConvergence(state, doc);
   renderDecisionQueue(state, doc, closedNumbers);
   renderRunningNow(state, doc);
