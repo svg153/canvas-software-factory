@@ -17,6 +17,13 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- **Gate de closing keyword en CI (#337)**: `tools/check-pr-close-keyword.mjs` exige a
+  todo PR de rama `task/issue-*` una closing keyword en inglés (`Closes|Fixes|Resolves #N`)
+  en el body; GitHub solo reconoce esa forma, así que un body con "Cierra #N" rompía la
+  trazabilidad issue->PR en silencio. El paso nuevo de `validate.yml` (trigger
+  `pull_request`) usa el body del evento (sin `gh`, sin permisos extra) y exenta los PRs
+  fuera de `task/issue-*` para no bloquear hotfixes ni otras sesiones. Test unitario en
+  `tools/test/check-pr-close-keyword.test.mjs`.
 - **Convergencia de auditorías en el canvas (#350/#349)**: ledger `state.audit` con huella
   estable `eje|archivo|línea|regla`, CLI `sf audit record|show|update` (un hallazgo repetido
   devuelve `known` y no genera trabajo nuevo) y panel **Convergencia** en el canvas con
