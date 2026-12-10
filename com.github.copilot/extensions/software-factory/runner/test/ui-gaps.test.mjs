@@ -217,8 +217,15 @@ async function runApp({
       calls.push({ url, opts });
       if (fetchImpl) return fetchImpl(url, opts);
       return {
+        ok: true,
         json: async () =>
-          url === "/token" ? { token } : url.startsWith("/action") ? { status: "ok" } : state,
+          url === "/token"
+            ? { token }
+            : url === "/events-ticket"
+              ? { ticket: "tic", expires_in: 900 }
+              : url.startsWith("/action")
+                ? { status: "ok" }
+                : state,
       };
     },
   };
@@ -236,7 +243,14 @@ test("app.mjs: carga /state, renderiza y se suscribe a /events con repo", async 
   assert.equal(calls[0].url, "/token");
   assert.equal(calls[1].url, "/state?repo=C%3A%5Cx");
   assert.equal(els.status.textContent, "running");
-  assert.equal(sources[0].url, "/events?repo=C%3A%5Cx&token=tok");
+  // #381: el canvas autentica /events con un ticket emitido por POST /events-ticket;
+  // el token de instancia ya no viaja en la query string.
+  const ticketCall = calls.find((c) => c.url === "/events-ticket");
+  assert.ok(ticketCall, "debe pedir un ticket en POST /events-ticket");
+  assert.equal(ticketCall.opts.method, "POST");
+  assert.equal(ticketCall.opts.headers["x-sf-token"], "tok");
+  assert.equal(sources[0].url, "/events?repo=C%3A%5Cx&ticket=tic");
+  assert.doesNotMatch(sources[0].url, /token=/);
   sources[0].onmessage({ data: JSON.stringify({ status: "paused", phase: "plan" }) });
   assert.equal(els.status.textContent, "paused");
   sources[0].onerror();
