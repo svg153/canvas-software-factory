@@ -158,6 +158,14 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Fixed
 
+- **`next` re-emite tareas completadas por carrera lost-update (#358)**: `cmdNext`
+  guardaba un snapshot entero de `state.json` tras las llamadas lentas a `gh`,
+  revirtiendo `done`/`completed_at` de un `complete` concurrente; la tarea volvía
+  a emitirse (evidencia: `r5-implement-89` completada dos veces en `events.log`).
+  Ahora la evidencia de entrega se persiste con `persistDeliveryEvidence`, un
+  read-modify-write bajo lock que solo copia los campos de delivery y añade notas
+  nuevas (con guarda anti-duplicado), y `state0` se recarga tras persistir.
+
 - **Pestañas sin semántica ARIA (#325)**: `#tabs` y `#docktabs` declaraban `role="tablist"`
   pero sus botones no eran `role="tab"`: un lector de pantalla anunciaba «pestañas» sin
   ninguna, sin estado de selección ni relación con el panel, y el tabset solo era navegable
