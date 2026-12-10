@@ -678,7 +678,11 @@ test("the complete command copied from a work order runs end to end", async (t) 
   assert.ok(command, "work order must contain a runnable report command");
 
   // Contract: done exige informe en result_file; lo escribe primero el "agente".
-  await writeFile(task.result_file, "# Informe\nTarea completada.\n");
+  // #348: el informe además debe pasar el contrato (secciones base + evidencia archivo:línea).
+  await writeFile(
+    task.result_file,
+    "# Informe\n## Hallazgos\n- runner/sf.mjs:838 — fixture de regressions\n## Validación\n- node --test\n",
+  );
 
   // Ejecutar la cadena tal cual la vería un usuario: vía shell, para validar el quoting.
   await execAsync(command);

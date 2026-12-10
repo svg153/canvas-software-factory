@@ -17,6 +17,12 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- **Contrato de auditoría determinista por eje (#348)**: `runner/lib/contracts.mjs` declara
+  las secciones obligatorias de cada eje (`code`, `tests`, `perf`, `security`, `a11y`, `ux`,
+  `feature-gap`, `docs`) más las bases `## Hallazgos` / `## Validación` y al menos una
+  evidencia `archivo:línea`. `complete` rechaza auditorías sin contrato (fases
+  `discover`/`review` o con eje declarado en `meta.axis` o labels `audit:<eje>`); `--force`
+  y `--fail` lo omiten. Predicado puro, sin LLM ni red (ADR-0002, epic #352/F3).
 - **Convergencia de auditorías en el canvas (#350/#349)**: ledger `state.audit` con huella
   estable `eje|archivo|línea|regla`, CLI `sf audit record|show|update` (un hallazgo repetido
   devuelve `known` y no genera trabajo nuevo) y panel **Convergencia** en el canvas con
