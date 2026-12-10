@@ -83,6 +83,37 @@ jobs:
           code=$?
           set -e
           printf 'sweep exit=%s\n' "$code" | tee "$O/sweep-status.txt"
+      - name: Native rules and visual exports
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          P="$RUNNER_TEMP/gh-projections"
+          O="$RUNNER_TEMP/projections-evidence"
+          "$P" enforce -p factory-pipeline --from "$O/built.json" --output "$O/rules-built.json" --sarif "$O/rules-built.sarif"
+          "$P" enforce -p factory-pipeline --from "$O/planned.json" --output "$O/rules-planned.json" --sarif "$O/rules-planned.sarif"
+          node --input-type=module - "$O" <<'JS'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          const out = process.argv[2];
+          const results = name => JSON.parse(fs.readFileSync(path.join(out,name))).runs.flatMap(r => r.results ?? []);
+          const id = 'factory-pipeline/implement-requires-declared-review';
+          if (results('rules-built.sarif').some(r => r.ruleId === id)) throw Error('Unexpected rule violation in actual model');
+          if (!results('rules-planned.sarif').some(r => r.ruleId === id)) throw Error('Synthetic missing-review violation not detected');
+          JS
+          "$P" show --from "$O/planned-vs-built.json" --png "$O/planned-vs-built.light.png"
+          "$P" show --from "$O/planned-vs-built.json" --theme dark --png "$O/planned-vs-built.dark.png"
+          "$P" show --from "$O/planned-vs-built.json" --mode side-by-side --png "$O/planned-vs-built.side-by-side.png"
+          "$P" show --from "$O/planned-vs-built.json" --html "$O/planned-vs-built.html"
+          if [[ -n "$BASE" && -n "$HEAD" ]]; then
+            "$P" compare "$BASE..$HEAD" -p factory-pilot-ci --definition-revision working-tree --no-cache --output "$O/pr-ci-diff.json"
+            "$P" show --from "$O/pr-ci-diff.json" --png "$O/pr-ci-diff.light.png"
+            "$P" show --from "$O/pr-ci-diff.json" --theme dark --png "$O/pr-ci-diff.dark.png"
+            "$P" show --from "$O/pr-ci-diff.json" --html "$O/pr-ci-diff.html"
+            echo "Compared exact PR revisions: $BASE..$HEAD" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          ls -lh "$O"/*.png "$O"/*.html "$O"/*.sarif
       - name: Upload experiment evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -90,4 +121,33 @@ jobs:
           name: projections-pilot-evidence
           path: ${{ runner.temp }}/projections-evidence/
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 30
+  evidence:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: experiment
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: projections-pilot-evidence
+          path: evidence
+      - name: Verify native PNG/HTML and SARIF evidence
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import json, struct
+          for name in ['pr-ci-diff.light.png','pr-ci-diff.dark.png','planned-vs-built.light.png','planned-vs-built.dark.png','planned-vs-built.side-by-side.png']:
+              p = Path('evidence') / name
+              data = p.read_bytes()
+              assert data[:8] == b'\x89PNG\r\n\x1a\n', name
+              w,h = struct.unpack('>II',data[16:24])
+              assert 0 < w <= 8192 and 0 < h <= 8192, name
+              print(f'{name}: {w}x{h}, {len(data)} bytes')
+          for name in ['pr-ci-diff.html','planned-vs-built.html']:
+              p = Path('evidence') / name
+              assert p.stat().st_size > 1000, name
+              print(f'{name}: {p.stat().st_size} bytes')
+          assert json.loads(Path('evidence/rules-planned.sarif').read_text())['version'] == '2.1.0'
+          PY
