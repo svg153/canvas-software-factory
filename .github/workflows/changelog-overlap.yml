@@ -27,7 +27,8 @@ on:
 permissions: {}
 
 concurrency:
-  group: changelog-overlap-${{ github.event.pull_request.number || inputs.pr-number }}
+  # `inputs['pr-number']` con corchetes: la notación de punto parsea el guion como resta.
+  group: changelog-overlap-${{ github.event.pull_request.number || inputs['pr-number'] }}
   cancel-in-progress: false
 
 jobs:
@@ -49,5 +50,5 @@ jobs:
       - name: Run CHANGELOG overlap report
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr-number }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs['pr-number'] }}
         run: node tools/changelog-overlap.mjs --repo "$GITHUB_REPOSITORY" --pr "$PR_NUMBER"

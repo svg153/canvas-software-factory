@@ -219,7 +219,31 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
     return baseCache.get(baseSha);
   }
 
-  const currentAnchors = unreleasedAnchors(entry.patch, await baseContent(pr.base.sha));
+  // El patch de pulls/{n}/files es de tres puntos (respecto al merge-base), no
+  // respecto al HEAD actual de la rama base: mapearlo contra base.sha desalinea
+  // los hunks cuando la base avanzó. Resolvemos el merge-base vía compare.
+  const mergeBaseCache = new Map();
+  async function mergeBaseSha(p) {
+    if (!p || !p.head || !p.head.sha || !p.base || !p.base.sha) return p && p.base && p.base.sha;
+    const key = `${p.base.ref}...${p.head.sha}`;
+    if (!mergeBaseCache.has(key)) {
+      let sha = p.base.sha; // degradación: si compare falla, usamos base.sha
+      try {
+        const cmp = await api(
+          `/repos/${repo}/compare/${encodeURIComponent(p.base.ref)}...${p.head.sha}`,
+        );
+        if (cmp && cmp.merge_base_commit && cmp.merge_base_commit.sha) {
+          sha = cmp.merge_base_commit.sha;
+        }
+      } catch {
+        /* sin merge-base resoluble: seguimos con base.sha */
+      }
+      mergeBaseCache.set(key, sha);
+    }
+    return mergeBaseCache.get(key);
+  }
+
+  const currentAnchors = unreleasedAnchors(entry.patch, await baseContent(await mergeBaseSha(pr)));
   if (!currentAnchors.length) {
     console.log(`PR #${prNumber} toca CHANGELOG.md pero fuera de [Unreleased]: nada que reportar.`);
     return 0;
@@ -240,7 +264,7 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
     try {
       const otherEntry = await changelogPatch(api, repo, p.number);
       if (!otherEntry) continue; // no toca CHANGELOG: sin falso positivo posible
-      const anchors = unreleasedAnchors(otherEntry.patch, await baseContent(p.base.sha));
+      const anchors = unreleasedAnchors(otherEntry.patch, await baseContent(await mergeBaseSha(p)));
       if (anchors.length) results.push({ number: p.number, title: p.title, anchors });
     } catch (error) {
       // Un PR ilegible no debe tumbar el reporte: se degrada a "omitido".
@@ -249,8 +273,16 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
   }
 
   const overlaps = findOverlaps(currentAnchors, results);
-  const comments = await api(`/repos/${repo}/issues/${prNumber}/comments?per_page=100`);
-  const existing = comments.find((c) => (c.body || "").includes(MARKER));
+  // Paginado: sin él, un PR con >100 comentarios anteriores al marcador rompería
+  // la idempotencia (POST duplicado en cada run en vez de PATCH).
+  let existing = null;
+  for (let page = 1; page <= 10 && !existing; page += 1) {
+    const comments = await api(
+      `/repos/${repo}/issues/${prNumber}/comments?per_page=100&page=${page}`,
+    );
+    existing = comments.find((c) => (c.body || "").includes(MARKER));
+    if (comments.length < 100) break;
+  }
 
   if (overlaps.length) {
     const body = buildCommentBody(repo, prNumber, currentAnchors, overlaps);

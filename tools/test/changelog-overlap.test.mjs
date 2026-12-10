@@ -152,7 +152,7 @@ test("main --dry-run: detecta solapes sin escribir en GitHub", async () => {
       { number: 5, title: "PR propio", base: { sha: "aaa" } },
       { number: 6, title: "PR ajeno", base: { sha: "aaa" } },
     ],
-    "/repos/o/r/issues/5/comments?per_page=100": [],
+    "/repos/o/r/issues/5/comments?per_page=100&page=1": [],
   };
   const api = async (path, { method = "GET" } = {}) => {
     calls.push({ path, method });
@@ -176,4 +176,81 @@ test("main --dry-run: detecta solapes sin escribir en GitHub", async () => {
     calls.every((c) => c.method === "GET"),
     "dry-run no debe escribir en GitHub",
   );
+});
+
+test("main --dry-run: pagina los comentarios hasta hallar el marcador (idempotencia)", async () => {
+  const base64 = Buffer.from(BASE_CHANGELOG, "utf8").toString("base64");
+  const filler = Array.from({ length: 100 }, (_, i) => ({ id: i, body: `comentario ${i}` }));
+  const routes = {
+    "/repos/o/r/pulls/7": { base: { sha: "aaa" } },
+    "/repos/o/r/pulls/7/files?per_page=100&page=1": [
+      { filename: "CHANGELOG.md", patch: PATCH_FIXED_UNRELEASED },
+    ],
+    "/repos/o/r/contents/CHANGELOG.md?ref=aaa": { content: base64 },
+    "/repos/o/r/pulls?state=open&per_page=100": [
+      { number: 7, title: "PR propio", base: { sha: "aaa" } },
+      { number: 9, title: "PR ajeno", base: { sha: "aaa" } },
+    ],
+    "/repos/o/r/pulls/9/files?per_page=100&page=1": [
+      { filename: "CHANGELOG.md", patch: PATCH_FIXED_UNRELEASED },
+    ],
+    "/repos/o/r/issues/7/comments?per_page=100&page=1": filler,
+    "/repos/o/r/issues/7/comments?per_page=100&page=2": [
+      { id: 100, body: "previo <!-- changelog-overlap-report --> viejo" },
+    ],
+  };
+  const api = async (path) => {
+    if (routes[path]) return routes[path];
+    throw new Error(`ruta inesperada: ${path}`);
+  };
+  const logs = [];
+  const original = console.log;
+  console.log = (...args) => logs.push(args.join(" "));
+  let code;
+  try {
+    code = await main(["--repo", "o/r", "--pr", "7", "--dry-run"], { api, token: "t" });
+  } finally {
+    console.log = original;
+  }
+  assert.equal(code, 0);
+  assert.ok(
+    logs.join("\n").includes("ACTUALIZARÍA"),
+    "debe reconocer el marcador en la página 2 y actualizar, no duplicar",
+  );
+});
+
+test("main --dry-run: resuelve el merge-base vía compare y descarga el CHANGELOG de ahí", async () => {
+  const calls = [];
+  const base64 = Buffer.from(BASE_CHANGELOG, "utf8").toString("base64");
+  const routes = {
+    "/repos/o/r/pulls/8": { base: { ref: "main", sha: "aaa" }, head: { sha: "hhh" } },
+    "/repos/o/r/compare/main...hhh": { merge_base_commit: { sha: "mbb" } },
+    "/repos/o/r/contents/CHANGELOG.md?ref=mbb": { content: base64 },
+    "/repos/o/r/pulls/8/files?per_page=100&page=1": [
+      { filename: "CHANGELOG.md", patch: PATCH_FIXED_UNRELEASED },
+    ],
+    "/repos/o/r/pulls?state=open&per_page=100": [],
+    "/repos/o/r/issues/8/comments?per_page=100&page=1": [],
+  };
+  const api = async (path) => {
+    calls.push(path);
+    if (routes[path]) return routes[path];
+    throw new Error(`ruta inesperada: ${path}`);
+  };
+  const logs = [];
+  const original = console.log;
+  console.log = (...args) => logs.push(args.join(" "));
+  let code;
+  try {
+    code = await main(["--repo", "o/r", "--pr", "8", "--dry-run"], { api, token: "t" });
+  } finally {
+    console.log = original;
+  }
+  assert.equal(code, 0);
+  assert.ok(calls.includes("/repos/o/r/compare/main...hhh"), "debe pedir el merge-base");
+  assert.ok(
+    calls.includes("/repos/o/r/contents/CHANGELOG.md?ref=mbb"),
+    "debe descargar el CHANGELOG desde el merge-base, no desde base.sha",
+  );
+  assert.ok(!calls.includes("/repos/o/r/contents/CHANGELOG.md?ref=aaa"), "base.sha no debe usarse");
 });
