@@ -394,6 +394,15 @@ function renderProjections(state, doc) {
       title.appendChild(link);
     }
     row.appendChild(title);
+    const binding = doc.createElement("div");
+    binding.className = "conv-where";
+    binding.textContent = /^[a-f0-9]{40}$/.test(review.base || "") && /^[a-f0-9]{40}$/.test(review.head || "") ? review.base.slice(0, 12) + ".." + review.head.slice(0, 12) : "SHA no verificado";
+    row.appendChild(binding);
+    if (review.reason) {
+      const reason = doc.createElement("div");
+      reason.textContent = String(review.reason).slice(0, 140);
+      row.appendChild(reason);
+    }
     for (const p of (Array.isArray(review.projections) ? review.projections : []).slice(0, 3)) {
       const line = doc.createElement("div");
       line.className = "conv-finding";
