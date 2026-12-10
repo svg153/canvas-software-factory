@@ -18,7 +18,7 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 ### Added
 
 - **Análisis estático CodeQL (#400)**: workflow `.github/workflows/codeql.yml` para
-  `javascript-typescript` con suite `security-and-queries`, triggers de `pull_request`,
+  `javascript-typescript` con suite `security-extended`, triggers de `pull_request`,
   push a `main` y schedule semanal; `security-events: write` acotado al job de análisis.
   No sustituye al secret scanning (#338): ambos conviven.
 - **Convergencia de auditorías en el canvas (#350/#349)**: ledger `state.audit` con huella

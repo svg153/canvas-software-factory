@@ -33,8 +33,8 @@ jobs:
         uses: github/codeql-action/init@v3
         with:
           languages: javascript-typescript
-          # security-and-queries = security-extended + calidad (decisión del grill de #400).
-          queries: security-and-queries
+          # Suite oficial de CodeQL (#400); `security-and-queries` no existe como pack.
+          queries: security-extended
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v3
