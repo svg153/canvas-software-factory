@@ -158,6 +158,12 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Fixed
 
+- **Descarte silencioso de notas de delivery en carrera extrema (#372)**: en
+  `persistDeliveryEvidence`, si un writer concurrente modificaba `notes` durante la
+  ventana `gh`, el lote de notas de delivery se descartaba (`added = ""`) sin rastro.
+  El descarte conservador se mantiene, pero ahora se añade una nota corta de
+  descarte visible en `sf status`.
+
 - **`next` re-emite tareas completadas por carrera lost-update (#358)**: `cmdNext`
   guardaba un snapshot entero de `state.json` tras las llamadas lentas a `gh`,
   revirtiendo `done`/`completed_at` de un `complete` concurrente; la tarea volvía
