@@ -38,6 +38,12 @@ dependencies are missing.)
 
 Useful scripts:
 
+- `npm run test:all` — run the three Node test suites in sequence from the repository root:
+  the extension suite (`com.github.copilot/extensions/software-factory`), the pre-commit hook
+  tests (`tests/precommit-tests.mjs`) and the desktop tests (`desktop/test/`). It mirrors the
+  Node suites that the `Validate` workflow runs; `test:e2e` (Playwright) and
+  `tests/install-tests.ps1` (Windows-only) stay separate so their CI step semantics do not
+  change.
 - `npm run lint` — run ESLint over the whole repository.
 - `npm run format` / `npm run format:check` — run Prettier over the whole repository.
 

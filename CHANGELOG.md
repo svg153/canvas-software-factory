@@ -104,6 +104,10 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Changed
 
+- **Script `test:all` en la raíz (#403)**: `npm run test:all` orquesta en secuencia las
+  tres suites de verificación (extensión, precommit y desktop) para tener un único punto de
+  entrada local. `test:e2e` (Playwright) y `tests/install-tests.ps1` siguen ejecutándose por
+  separado. Documentado en CONTRIBUTING.md.
 - **`sf next` deja de tardar ~45 s con cientos de issues (#331)**: el comando central del
   bucle hacía una llamada `gh` **en serie** por PR abierto (`syncPrStatuses`) y por objetivo de
   dependencia (`refreshDeliveryEvidence`): ~75 subprocesos de 0,5–0,8 s por invocación, mientras
