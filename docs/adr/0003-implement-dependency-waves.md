@@ -21,8 +21,8 @@ cascada y rework. La pregunta es cómo orquesta el runner la exposición de issu
    bloqueadas se reportan en el array `blocked` del JSON de `next` (`sf.mjs:635-641`), no
    como tareas.
 2. **Olas = niveles topológicos del grafo**: el grafo `depends_on` se computa en
-   `lib/graph.mjs` (canonical); `ui.mjs` no redefine layout ni grafo (lock de paridad en
-   `runner/test/ui-gaps.test.mjs`, issue #341).
+   `lib/graph.mjs` (canonical); `ui.mjs` no redefine layout ni grafo (lock de paridad con
+   ratchet tests en `runner/test/ui-gaps.test.mjs`, entregado en el PR de la issue #341).
 3. **Una rama `task/issue-<n>` por issue desde `origin/main`** (no apilado) salvo que la
    dependencia aún no esté en base; en ese caso la rama se apila sobre
    `origin/task/issue-<dep>` y se deja constado en el PR.
