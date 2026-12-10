@@ -12,8 +12,8 @@ jobs:
     permissions:
       contents: read
       actions: read
-      issues: write
-      pull-requests: write
+      issues: read
+      pull-requests: read
     steps:
       - name: Download exact previously published native HTML
         uses: actions/download-artifact@v8
@@ -57,19 +57,20 @@ jobs:
               if isinstance(doc,dict):
                   print('response metadata:',json.dumps({k:doc.get(k) for k in ('number','id','type','html_url','message','errors') if k in doc})[:1200])
               return p.returncode, doc
-          # Update only our exact named control, never another artifact.
-          endpoint=base+'413/artifacts/1'
-          code, doc=call('GET',endpoint)
-          assert code==0
-          artifact=doc.get('artifact',doc)
-          assert artifact.get('id')==265135 and artifact.get('name')==name
-          code, doc=call('PATCH',endpoint,{'body':html})
-          if not code:
-              code, doc=call('GET',endpoint)
-              assert code==0
+          for n, expected_id in ((364,265129),(413,265135)):
+              code, doc=call('GET',base+str(n)+'/artifacts/1')
+              if code:
+                  continue
               artifact=doc.get('artifact',doc)
-              body=artifact.get('body','')
-              assert hashlib.sha256(body.encode('utf-8')).hexdigest()==hashlib.sha256(data).hexdigest()
-              print('PR artifact native HTML verified:',len(body.encode('utf-8')),'bytes; id:',artifact.get('id'),'versions:',len(doc.get('versions',[])))
+              print('artifact keys:',sorted(artifact.keys()),'root keys:',sorted(doc.keys()))
+              assert artifact.get('id')==expected_id
+              body=artifact.get('body')
+              if isinstance(body,str):
+                  b=body.encode('utf-8')
+                  first=next((i for i,(a,c) in enumerate(zip(data,b)) if a!=c),min(len(data),len(b)))
+                  print('artifact read-back:',n,'bytes:',len(b),'sha256:',hashlib.sha256(b).hexdigest(),'exact:',b==data,'first_difference:',first,'normalized_newlines_match:',b.replace(b'\r\n',b'\n')==data.replace(b'\r\n',b'\n'))
+              else:
+                  print('body not returned as string:',type(body).__name__)
+              print('version count:',len(doc.get('versions',[])))
               print('URL metadata:',json.dumps({k:artifact.get(k) for k in ('html_url','url') if k in artifact}))
           PY
