@@ -104,6 +104,11 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Changed
 
+- **Higiene de minutos de CI en `validate.yml` (#399)**: `concurrency` por ref con
+  `cancel-in-progress: true` para que los pushes superseded cancelen el run anterior en vez
+  de encolarse; `timeout-minutes` explícitos (20 el job `test`, 10 el job `install`) para que
+  un runner colgado no queme minutos hasta el tope por defecto de 6 h; y `retention-days: 7`
+  en el artefacto `e2e-screenshots` para evitar la retención por defecto de 90 días.
 - **`sf next` deja de tardar ~45 s con cientos de issues (#331)**: el comando central del
   bucle hacía una llamada `gh` **en serie** por PR abierto (`syncPrStatuses`) y por objetivo de
   dependencia (`refreshDeliveryEvidence`): ~75 subprocesos de 0,5–0,8 s por invocación, mientras
