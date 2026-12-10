@@ -95,6 +95,10 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Changed
 
+- **`desktop/dist/index.html` desversionado (#339)**: el artefacto de build del wrapper
+  Tauri deja de estar en git (ahora `desktop/.gitignore` cubre `dist/`); su comprobación
+  de existencia en `desktop/test` es skip-per-missing en fresh clones y los iconos del
+  bundle siguen verificados siempre.
 - **`sf next` deja de tardar ~45 s con cientos de issues (#331)**: el comando central del
   bucle hacía una llamada `gh` **en serie** por PR abierto (`syncPrStatuses`) y por objetivo de
   dependencia (`refreshDeliveryEvidence`): ~75 subprocesos de 0,5–0,8 s por invocación, mientras

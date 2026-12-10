@@ -52,13 +52,24 @@ test("missing entrypoint gives a clear error", () => {
     assert.throws(() => parseCliArgs([], { SF_PORT: "NaN" }), /invalid port/);
   });
 
-  test("tauri.conf.json: frontendDist and icons exist", () => {
+  test("tauri.conf.json: icons exist", () => {
     const conf = JSON.parse(read("src-tauri/tauri.conf.json"));
-    assert.ok(fs.statSync(path.join(root, "src-tauri", conf.build.frontendDist)).isDirectory());
-    assert.ok(fs.existsSync(path.join(root, "src-tauri", conf.build.frontendDist, "index.html")));
     assert.ok(conf.bundle.icon.some((i) => i.endsWith(".ico")));
     for (const i of conf.bundle.icon) assert.ok(fs.existsSync(path.join(root, "src-tauri", i)), i);
   });
+
+  // dist/ es salida de build y NO se versiona (#339): en un fresh clone no
+  // existe, así que esta comprobación es skip-per-missing en vez de fallar.
+  const distIndex = path.join(root, "src-tauri", "../dist", "index.html");
+  test(
+    "tauri.conf.json: frontendDist exists",
+    { skip: fs.existsSync(distIndex) ? false : "dist/ no versionado (#339): se genera con el build local" },
+    () => {
+      const conf = JSON.parse(read("src-tauri/tauri.conf.json"));
+      assert.ok(fs.statSync(path.join(root, "src-tauri", conf.build.frontendDist)).isDirectory());
+      assert.ok(fs.existsSync(path.join(root, "src-tauri", conf.build.frontendDist, "index.html")));
+    },
+  );
 
 test("stub sidecar serves on the URL the window loads", async () => {
   const stub = path.join(root, "test", "stub-server.mjs");
