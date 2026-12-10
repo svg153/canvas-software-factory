@@ -17,6 +17,16 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- **Deduplicación del ledger en la creación de issues (#350)**: `createIssuesFromDraft`
+  consulta `state.audit` por huella (`eje|archivo|línea|regla`) antes de emitir cada
+  issue: un ítem cuyo hallazgo ya es `known` (o repetido en el mismo draft) no crea
+  issue y queda contado en `created.ledger.known`; un hallazgo `fixed` que reaparece
+  (`regressed`) re-emite issue y vuelve a `known` con la nueva referencia. La
+  deduplicación por título es solo el fallback cuando el ítem no trae metadatos de
+  auditoría válidos. El prompt de `plan` documenta el campo opcional `audit`.
+  `sf status` expone el resumen del ledger vía `auditSummary`. Tests:
+  `test/audit-ledger-dedupe.test.mjs` (5 casos). Docs: `audit-convergence.md` F1→completa.
+
 - **Convergencia de auditorías en el canvas (#350/#349)**: ledger `state.audit` con huella
   estable `eje|archivo|línea|regla`, CLI `sf audit record|show|update` (un hallazgo repetido
   devuelve `known` y no genera trabajo nuevo) y panel **Convergencia** en el canvas con
