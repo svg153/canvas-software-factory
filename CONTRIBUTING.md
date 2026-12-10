@@ -88,6 +88,23 @@ catalog copy is a byte-identical mirror (LF line endings).
   `### Added`, `### Changed`, `### Fixed`, `### Security`, `### Tests`.
 - The convention is documented in an HTML comment at the top of `CHANGELOG.md`.
 
+### Entries for parallel PRs (#374)
+
+Several PRs land in parallel and all of them insert into the same `## [Unreleased]`
+region, so sequential merges produce a conflict in `CHANGELOG.md` after the first one.
+The entry convention below keeps those conflicts trivial to resolve:
+
+- **One bullet per issue**, in the form `- **<description> (#<issue>)**: details`, with
+  the issue number inside the bold lead segment. Each PR contributes self-contained
+  bullets on independent lines.
+- **Order by issue number** ascending within each subsection.
+- **Region by change type**: `### Added` (new functionality), `### Changed` (behavior
+  change to something existing), `### Fixed` (bug fixes), plus `### Security` and
+  `### Tests`.
+- **Conflict resolution**: when merging sequentially and `CHANGELOG.md` conflicts, keep
+  every bullet from both sides — never drop someone else's entry — and re-sort by issue
+  number if needed. The resolution is always mechanical: concatenate both bands.
+
 ## Release process
 
 Releases are automatic once a version bump lands on `main`:
