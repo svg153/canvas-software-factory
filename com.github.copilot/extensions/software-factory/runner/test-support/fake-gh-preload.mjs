@@ -112,6 +112,40 @@ function simulateGh(args) {
       : { state: "OPEN", stateReason: null, closedByPullRequestsReferences: [] };
     return { err: null, stdout: `${JSON.stringify(payload)}\n`, stderr: "" };
   }
+  // #401: `gh pr view --json statusCheckRollup,mergeable` — checks de CI del PR.
+  // Configurable por env: SF_TEST_FAKE_GH_CHECKS = JSON { "<prNumber>": { mergeable,
+  // statusCheckRollup } }; SF_TEST_FAKE_GH_CHECKS_MODE = "rate-limit" hace que la
+  // PRIMERA llamada por PR falle con 403 (el marcador vive en un archivo).
+  if (
+    args[0] === "pr" &&
+    args[1] === "view" &&
+    args.some((a) => String(a).includes("statusCheckRollup"))
+  ) {
+    const n = Number(args[2]);
+    const checks = (() => {
+      const raw = process.env.SF_TEST_FAKE_GH_CHECKS || "";
+      try {
+        // Acepta JSON inline o la ruta de un fichero con el JSON.
+        return JSON.parse(raw.trimStart().startsWith("{") ? raw : readFileSync(raw, "utf8"));
+      } catch {
+        return {};
+      }
+    })();
+    if (process.env.SF_TEST_FAKE_GH_CHECKS_MODE === "rate-limit" && FLAKY) {
+      const seen = flakySeenBefore(`checks-${n}`);
+      if (!seen) {
+        const err = new Error(`Command failed: gh ${args.join(" ")}`);
+        err.code = 1;
+        err.stderr = "gh: HTTP 403 rate limit exceeded";
+        return { err, stdout: "", stderr: err.stderr };
+      }
+    }
+    const payload = checks[String(n)] || {
+      mergeable: "MERGEABLE",
+      statusCheckRollup: [{ __typename: "CheckRun", name: "test", conclusion: "SUCCESS" }],
+    };
+    return { err: null, stdout: `${JSON.stringify(payload)}\n`, stderr: "" };
+  }
   // #174: `gh pr view --json ...baseRefName...` — estado de merge del PR.
   if (
     args[0] === "pr" &&

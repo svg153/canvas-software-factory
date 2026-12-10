@@ -17,6 +17,11 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- **Comando `checks` de solo lectura (#401)**: `sf checks <repo>` emite en JSON el estado de
+  CI de los PRs abiertos de `state.prs` (`gh pr view` con `statusCheckRollup` + `mergeable`,
+  checks normalizados a `pass`/`fail`/`pending` para CheckRun y StatusContext). Retry
+  acotado solo en errores transitorios (rate limit, 5xx, red) y degradación por-PR con
+  `error` redactado sin romper el comando ni escribir estado.
 - **Convergencia de auditorías en el canvas (#350/#349)**: ledger `state.audit` con huella
   estable `eje|archivo|línea|regla`, CLI `sf audit record|show|update` (un hallazgo repetido
   devuelve `known` y no genera trabajo nuevo) y panel **Convergencia** en el canvas con

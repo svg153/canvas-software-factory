@@ -303,6 +303,98 @@ export function prStatusFromGh(info) {
   return "open";
 }
 
+// #401: `checks` de solo lectura — estado de CI de los PRs abiertos de state.prs.
+// gh pr view --json statusCheckRollup,mergeable → { mergeable, checks:[{name,status}] }
+// con status normalizado a pass/fail/pending. Reintentos acotados (CHECKS_MAX_RETRIES)
+// solo para errores transitorios (rate limit, 5xx, red — mismo criterio que #27);
+// un fallo persistente de un PR se reporta en el campo error sin romper el comando.
+// No muta el estado: no escribe state.json ni invoca nada que escriba.
+export const CHECKS_MAX_RETRIES = 2;
+
+const CHECKS_PASS_STATES = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
+const CHECKS_FAIL_STATES = new Set([
+  "FAILURE",
+  "FAIL",
+  "ERROR",
+  "CANCELLED",
+  "TIMED_OUT",
+  "ACTION_REQUIRED",
+  "STARTUP_FAILURE",
+  "STALE",
+]);
+
+// statusCheckRollup mezcla CheckRun (conclusion/status) y StatusContext (state).
+// Ninguno de los dos estados conocidos como fallo/paso ⇒ pending (queued, in_progress…).
+export function normalizeCheckStatus(entry) {
+  const raw = String(entry?.conclusion ?? entry?.state ?? "").toUpperCase();
+  if (CHECKS_PASS_STATES.has(raw)) return "pass";
+  if (CHECKS_FAIL_STATES.has(raw)) return "fail";
+  return "pending";
+}
+
+export function prChecksArgs(slug, number) {
+  return ["pr", "view", String(number), "--repo", slug, "--json", "statusCheckRollup,mergeable"];
+}
+
+export async function readPrChecks(
+  slug,
+  number,
+  { runGh = gh, retries = CHECKS_MAX_RETRIES } = {},
+) {
+  let lastError = null;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const stdout = await runGh(prChecksArgs(slug, number));
+      const parsed = JSON.parse(stdout);
+      if (!parsed || typeof parsed !== "object") throw new Error("JSON inesperado de gh");
+      return {
+        number,
+        mergeable: typeof parsed.mergeable === "string" ? parsed.mergeable : null,
+        checks: (Array.isArray(parsed.statusCheckRollup) ? parsed.statusCheckRollup : []).map(
+          (c) => ({
+            name: String(c?.name ?? c?.context ?? "?"),
+            status: normalizeCheckStatus(c),
+          }),
+        ),
+      };
+    } catch (error) {
+      lastError = error;
+      // Solo se reintentan los fallos transitorios; los deterministas (PR no
+      // encontrado, auth) se reportan de inmediato sin agotar reintentos.
+      if (!isTransientIssueError(error)) break;
+    }
+  }
+  return {
+    number,
+    mergeable: null,
+    checks: [],
+    error: redactSecrets(String(lastError?.stderr || lastError?.message || lastError)),
+  };
+}
+
+// #401: consulta todos los PRs abiertos de state.prs en paralelo acotado (mismo
+// patrón que syncPrStatuses) y devuelve el informe completo para el comando checks.
+export async function collectPrChecks(repoPath, { runGh = gh } = {}) {
+  const state = await loadState(repoPath);
+  if (!state) return { ok: false, error: "No hay estado (state.json): ejecuta init primero" };
+  const slug = repoSlug(state);
+  const open = (state.prs || []).filter(
+    (p) => p && Number.isFinite(Number(p.number)) && !isClosedPr(p),
+  );
+  const seen = new Set();
+  const queue = [];
+  for (const pr of open) {
+    const number = Number(pr.number);
+    if (seen.has(number)) continue;
+    seen.add(number);
+    queue.push(number);
+  }
+  const prs = await mapPool(queue, DEFAULT_CONCURRENCY, async (number) =>
+    readPrChecks(slug, number, { runGh }),
+  );
+  return { ok: true, repo: slug, prs };
+}
+
 // #266: sincroniza el status de los PRs no terminales de state.prs contra GitHub
 // (gh pr view --json state,mergedAt). Corre al entrar a review y también durante
 // implement (antes de emitir feedback): un PR merged/closed deja de contar como
