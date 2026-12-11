@@ -28,6 +28,7 @@ try {
   await writeFile(p.plan,"Add review job depending on build");
   await writeFile(p.draft,JSON.stringify({issues:[{title:"Add review job"}]}));
   const native=JSON.parse(execFileSync("gh-projections",["show",base,"-p","ci","--json"],{cwd:repo,encoding:"utf8"}));
+  console.log("native provenance",JSON.stringify({format:native.format,version:native.version,projection:native.projection?.id,digest:native.digest,revision:native.provenance?.revision,definitionDigest:native.provenance?.definitionDigest,extractor:native.provenance?.definition?.extractor,limitations:native.provenance?.limitations,execution:native.provenance?.execution?.fidelity,presence:native.extraction?.presence}));
   const target=topology(native.extraction);
   target.entities.push({id:"job:review",kind:"job"});
   target.relationships.push({id:"precedes:job%3Abuild:job%3Areview",kind:"precedes",from:"job:build",to:"job:review"});
