@@ -6,3 +6,4 @@ rules:
     enforcement: advisory
     never:
       select: {from: {id: 'module:quote'}, to: {id: 'module:tax'}}
+      reach: direct
