@@ -4,6 +4,7 @@
   "scripts": {
     "prepare": "husky",
     "test:e2e": "playwright test",
+    "test:all": "npm --prefix com.github.copilot/extensions/software-factory test && node --test tests/precommit-tests.mjs && node --test desktop/test/",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",

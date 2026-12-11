@@ -63,6 +63,8 @@ test("projectsV2Args construye la consulta graphql y valida el slug", () => {
   assert.match(args.at(-1), /\.\.\. on User \{ login \}/);
   assert.match(args.at(-1), /\.\.\. on Organization \{ login \}/);
   assert.ok(!/owner\{\s*login\s*\}/.test(args.at(-1)));
+  // id (PVT_…) y url se piden para poder adoptar un Project existente en el run.
+  assert.match(args.at(-1), /nodes\{ id number title url /);
   assert.throws(() => projectsV2Args("bad slug"), /inválido/);
   assert.throws(() => projectsV2Args("o/-r"), /inválido/);
 });
@@ -73,7 +75,13 @@ test("parseProjectsV2 mapea los nodes y tolera salidas inesperadas", () => {
       repository: {
         projectsV2: {
           nodes: [
-            { number: 5, title: "Board", owner: { login: "me" } },
+            {
+              id: "PVT_5",
+              number: 5,
+              title: "Board",
+              url: "https://github.com/users/me/projects/5",
+              owner: { login: "me" },
+            },
             { number: "7", title: "", owner: null },
             { title: "sin número" },
           ],
@@ -82,8 +90,14 @@ test("parseProjectsV2 mapea los nodes y tolera salidas inesperadas", () => {
     },
   });
   assert.deepEqual(parseProjectsV2(stdout), [
-    { number: 5, title: "Board", owner: "me" },
-    { number: 7, title: "", owner: "" },
+    {
+      number: 5,
+      title: "Board",
+      owner: "me",
+      id: "PVT_5",
+      url: "https://github.com/users/me/projects/5",
+    },
+    { number: 7, title: "", owner: "", id: "", url: "" },
   ]);
   assert.deepEqual(parseProjectsV2("no json"), []);
   assert.deepEqual(parseProjectsV2(JSON.stringify({ data: { repository: null } })), []);
@@ -95,12 +109,30 @@ test("listLinkedProjects inyecta runGh (sin tocar la CLI real)", async () => {
     seen.push(args);
     return JSON.stringify({
       data: {
-        repository: { projectsV2: { nodes: [{ number: 5, title: "B", owner: { login: "o" } }] } },
+        repository: {
+          projectsV2: {
+            nodes: [
+              {
+                id: "PVT_5",
+                number: 5,
+                title: "B",
+                url: "https://github.com/o/projects/5",
+                owner: { login: "o" },
+              },
+            ],
+          },
+        },
       },
     });
   };
   assert.deepEqual(await listLinkedProjects("o/r", { runGh }), [
-    { number: 5, title: "B", owner: "o" },
+    {
+      number: 5,
+      title: "B",
+      owner: "o",
+      id: "PVT_5",
+      url: "https://github.com/o/projects/5",
+    },
   ]);
   assert.equal(seen[0][0], "api");
   await assert.rejects(

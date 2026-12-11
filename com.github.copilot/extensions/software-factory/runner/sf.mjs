@@ -7,6 +7,7 @@ import { readFile, writeFile, chmod } from "node:fs/promises";
 import {
   loadState,
   saveState,
+  updateState,
   defaultState,
   logEvent,
   redactSecrets,
@@ -39,13 +40,17 @@ import {
   getPrStatus,
   prStatusFromGh,
   syncPrStatuses,
+  collectPrChecks,
   gh,
   repoSlug,
 } from "./lib/gh.mjs";
+import { syncNativeDependencies } from "./lib/dependencies.mjs";
 import { detectCapabilities } from "./lib/capabilities.mjs";
 import { validateTaskPrMapping, closingKeywordWarning } from "./lib/mapping.mjs";
 import { syncMainCheckout, isCommitInBase } from "./lib/git.mjs";
 import { claimableIssues, blockedIssues } from "./lib/graph.mjs";
+import { collectRoundProjections, collectProjectionReview, parseProjectionIds } from "./lib/projections.mjs";
+import { architectureEnabled, architecturePaths, prepareArchitecture, architectureGate, reviewArchitecture } from "./lib/architecture.mjs";
 import { refreshDeliveryEvidence, isNonCodeIssue } from "./lib/delivery.mjs";
 import {
   readPrReadiness,
@@ -68,6 +73,11 @@ import {
   recordFinding,
   setFindingStatus,
 } from "./lib/audit.mjs";
+import {
+  checkAuditContract,
+  checkAuditReport,
+  resolveAuditAxis,
+} from "./lib/contracts.mjs";
 import {
   acquireClaim,
   renewClaim,
@@ -180,6 +190,18 @@ const phasePlan = {
 };
 
 async function emitTasks(state, { dryRun = false } = {}) {
+  // Optional mechanical evidence before the review work order is written.
+  // Never run external commands in preview mode or if not explicitly enabled.
+  if (!dryRun && state.phase === "review" && process.env.SF_PROJECTIONS_ENABLED === "1") {
+    try {
+      state.projections = await collectRoundProjections(state);
+    } catch {
+      state.projections = { round: state.round, advisoryOnly: true, reviews: [], reason: "Projection configuration or evidence unavailable" };
+    }
+  }
+  if (!dryRun && state.phase === "review" && architectureEnabled(state)) {
+    state.architecture_review = await reviewArchitecture(state);
+  }
   const plan = phasePlan[state.phase]?.(state) || [];
   for (const entry of plan) {
     const t = newTask(state, state.phase, entry.title);
@@ -451,6 +473,9 @@ async function cmdStatus() {
     tasks_done: state.tasks.filter((t) => t.status === "done").length,
     tasks_failed: state.tasks.filter((t) => t.status === "failed").length,
     issues_created: state.issues.length,
+    // #350: resumen del ledger de auditoría (convergencia, cobertura por eje,
+    // presupuesto de hallazgos nuevos).
+    audit: auditSummary(state),
     // #175: relaciones no bloqueantes (informativas). Nunca alteran depends_on.
     nonblocking_relations: (state.issues || []).reduce(
       (n, it) => n + (Array.isArray(it.relations) ? it.relations.length : 0),
@@ -737,6 +762,13 @@ async function advance(state, { dryRun = isDryRun(), noIntake = false } = {}) {
     issues: [],
   };
   if (work.status === "done") return preview; // fábrica terminada: no avanza ni crea rondas extra
+  if (["grill", "issues"].includes(work.phase) && architectureEnabled(work)) {
+    const gate = await architectureGate(work);
+    if (gate?.status !== "signed") {
+      preview.blocked = { reason: "architecture_contract_required" };
+      return preview;
+    }
+  }
   if (work.phase === "issues") {
     const created = await createIssuesFromDraft(work, {
       dryRun,
@@ -860,6 +892,32 @@ async function cmdComplete() {
         `(o usa complete <repo> <taskId> --force como alternativa explícita).`,
     );
     process.exit(1);
+  }
+  // #348/F3: contrato de auditoría. Un informe no vacío NO basta para cerrar una
+  // auditoría: la tarea de un eje declarado debe llevar las secciones de su eje y
+  // al menos una evidencia `archivo:línea`; sin eje declarado (discover/review) se
+  // exige al menos la evidencia. --fail y --force (alternativa explícita) omiten.
+  if (!fail && !extra.includes("--force")) {
+    const axis = resolveAuditAxis(t);
+    if (axis || t.phase === "discover" || t.phase === "review") {
+      let content = "";
+      try {
+        content = await readFile(t.result_file, "utf8");
+      } catch {
+        content = "";
+      }
+      const verdict = axis
+        ? checkAuditContract(content, axis)
+        : checkAuditReport(content);
+      if (!verdict.ok) {
+        const scope = axis ? `del eje "${axis}"` : "de auditoría (sin eje declarado)";
+        console.error(
+          `Contrato de auditoría ${scope} no satisfecho en ${t.result_file}: ${verdict.reasons.join("; ")}. ` +
+            `Añade las secciones y la evidencia archivo:línea (o usa --force como alternativa explícita).`,
+        );
+        process.exit(1);
+      }
+    }
   }
   t.status = fail ? "failed" : "done";
   t.completed_at = new Date().toISOString();
@@ -1064,6 +1122,10 @@ async function cmdIssues() {
   const dry = isDryRun();
   // Simulación aislada: el clon nunca se persiste ni genera eventos.
   const state = dry ? structuredClone(state0) : state0;
+  if (architectureEnabled(state)) {
+    const gate = await architectureGate(state);
+    if (state.phase !== "issues" || gate?.status !== "signed") throw Error("Architecture mode requires a signed contract and issues phase");
+  }
   const created = await createIssuesFromDraft(state, {
     dryRun: dry,
     persistState: () => (dry ? Promise.resolve() : saveState(state.repo_path, state)),
@@ -1081,6 +1143,50 @@ async function cmdIssues() {
         urls: created,
         failures: created.failures,
       },
+      null,
+      2,
+    ),
+  );
+}
+
+// #370: republish de los depends_on de state.issues como blocked_by nativo para issues
+// que NO pasaron por la fase issues (import con estructura de #333, issues manuales o
+// adoptadas). Reutiliza la misma orquestación de la fase issues (syncNativeDependencies:
+// persistBlockedBy idempotente por arista + reconciliación de dep_state); un fallo de gh
+// por arista se registra en el tally/notes y no aborta el resto.
+async function cmdSyncDeps() {
+  const state = need(await loadState(repoPath));
+  const notes = [];
+  let dep;
+  try {
+    dep = await syncNativeDependencies(state, { runGh: gh, onNote: (m) => notes.push(m) });
+  } catch (e) {
+    console.error(JSON.stringify({ ok: false, error: redactSecrets(e.message) }, null, 2));
+    process.exit(1);
+  }
+  await saveState(repoPath, state);
+  const t = dep.tally || {};
+  const tally = {
+    linked: t.linked || 0,
+    already: t.already || 0,
+    external: t.external || 0,
+    unsupported: t.unsupported || 0,
+    cyclic: t.cyclic || 0,
+    // syncNativeDependencies cuenta los fallos clasificados "error" bajo la key
+    // `error` (no `errors`); se normaliza para el contrato del comando.
+    errors: (t.error || 0) + (t.errors || 0),
+    inaccessible: t.inaccessible || 0,
+    unknown: t.unknown || 0,
+    removed: t.removed || 0,
+  };
+  await logEvent(
+    repoPath,
+    `sync-deps: legacy=${dep.legacy} linked=${tally.linked} already=${tally.already} ` +
+      `external=${tally.external} unsupported=${tally.unsupported} cyclic=${tally.cyclic} errors=${tally.errors}`,
+  );
+  console.log(
+    JSON.stringify(
+      { ok: true, legacy: dep.legacy, tally, notes, problems: dep.problems, cyclic: dep.cyclic },
       null,
       2,
     ),
@@ -1198,6 +1304,16 @@ async function cmdPrs() {
     });
   }
   console.log(JSON.stringify({ ok: true, target_base: targetBase, train: out }, null, 2));
+}
+
+// #401: `checks <repo>` — de solo lectura: estado de CI de los PRs abiertos de
+// state.prs. Emite JSON válido; los errores transitorios de gh (rate limit, 504,
+// red) se reintentan acotadamente y un fallo persistente de un PR se reporta en
+// su campo error sin romper el comando ni escribir estado.
+async function cmdChecks() {
+  need(await loadState(repoPath));
+  const result = await collectPrChecks(repoPath);
+  console.log(JSON.stringify(result, null, 2));
 }
 
 // #177: merge de un PR con política explícita. Por defecto NO ejecuta: muestra
@@ -1321,6 +1437,56 @@ async function cmdMigrate() {
   );
 }
 
+async function cmdProjections() {
+  const state = need(await loadState(repoPath));
+  const ids = parseProjectionIds(flags("ids") || process.env.SF_PROJECTIONS_IDS);
+  const number = flags("pr");
+  const evidence = number
+    ? { round: state.round, advisoryOnly: true, reviews: [await collectProjectionReview({ repoPath, repo: repoSlug(state), pr: Number(number), ids })] }
+    : await collectRoundProjections(state, { rawIds: ids.join(",") });
+  await updateState(repoPath, (current) => {
+    if (!current || current.round !== state.round || current.repo !== state.repo) return false;
+    current.projections = evidence;
+    return current;
+  });
+  console.log(JSON.stringify(evidence, null, 2));
+}
+
+async function cmdArchitecture() {
+  const operation = rest[0] || "status";
+  const state = need(await loadState(repoPath));
+  if (operation === "enable") {
+    if (!["discover","plan","grill"].includes(state.phase)) throw Error("Enable architecture mode before issues");
+    await updateState(repoPath, current => {
+      if (!current || current.round !== state.round || !["discover","plan","grill"].includes(current.phase)) throw Error("Phase changed");
+      current.architecture_required = true;
+      return current;
+    });
+    console.log(JSON.stringify({enabled:true,files:architecturePaths(state)},null,2));
+    return;
+  }
+  if (operation === "prepare") {
+    console.log(JSON.stringify(await prepareArchitecture(state),null,2));
+    return;
+  }
+  if (operation === "status") {
+    console.log(JSON.stringify({enabled:architectureEnabled(state),files:architecturePaths(state),gate:await architectureGate(state)},null,2));
+    return;
+  }
+  if (operation === "review") {
+    if (!architectureEnabled(state) || state.phase !== "review") throw Error("Architecture review requires review phase");
+    const result = await reviewArchitecture(state);
+    await updateState(repoPath, current => {
+      if (!current || current.round !== state.round || current.phase !== "review") throw Error("Phase changed");
+      current.architecture_review = result;
+      return current;
+    });
+    console.log(JSON.stringify(result,null,2));
+    return;
+  }
+  throw Error("architecture: enable | prepare | status | review");
+}
+
 async function main() {
   // Rechazo explícito ANTES de cualquier escritura: un comando sin previsualización
   // real no puede fingir que simula (antes start/pause/init/complete ignoraban la
@@ -1349,6 +1515,10 @@ async function main() {
       return cmdStatus();
     case "audit":
       return cmdAudit();
+    case "projections":
+      return cmdProjections();
+    case "architecture":
+      return cmdArchitecture();
     case "next":
       return cmdNext();
     case "complete":
@@ -1357,6 +1527,8 @@ async function main() {
       return cmdPr();
     case "prs":
       return cmdPrs();
+    case "checks":
+      return cmdChecks();
     case "migrate":
       return cmdMigrate();
     case "merge":
@@ -1367,6 +1539,8 @@ async function main() {
       return cmdSetStatus("paused");
     case "issues":
       return cmdIssues();
+    case "sync-deps":
+      return cmdSyncDeps();
     case "claim":
       return cmdClaim();
     case "renew":
@@ -1392,7 +1566,7 @@ Comandos:
   idea <repo> "texto"  (guarda una idea del usuario como semilla; la proxima fase plan
       la descompone en 1+ issues origin:user que pasan por grill/issues/implement igual
       que las de la auditoria; no lanza un round propio)
-  intake <repo>  (detecta primero las capacidades del destino via el adapter capabilities
+  architecture <repo> enable|prepare|status|review (opt-in single-PR signed topology contract)\n  projections <repo> --ids factory-ci[,other] [--pr N] (evidencia estructural advisory; CLI 0.4.0 instalado, sin trust)\n  intake <repo>  (detecta primero las capacidades del destino via el adapter capabilities
       (#168: projectsV2, issue types, custom fields; degrada a [] con nota si gh falla) y
       despues lee con gh el trabajo YA abierto del repo: issues abiertas, PRs abiertas
       e items del Project; lo guarda en state.inventory. Es de SOLO LECTURA y resiliente
@@ -1409,7 +1583,10 @@ Comandos:
        --no-intake omite ese refresh para ejecuciones manuales)
   serve <repo> [--port N] [--allow-repo <ruta>]  (panel web standalone, alias de runner/server.mjs)
   complete <repo> <taskId> [--fail|--force] [--attempt TOKEN] [--claim-key KEY]
-      (done exige informe no vacio en result_file; --force es la alternativa explicita;
+      (done exige informe no vacio en result_file; --force es la alternativa explicita.
+       En auditorías — fase discover/review o tarea con eje (meta.axis o label
+       audit:<eje>) — exige además el contrato por eje: secciones obligatorias +
+       evidencia archivo:línea, determinista y sin LLM (#348, docs/audit-convergence.md))
        --attempt/--claim-key liberan el claim exclusivo de la task — solo runner)
   pr <repo> <taskId> <url-o-número>  (registra el PR abierto por una tarea de implement en
       state.prs y task.meta.pr; la fase implement emite entonces un work order de feedback
@@ -1417,11 +1594,20 @@ Comandos:
       hilos de revisión sin resolver antes de cerrar la fase)
   prs <repo> [--dry]  (readiness del PR train en orden de ola + plan de merge y rebase;
       solo lectura: nunca mergea ni escribe estado)
+  checks <repo>  (estado de CI de los PRs abiertos de state.prs: gh pr view
+      statusCheckRollup+mergeable, checks normalizados a pass/fail/pending. Solo
+      lectura: retry acotado en errores transitorios (rate limit, 5xx, red) y
+      un PR que falle se reporta con error sin romper el comando)
   merge <repo> <pr> [--yes|--auto] [--squash|--rebase] [--no-delete-branch]
       (plan de merge con --repo explicito; SIN --yes/--auto solo imprime el comando.
       --auto usa auto-merge nativo opt-in. Nunca --admin ni --no-verify)
   issues <repo> [--dry|--dry-run]  (crea issues del draft + añade al Project; la simulacion
       no escribe en state.issues ni llama a gh: solo devuelve la previsualizacion)
+  sync-deps <repo>  (#370: republish de los depends_on de state.issues como blocked_by
+      nativo, para issues creadas fuera de la fase issues (import #333, manuales o
+      adoptadas). Idempotente: las aristas ya publicadas cuentan como "already"; un fallo
+      de gh por arista se registra y no aborta. Imprime tally JSON
+      {linked, already, external, unsupported, cyclic, errors} y guarda dep_state)
   advance <repo> [--dry|--dry-run] (fuerza avance de fase; en simulacion solo previsualiza,
       NO avanza ni guarda: la fase real sigue intacta para la ejecucion posterior)
   claim <repo> <key> [--owner OWNER] [--ttl SECONDS] [--dry|--dry-run]
