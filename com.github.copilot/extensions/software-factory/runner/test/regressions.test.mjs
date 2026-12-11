@@ -1213,6 +1213,9 @@ test("CSP: per-request nonce for inline scripts, frame-ancestors 'self', documen
   assert.doesNotMatch(csp1, /script-src[^;]*'unsafe-inline'/);
   // style-src conserva 'unsafe-inline' JUSTIFICADO: index.html usa atributos style="".
   assert.match(csp1, /style-src 'self' 'unsafe-inline'/);
+  // #375: fuentes self-hosted — la CSP no admite orígenes remotos de fonts/styles.
+  assert.doesNotMatch(csp1, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
+  assert.match(csp1, /font-src 'self';/);
   // frame-ancestors restringido a 'self' (antes *).
   assert.match(csp1, /frame-ancestors 'self'/);
   assert.doesNotMatch(csp1, /frame-ancestors \*/);
@@ -1269,6 +1272,61 @@ test("CSP: per-request nonce for inline scripts, frame-ancestors 'self', documen
     0,
     "index.html real no debe tener scripts inline sin nonce/src",
   );
+  // #375: index.html real self-hostea las fuentes (sin <link> a Google Fonts).
+  assert.doesNotMatch(realHtml, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
+});
+
+// #375: fuentes self-hosted servidas por el runner: /fonts.css + woff2 bajo
+// /assets/fonts/ (regex anclada, sin traversal) y 404 fuera de esa ruta.
+test("assets de fuentes: /fonts.css y /assets/fonts/<archivo>.woff2 se sirven; traversal rechazado", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "sf-fonts-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  await writeFile(join(tempDir, "index.html"), "<html><body></body></html>", "utf8");
+  await writeFile(
+    join(tempDir, "fonts.css"),
+    "@font-face{src:url('/assets/fonts/x-var.woff2')}",
+    "utf8",
+  );
+  await mkdir(join(tempDir, "assets", "fonts"), { recursive: true });
+  const woff2 = Buffer.from([0x57, 0x4f, 0x46, 0x32, 0x00, 0x01, 0x00, 0x00]);
+  await writeFile(join(tempDir, "assets", "fonts", "x-var.woff2"), woff2);
+  await writeFile(join(tempDir, "assets", "fonts", "..", "secreto.txt"), "no");
+  await writeFile(join(tempDir, "secreto.txt"), "no");
+  const server = createFactoryServer({
+    extensionDir: tempDir,
+    defaultRepo: () => "C:\\repo",
+    readState: async () => null,
+    ensureWatch() {},
+    subscribe() {},
+    applyAction: async () => ({ status: "ok" }),
+  });
+  await listen(server);
+  t.after(() => closeServer(server));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const css = await fetch(`${base}/fonts.css`);
+  assert.equal(css.status, 200);
+  assert.match(css.headers.get("content-type") || "", /text\/css/);
+  assert.match(await css.text(), /@font-face/);
+
+  const font = await fetch(`${base}/assets/fonts/x-var.woff2`);
+  assert.equal(font.status, 200);
+  assert.equal(font.headers.get("content-type"), "font/woff2");
+  assert.deepEqual(Buffer.from(await font.arrayBuffer()), woff2);
+
+  // Rutas fuera de la allowlist: 404 (no se sirve el resto de assets del dir).
+  // %2e%2e viaja literal en el pathname (el parser no lo normaliza), asi que
+  // ejercita de verdad el rechazo de la regex ante traversal.
+  for (const path of [
+    "/assets/fonts/%2e%2e/secreto.txt",
+    "/assets/fonts/x.css",
+    "/secreto.txt",
+    "/assets/other/x.woff2",
+  ]) {
+    const res = await fetch(`${base}${path}`);
+    assert.equal(res.status, 404, `${path} debe dar 404`);
+    await res.arrayBuffer();
+  }
 });
 
 test("startGuardError only blocks finished factories; canvas play uses it", () => {
