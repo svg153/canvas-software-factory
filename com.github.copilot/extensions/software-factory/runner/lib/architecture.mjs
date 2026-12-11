@@ -1,11 +1,11 @@
 // Optional, signed structural intent for one PR per round. The signer and trusted
 // controller environment are external to the agent. This is not a same-UID sandbox.
 import { createHash, createPublicKey, verify } from "node:crypto";
-import { readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { readFile, realpath, lstat, writeFile } from "node:fs/promises";
 import { isAbsolute, relative, join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { paths } from "./state.mjs";
+import { paths, redactSecrets } from "./state.mjs";
 import { gh } from "./gh.mjs";
 
 const exec = promisify(execFile);
@@ -27,7 +27,7 @@ const text = (value) => typeof value === "string" && value.length > 0 && value.l
 const fail = (message) => { throw new Error(message); };
 const sortById = (a,b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 
-export const architectureEnabled = (state) => state.architecture_required === true || process.env.SF_ARCHITECTURE_REQUIRED === "1";
+export const architectureEnabled = (state) => state?.architecture_required === true || process.env.SF_ARCHITECTURE_REQUIRED === "1";
 
 export function architecturePaths(state) {
   if (!Number.isSafeInteger(state.round) || state.round < 1) fail("Invalid architecture round");
@@ -37,8 +37,8 @@ export function architecturePaths(state) {
 }
 
 async function boundedRead(file, max = LIMIT) {
-  const info = await stat(file);
-  if (!info.isFile() || info.size < 1 || info.size > max) fail("Invalid architecture input size");
+  const info = await lstat(file);
+  if (info.isSymbolicLink() || !info.isFile() || info.size < 1 || info.size > max) fail("Invalid architecture input size");
   const bytes = await readFile(file);
   if (!bytes.length || bytes.length > max) fail("Invalid architecture input size");
   return bytes;
@@ -204,4 +204,60 @@ export async function reviewArchitecture(state,{keyPath=process.env.SF_ARCHITECT
     if (latest.base?.sha!==c.base || latest.head?.sha!==result.head) return {...result,reason:"PR changed during review"};
     return {...result,...compareTopology(c.target,built.graph),builtDigest:built.extractionDigest,limitations:built.limitations};
   } catch { return {...result,reason:"signed contract or exact extraction unavailable"}; }
+}
+
+
+export async function inspectArchitecture(state,{keyPath=process.env.SF_ARCHITECTURE_PUBLIC_KEY,run=command}={}) {
+  if (!state || !architectureEnabled(state)) return {enabled:false,status:"disabled"};
+  const result={enabled:true,round:state.round,phase:state.phase,status:"unavailable",advisoryOnly:true};
+  try {
+    const files=architecturePaths(state);
+    const bytes=await boundedRead(files.contract);
+    const c=checkContract(JSON.parse(bytes),state);
+    result.digest=sha(bytes);
+    result.base=c.base;
+    result.projection=c.projection;
+    const p=paths(state.repo_path);
+    // Inspect exact bytes; redact presentation only. The operator must compare
+    // the digest with the original payload in the trusted signing context.
+    const plan=await boundedRead(p.plan);
+    result.planMatches=sha(plan)===c.planDigest;
+    result.planPreview=redactSecrets(plan.toString("utf8")).slice(0,12000);
+    result.planTruncated=plan.length>12000;
+    try {
+      const draft=await boundedRead(p.draft);
+      result.draftMatches=sha(draft)===c.draftDigest;
+      result.draftPreview=redactSecrets(draft.toString("utf8")).slice(0,12000);
+      result.draftTruncated=draft.length>12000;
+    } catch { result.draftMatches=false; }
+    result.status="awaiting-signature";
+    try {
+      await readApprovedArchitecture(state,{keyPath});
+      result.status=result.planMatches && (!["grill","issues"].includes(state.phase)||result.draftMatches) ? "signature-valid" : "inputs-changed";
+    } catch { /* Missing or invalid signature is never approval. */ }
+    if (!result.planMatches || (["grill","issues"].includes(state.phase)&&!result.draftMatches)) result.status="inputs-changed";
+    if (["grill","issues"].includes(state.phase)) {
+      result.gate=(await architectureGate(state,{keyPath}))?.status||"blocked";
+    }
+    const clean=(g)=>({
+      entities:g.entities.slice(0,50).map(e=>({id:redactSecrets(e.id),kind:redactSecrets(e.kind)})),
+      relationships:g.relationships.slice(0,100).map(e=>({id:redactSecrets(e.id),kind:redactSecrets(e.kind),from:redactSecrets(e.from),to:redactSecrets(e.to)})),
+      entityCount:g.entities.length,relationshipCount:g.relationships.length
+    });
+    result.target=clean(topology(c.target));
+    try {
+      const actual=await extractAt(state,c.projection,c.base,c.base,run);
+      if (actual.definitionDigest!==c.definitionDigest||actual.extractionDigest!==c.baselineDigest) fail("Baseline mismatch");
+      result.baseline=clean(actual.graph);
+      const delta=compareTopology(actual.graph,c.target);
+      result.delta={count:delta.count,changes:delta.changes.map(e=>({...e,id:redactSecrets(e.id)}))};
+      result.limitations=actual.limitations;
+    } catch { result.baselineUnavailable=true; }
+    // Never label a stale review as the result of this contract.
+    const r=state.architecture_review;
+    if (r?.round===state.round && r.contractDigest===result.digest && result.status==="signature-valid" && ["topology-match","deviation","incomplete"].includes(r.status)) {
+      result.review={status:r.status,count:Number.isSafeInteger(r.count)?r.count:null,head:SHA.test(r.head||"")?r.head:null,pr:Number.isSafeInteger(r.pr)&&r.pr>0?r.pr:null};
+    }
+    return result;
+  } catch {return {...result,status:"unavailable"};}
 }
