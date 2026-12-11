@@ -14,7 +14,12 @@ export default {
       return { ok: false, output: "", exitCode: 1, error: "fail once" };
     }
     if (mode === "fail") return { ok: false, output: "", exitCode: 3, error: process.env.FAKE_RUN_ERROR || "boom" };
-    if (mode === "ok") writeFileSync(resultFile, `# result ${taskId}\nok\n`);
+    // Informe conforme al contrato de auditoría por eje (#348): secciones base + evidencia archivo:línea.
+    if (mode === "ok")
+      writeFileSync(
+        resultFile,
+        `# result ${taskId}\n## Hallazgos\n- runner/sf.mjs:838 — hallazgo de prueba\n## Validación\n- node --test: suite verde\n`,
+      );
     return { ok: true, output: "", exitCode: 0 };
   },
 };

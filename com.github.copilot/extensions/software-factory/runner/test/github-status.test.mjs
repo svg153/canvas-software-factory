@@ -153,7 +153,7 @@ test("importOpenIssues vincula abiertas sin duplicar y persiste solo si hay nove
       saves += 1;
     },
   });
-  assert.deepEqual(out, { imported: 1, open: 3 });
+  assert.deepEqual(out, { imported: 1, open: 3, epics: 0, linked: 0 });
   assert.equal(state.issues.length, 3);
   assert.equal(state.issues.at(-1).number, 9);
   assert.equal(state.issues.at(-1).imported, true);
@@ -166,7 +166,7 @@ test("importOpenIssues vincula abiertas sin duplicar y persiste solo si hay nove
       saves += 1;
     },
   });
-  assert.deepEqual(again, { imported: 0, open: 3 });
+  assert.deepEqual(again, { imported: 0, open: 3, epics: 0, linked: 0 });
   assert.equal(saves, 1);
 
   // Slug inválido: rechaza (el action lo traduce a mensaje fijo).
@@ -212,7 +212,7 @@ test("importOpenIssues filtra por autor del repo por defecto (#272)", async () =
       saves += 1;
     },
   });
-  assert.deepEqual(out, { imported: 1, open: 3 });
+  assert.deepEqual(out, { imported: 1, open: 3, epics: 0, linked: 0 });
   assert.equal(state.issues.length, 1);
   assert.equal(state.issues[0].number, 1);
   assert.equal(saves, 1);
@@ -255,7 +255,70 @@ test("importOpenIssues adopta todas las issues con adoptAll=true (#272)", async 
       saves += 1;
     },
   });
-  assert.deepEqual(out, { imported: 3, open: 3 });
+  assert.deepEqual(out, { imported: 3, open: 3, epics: 0, linked: 0 });
   assert.equal(state.issues.length, 3);
   assert.equal(saves, 1);
+});
+
+test("importOpenIssues conserva labels, marca épicas y resuelve el padre nativo", async () => {
+  const state = { repo: "o/r", issues: [], adoptAll: true };
+  const runGh = async (args) => {
+    if (args[0] === "api" && /\/issues\/\d+\/parent$/.test(String(args.at(-1)))) {
+      // #2 es sub-issue de la épica #1; el resto no tienen padre (404 → gh lanza).
+      const n = Number(String(args.at(-1)).match(/issues\/(\d+)\/parent$/)[1]);
+      if (n === 2) return JSON.stringify({ number: 1 });
+      throw new Error("gh exited 1: not found");
+    }
+    return JSON.stringify([
+      {
+        number: 1,
+        title: "Épica",
+        url: "https://github.com/o/r/issues/1",
+        labels: [{ name: "epic" }],
+        author: { login: "o" },
+      },
+      {
+        number: 2,
+        title: "Hija",
+        url: "https://github.com/o/r/issues/2",
+        labels: [{ name: "task" }],
+        author: { login: "o" },
+      },
+    ]);
+  };
+  const out = await importOpenIssues(state, { runGh });
+  assert.deepEqual(out, { imported: 2, open: 2, epics: 1, linked: 1 });
+  assert.equal(state.issues[0].type, "epic");
+  assert.deepEqual(state.issues[0].labels, ["epic"]);
+  assert.equal(state.issues[0].author, "o");
+  assert.equal(state.issues[0].parent, undefined);
+  assert.deepEqual(state.issues[1].labels, ["task"]);
+  assert.equal(state.issues[1].parent, 1);
+});
+
+test("importOpenIssues degrada a plano si la jerarquía falla y resolveHierarchy=false la omite", async () => {
+  // Sin resolveHierarchy no se llama al endpoint de parent: una sola llamada (issue list).
+  const listOnce = JSON.stringify([
+    { number: 1, title: "A", url: "u", labels: [], author: { login: "o" } },
+  ]);
+  let calls = 0;
+  const countingGh = async () => {
+    calls += 1;
+    return listOnce;
+  };
+  const state = { repo: "o/r", issues: [], adoptAll: true };
+  const out = await importOpenIssues(state, { runGh: countingGh, resolveHierarchy: false });
+  assert.deepEqual(out, { imported: 1, open: 1, epics: 0, linked: 0 });
+  assert.equal(calls, 1);
+  assert.equal(state.issues[0].parent, undefined);
+  // Con jerarquía activada y el endpoint de parent caído: la importación sigue y la
+  // issue queda plana (best-effort, nunca bloquea).
+  const flakyGh = async (args) => {
+    if (args[0] === "issue") return listOnce;
+    throw new Error("gh exited 1: not found");
+  };
+  const state2 = { repo: "o/r", issues: [], adoptAll: true };
+  const out2 = await importOpenIssues(state2, { runGh: flakyGh });
+  assert.deepEqual(out2, { imported: 1, open: 1, epics: 0, linked: 0 });
+  assert.equal(state2.issues[0].parent, undefined);
 });

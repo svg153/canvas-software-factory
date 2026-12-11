@@ -187,6 +187,79 @@ test("uses one selected repository for state, SSE, and action routes", async (t)
   );
 });
 
+test("#381: POST /events-ticket emite un ticket de corta vida que autoriza /events", async (t) => {
+  const base = await mkdtemp(join(tmpdir(), "sf-ticket-"));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const sessionDir = join(base, "session");
+  await mkdir(sessionDir, { recursive: true });
+  const allowlist = createRepoAllowlist({ defaultRepo: () => sessionDir, env: {} });
+  let subscription;
+  const server = createFactoryServer({
+    extensionDir,
+    defaultRepo: () => sessionDir,
+    resolveRepo: (requested) => allowlist.resolve(requested),
+    readState: async (repo) => ({ repo, status: "running" }),
+    ensureWatch: () => {},
+    applyAction: async () => ({}),
+    subscribe: (repo) => {
+      subscription = repo;
+    },
+    eventTicketTtlMs: 1500,
+  });
+  await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
+  t.after(
+    () =>
+      new Promise((resolveClose, reject) => {
+        server.close((error) => (error ? reject(error) : resolveClose()));
+      }),
+  );
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  // Sin x-sf-token: 401.
+  const unauth = await fetch(`${baseUrl}/events-ticket`, { method: "POST" });
+  assert.equal(unauth.status, 401);
+
+  // Origen cross-site: 403 (misma defensa que POST /action).
+  const crossSite = await fetch(`${baseUrl}/events-ticket`, {
+    method: "POST",
+    headers: { "sec-fetch-site": "cross-site" },
+  });
+  assert.equal(crossSite.status, 403);
+
+  // Emisión con token de instancia.
+  const issued = await fetch(`${baseUrl}/events-ticket`, {
+    method: "POST",
+    headers: { "x-sf-token": await actionTokenFrom(server) },
+  });
+  assert.equal(issued.status, 200);
+  const { ticket, expires_in } = await issued.json();
+  assert.equal(typeof ticket, "string");
+  assert.ok(ticket.length >= 32);
+  assert.equal(expires_in, 1.5);
+
+  // El ticket autoriza /events (SSE de solo lectura).
+  const events = await fetch(`${baseUrl}/events?ticket=${ticket}`);
+  assert.equal(events.status, 200);
+  const reader = events.body.getReader();
+  await reader.read();
+  assert.equal(subscription, allowlist.resolve(sessionDir));
+  await reader.cancel();
+
+  // Reutilizable dentro del TTL (EventSource reintenta la misma URL).
+  const reuse = await fetch(`${baseUrl}/events?ticket=${ticket}`);
+  assert.equal(reuse.status, 200);
+  await reuse.body.cancel();
+
+  // Ticket inexistente: 401 sin fallback al token de instancia.
+  const invalid = await fetch(`${baseUrl}/events?ticket=deadbeef`);
+  assert.equal(invalid.status, 401);
+
+  // Ticket expirado: 401 (TTL de 1500 ms; holgado frente a I/O de CI).
+  await new Promise((resolveWait) => setTimeout(resolveWait, 1600));
+  const expired = await fetch(`${baseUrl}/events?ticket=${ticket}`);
+  assert.equal(expired.status, 401);
+});
+
 test("passes the form Project owner through the action route to runner arguments", async (t) => {
   const formPayload = createInitPayload({
     repo: "repo-org/app",
@@ -678,7 +751,11 @@ test("the complete command copied from a work order runs end to end", async (t) 
   assert.ok(command, "work order must contain a runnable report command");
 
   // Contract: done exige informe en result_file; lo escribe primero el "agente".
-  await writeFile(task.result_file, "# Informe\nTarea completada.\n");
+  // #348: el informe además debe pasar el contrato (secciones base + evidencia archivo:línea).
+  await writeFile(
+    task.result_file,
+    "# Informe\n## Hallazgos\n- runner/sf.mjs:838 — fixture de regressions\n## Validación\n- node --test\n",
+  );
 
   // Ejecutar la cadena tal cual la vería un usuario: vía shell, para validar el quoting.
   await execAsync(command);

@@ -54,6 +54,15 @@ en `<repo>/.software-factory/state.json`. Tú eres el **motor cognitivo**: ejecu
    issue ya creada, escribe en el draft un ítem con su `number` real (`{ "title", "body", "number": 123 }`):
    la fase `issues` la **adopta** (la registra en `state.issues` sin llamar a `gh issue create`) y
    `implement` la toma como tarea. NUNCA pongas `number` en issues nuevas.
+8. **Repo ya organizado (importar con estructura)**: si el repo ya tiene issues ordenadas
+   (épicas por label, sub-issues nativas) y/o un Project vinculado, usa la acción `import_issues`
+   (canvas, botón «Importar abiertas»). Conserva `labels` y `author`, marca las
+   issues con label `epic` como `type: "epic"` (no claimables), resuelve el padre nativo de cada
+   sub-issue (`GET /issues/N/parent`, best-effort: un fallo puntual deja la issue plana) y, si el
+   run no tiene Project y el repo tiene exactamente uno vinculado, lo **adopta**
+   (`project_id`/`project_pvt_id`/`project_url`/`project_owner`); con varios, te los lista en
+   `project.available` para elegir en Init. Devuelve `{imported, open, epics, linked}`. Así el
+   canvas muestra el árbol tal cual está ordenado y continúas donde lo dejaste sin recrear nada.
 
 ## Reglas por fase
 

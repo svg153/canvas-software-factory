@@ -1,0 +1,79 @@
+name: Structural review lab
+on:
+  pull_request:
+    paths:
+      - 'experiments/structural-review-lab/**'
+      - '.github/workflows/structural-review-lab.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reproducible:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Install pinned Projections binary
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 -o "$RUNNER_TEMP/gh-projections" https://github.com/githubnext/projections/releases/download/v0.4.0/gh-projections-linux-amd64
+          echo "328d70361bf13367f77cb3648076d1244d6d60a5a9f15bf6b5e376d31247927b  $RUNNER_TEMP/gh-projections" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/gh-projections"
+          echo "PROJECTIONS_CLI=$RUNNER_TEMP/gh-projections" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Run reproducible native comparison fixtures
+        run: node experiments/structural-review-lab/run.mjs
+      - name: Actual runner adapter against exact PR metadata and CLI
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import { collectProjectionReview } from './com.github.copilot/extensions/software-factory/runner/lib/projections.mjs';
+          const result = await collectProjectionReview({ repoPath: process.cwd(), repo: process.env.GITHUB_REPOSITORY, pr: Number(process.env.PR), ids: ['factory-ci'] });
+          console.log(JSON.stringify(result));
+          fs.writeFileSync('artifacts/structural-review-lab/runner-real.json',JSON.stringify(result,null,2));
+          assert.equal(result.version,'0.4.0');
+          assert.match(result.base,/^[a-f0-9]{40}$/);
+          assert.match(result.head,/^[a-f0-9]{40}$/);
+          assert.notEqual(result.status,'incomplete');
+          JS
+      - name: Browser dependencies from existing lockfile
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium
+      - name: Native HTML opens offline with live controls in both themes
+        run: node experiments/structural-review-lab/browser.mjs
+      - name: Historical comparison of actual merged workflow changes
+        run: |
+          set -euo pipefail
+          O=artifacts/structural-review-lab
+          for sha in e2f4bdf5b71c128fd60ed8ba580c7ab1d9d59cff 40c3aee2341008d344c8e97860868271c1eed827 2f1f85859275d8f7ddada199280eabd250f82c0c; do
+            git cat-file -e "$sha^{commit}"
+            time "$PROJECTIONS_CLI" compare "$sha^..$sha" -p factory-pilot-ci --definition-revision working-tree --no-cache --output "$O/history-$sha.json"
+          done
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const dir='artifacts/structural-review-lab';
+          for(const name of fs.readdirSync(dir).filter(n=>n.startsWith('history-'))) {
+            const d=JSON.parse(fs.readFileSync(dir+'/'+name));
+            console.log(name, JSON.stringify(d.comparison.changes.filter(c=>c.status!=='unchanged').map(c=>({id:c.id,status:c.status}))));
+          }
+          JS
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: structural-review-lab
+          path: artifacts/structural-review-lab/
+          retention-days: 30
+          if-no-files-found: warn
