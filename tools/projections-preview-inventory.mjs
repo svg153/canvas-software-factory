@@ -42,7 +42,7 @@ async function gh(endpoint) {
 async function main() {
   const repo = process.env.GITHUB_REPOSITORY || process.argv[2] || "";
   if (!/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.][A-Za-z0-9_.-]*$/.test(repo)) throw Error("Set GITHUB_REPOSITORY or provide owner/repo");
-  const protectedPrs = JSON.parse(await readFile(new URL("../.github/projections/protected-preview-prs.json", import.meta.url), "utf8")).protectedPrs;
+  const protectedPrs = JSON.parse(await readFile(new URL("../.github/projections-preview-protected.json", import.meta.url), "utf8")).protectedPrs;
   if (!Array.isArray(protectedPrs) || !protectedPrs.every(n => Number.isSafeInteger(n) && n > 0)) throw Error("Invalid protected PR list");
   const refs = await gh("repos/" + repo + "/git/matching-refs/" + prefix.slice(5));
   const result = await planPreviewInventory(refs, { protectedPrs, getPr: pr => gh("repos/" + repo + "/pulls/" + pr) });
