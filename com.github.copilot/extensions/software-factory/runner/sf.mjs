@@ -7,6 +7,7 @@ import { readFile, writeFile, chmod } from "node:fs/promises";
 import {
   loadState,
   saveState,
+  updateState,
   defaultState,
   logEvent,
   redactSecrets,
@@ -17,6 +18,7 @@ import {
   openTasks,
   failedTasks,
   hasResult,
+  persistDeliveryEvidence,
   isClosedPr,
   PHASES,
   HARNESSES,
@@ -46,6 +48,8 @@ import { detectCapabilities } from "./lib/capabilities.mjs";
 import { validateTaskPrMapping, closingKeywordWarning } from "./lib/mapping.mjs";
 import { syncMainCheckout, isCommitInBase } from "./lib/git.mjs";
 import { claimableIssues, blockedIssues } from "./lib/graph.mjs";
+import { collectRoundProjections, collectProjectionReview, parseProjectionIds } from "./lib/projections.mjs";
+import { architectureEnabled, architecturePaths, prepareArchitecture, architectureGate, reviewArchitecture } from "./lib/architecture.mjs";
 import { refreshDeliveryEvidence, isNonCodeIssue } from "./lib/delivery.mjs";
 import {
   readPrReadiness,
@@ -180,6 +184,18 @@ const phasePlan = {
 };
 
 async function emitTasks(state, { dryRun = false } = {}) {
+  // Optional mechanical evidence before the review work order is written.
+  // Never run external commands in preview mode or if not explicitly enabled.
+  if (!dryRun && state.phase === "review" && process.env.SF_PROJECTIONS_ENABLED === "1") {
+    try {
+      state.projections = await collectRoundProjections(state);
+    } catch {
+      state.projections = { round: state.round, advisoryOnly: true, reviews: [], reason: "Projection configuration or evidence unavailable" };
+    }
+  }
+  if (!dryRun && state.phase === "review" && architectureEnabled(state)) {
+    state.architecture_review = await reviewArchitecture(state);
+  }
   const plan = phasePlan[state.phase]?.(state) || [];
   for (const entry of plan) {
     const t = newTask(state, state.phase, entry.title);
@@ -516,6 +532,9 @@ async function cmdNext() {
     try {
       const slug = repoSlug(state0);
       const targetBase = state0.base_branch || "main";
+      // #358: ancla las notas previas para poder trasladar solo lo añadido en esta
+      // ejecución al persistir bajo lock (ver persistDeliveryEvidence).
+      const notesBeforeDelivery = state0.notes || "";
       const delivery = await refreshDeliveryEvidence(state0, {
         slug,
         runGh: gh,
@@ -530,11 +549,18 @@ async function cmdNext() {
           state0.notes = (state0.notes || "") + `\n${msg}`;
         },
       });
-      if (delivery.changed || delivery.noted) await saveState(repoPath, state0);
+      // #358: persiste bajo read-modify-write y recarga el estado para que el resto
+      // de `next` vea cualquier escritura concurrente (p.ej. un complete durante la
+      // ventana de gh), en vez de pisarla con el snapshot rancio.
+      if (delivery.changed || delivery.noted) {
+        await persistDeliveryEvidence(repoPath, state0, notesBeforeDelivery);
+        state0 = (await loadState(repoPath)) ?? state0;
+      }
       // La caché del TTL solo puede retrasar un desbloqueo, así que NUNCA debe hacer que
       // el round avance de fase con evidencia rancia: si no queda trabajo reclamable y se
       // saltó alguna lectura, se repite sin caché antes de decidir (una vez por `next`).
       if (delivery.skipped > 0 && !claimableIssues(state0).length) {
+        const notesBeforeForced = state0.notes || "";
         const forced = await refreshDeliveryEvidence(state0, {
           slug,
           runGh: gh,
@@ -546,7 +572,10 @@ async function cmdNext() {
             state0.notes = (state0.notes || "") + `\n${msg}`;
           },
         });
-        if (forced.changed || forced.noted) await saveState(repoPath, state0);
+        if (forced.changed || forced.noted) {
+          await persistDeliveryEvidence(repoPath, state0, notesBeforeForced);
+          state0 = (await loadState(repoPath)) ?? state0;
+        }
       }
       if (delivery.targets) {
         await logEvent(
@@ -724,6 +753,13 @@ async function advance(state, { dryRun = isDryRun(), noIntake = false } = {}) {
     issues: [],
   };
   if (work.status === "done") return preview; // fábrica terminada: no avanza ni crea rondas extra
+  if (["grill", "issues"].includes(work.phase) && architectureEnabled(work)) {
+    const gate = await architectureGate(work);
+    if (gate?.status !== "signed") {
+      preview.blocked = { reason: "architecture_contract_required" };
+      return preview;
+    }
+  }
   if (work.phase === "issues") {
     const created = await createIssuesFromDraft(work, {
       dryRun,
@@ -1051,6 +1087,10 @@ async function cmdIssues() {
   const dry = isDryRun();
   // Simulación aislada: el clon nunca se persiste ni genera eventos.
   const state = dry ? structuredClone(state0) : state0;
+  if (architectureEnabled(state)) {
+    const gate = await architectureGate(state);
+    if (state.phase !== "issues" || gate?.status !== "signed") throw Error("Architecture mode requires a signed contract and issues phase");
+  }
   const created = await createIssuesFromDraft(state, {
     dryRun: dry,
     persistState: () => (dry ? Promise.resolve() : saveState(state.repo_path, state)),
@@ -1352,6 +1392,56 @@ async function cmdMigrate() {
   );
 }
 
+async function cmdProjections() {
+  const state = need(await loadState(repoPath));
+  const ids = parseProjectionIds(flags("ids") || process.env.SF_PROJECTIONS_IDS);
+  const number = flags("pr");
+  const evidence = number
+    ? { round: state.round, advisoryOnly: true, reviews: [await collectProjectionReview({ repoPath, repo: repoSlug(state), pr: Number(number), ids })] }
+    : await collectRoundProjections(state, { rawIds: ids.join(",") });
+  await updateState(repoPath, (current) => {
+    if (!current || current.round !== state.round || current.repo !== state.repo) return false;
+    current.projections = evidence;
+    return current;
+  });
+  console.log(JSON.stringify(evidence, null, 2));
+}
+
+async function cmdArchitecture() {
+  const operation = rest[0] || "status";
+  const state = need(await loadState(repoPath));
+  if (operation === "enable") {
+    if (!["discover","plan","grill"].includes(state.phase)) throw Error("Enable architecture mode before issues");
+    await updateState(repoPath, current => {
+      if (!current || current.round !== state.round || !["discover","plan","grill"].includes(current.phase)) throw Error("Phase changed");
+      current.architecture_required = true;
+      return current;
+    });
+    console.log(JSON.stringify({enabled:true,files:architecturePaths(state)},null,2));
+    return;
+  }
+  if (operation === "prepare") {
+    console.log(JSON.stringify(await prepareArchitecture(state),null,2));
+    return;
+  }
+  if (operation === "status") {
+    console.log(JSON.stringify({enabled:architectureEnabled(state),files:architecturePaths(state),gate:await architectureGate(state)},null,2));
+    return;
+  }
+  if (operation === "review") {
+    if (!architectureEnabled(state) || state.phase !== "review") throw Error("Architecture review requires review phase");
+    const result = await reviewArchitecture(state);
+    await updateState(repoPath, current => {
+      if (!current || current.round !== state.round || current.phase !== "review") throw Error("Phase changed");
+      current.architecture_review = result;
+      return current;
+    });
+    console.log(JSON.stringify(result,null,2));
+    return;
+  }
+  throw Error("architecture: enable | prepare | status | review");
+}
+
 async function main() {
   // Rechazo explícito ANTES de cualquier escritura: un comando sin previsualización
   // real no puede fingir que simula (antes start/pause/init/complete ignoraban la
@@ -1380,6 +1470,10 @@ async function main() {
       return cmdStatus();
     case "audit":
       return cmdAudit();
+    case "projections":
+      return cmdProjections();
+    case "architecture":
+      return cmdArchitecture();
     case "next":
       return cmdNext();
     case "complete":
@@ -1425,7 +1519,7 @@ Comandos:
   idea <repo> "texto"  (guarda una idea del usuario como semilla; la proxima fase plan
       la descompone en 1+ issues origin:user que pasan por grill/issues/implement igual
       que las de la auditoria; no lanza un round propio)
-  intake <repo>  (detecta primero las capacidades del destino via el adapter capabilities
+  architecture <repo> enable|prepare|status|review (opt-in single-PR signed topology contract)\n  projections <repo> --ids factory-ci[,other] [--pr N] (evidencia estructural advisory; CLI 0.4.0 instalado, sin trust)\n  intake <repo>  (detecta primero las capacidades del destino via el adapter capabilities
       (#168: projectsV2, issue types, custom fields; degrada a [] con nota si gh falla) y
       despues lee con gh el trabajo YA abierto del repo: issues abiertas, PRs abiertas
       e items del Project; lo guarda en state.inventory. Es de SOLO LECTURA y resiliente
