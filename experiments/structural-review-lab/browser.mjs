@@ -24,18 +24,28 @@ try {
     const item=frame.contentFrame().locator("[data-entity-id]").first();
     await item.waitFor({state:"visible",timeout:30000});
     const scope=page.getByRole("radiogroup",{name:"Scope"});
-    await scope.getByRole("radio",{name:/^All/u}).click();
-    assert.equal(await scope.getByRole("radio",{name:/^All/u}).isChecked(),true);
+    const all=scope.getByRole("radio",{name:/^All/u});
+    // github-actions renderer does not always expose scope; do not require a graph-specific control.
+    let scopeAll=false;
+    if(await all.count() && await all.isVisible() && await all.isEnabled()) {
+      await all.click();
+      assert.equal(await all.isChecked(),true);
+      scopeAll=true;
+    }
     await page.screenshot({path:join(out,"browser-"+colorScheme+".png"),fullPage:true});
     const controls=await page.getByRole("radiogroup",{name:"Comparison mode"}).first().getByRole("radio").allTextContents();
     // Record actual modes; do not infer animation support for a renderer.
     const modes=page.getByRole("radiogroup",{name:"Comparison mode"}).first();
     const side=modes.getByRole("radio",{name:/side by side/i});
-    let switched=false;
-    if(await side.count() && await side.isEnabled()) {await side.click();assert.equal(await side.isChecked(),true);switched=true;}
+    // The pinned github-actions renderer explicitly supports Diff and Side by side.
+    await side.waitFor({state:"visible",timeout:15000});
+    await side.click();
+    assert.equal(await side.isChecked(),true);
+    await page.locator("iframe.ph-frame").last().waitFor({state:"visible",timeout:30000});
+    await page.screenshot({path:join(out,"browser-"+colorScheme+"-side.png"),fullPage:true});
     assert.deepEqual(fetched,[]);
     assert.deepEqual(errors,[]);
-    reports.push({colorScheme,scopeAll:true,rendererSandbox:"allow-scripts",sideBySide:switched,controls,networkRequests:fetched.length,pageErrors:errors.length});
+    reports.push({colorScheme,scopeAll,rendererSandbox:"allow-scripts",sideBySide:true,controls,networkRequests:fetched.length,pageErrors:errors.length});
     await context.close();
   }
 } finally {await browser.close();}
