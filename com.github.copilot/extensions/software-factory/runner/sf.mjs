@@ -40,6 +40,7 @@ import {
   getPrStatus,
   prStatusFromGh,
   syncPrStatuses,
+  collectPrChecks,
   gh,
   repoSlug,
 } from "./lib/gh.mjs";
@@ -1274,6 +1275,16 @@ async function cmdPrs() {
   console.log(JSON.stringify({ ok: true, target_base: targetBase, train: out }, null, 2));
 }
 
+// #401: `checks <repo>` — de solo lectura: estado de CI de los PRs abiertos de
+// state.prs. Emite JSON válido; los errores transitorios de gh (rate limit, 504,
+// red) se reintentan acotadamente y un fallo persistente de un PR se reporta en
+// su campo error sin romper el comando ni escribir estado.
+async function cmdChecks() {
+  need(await loadState(repoPath));
+  const result = await collectPrChecks(repoPath);
+  console.log(JSON.stringify(result, null, 2));
+}
+
 // #177: merge de un PR con política explícita. Por defecto NO ejecuta: muestra
 // el plan y exige --yes (manual) o --auto (auto-merge nativo opt-in). Nunca pasa
 // --admin ni --no-verify: las reglas del repo son autoritativas.
@@ -1485,6 +1496,8 @@ async function main() {
       return cmdPr();
     case "prs":
       return cmdPrs();
+    case "checks":
+      return cmdChecks();
     case "migrate":
       return cmdMigrate();
     case "merge":
@@ -1547,6 +1560,10 @@ Comandos:
       hilos de revisión sin resolver antes de cerrar la fase)
   prs <repo> [--dry]  (readiness del PR train en orden de ola + plan de merge y rebase;
       solo lectura: nunca mergea ni escribe estado)
+  checks <repo>  (estado de CI de los PRs abiertos de state.prs: gh pr view
+      statusCheckRollup+mergeable, checks normalizados a pass/fail/pending. Solo
+      lectura: retry acotado en errores transitorios (rate limit, 5xx, red) y
+      un PR que falle se reporta con error sin romper el comando)
   merge <repo> <pr> [--yes|--auto] [--squash|--rebase] [--no-delete-branch]
       (plan de merge con --repo explicito; SIN --yes/--auto solo imprime el comando.
       --auto usa auto-merge nativo opt-in. Nunca --admin ni --no-verify)
