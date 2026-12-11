@@ -1,3 +1,6 @@
 node_modules/
 src-tauri/target/
 src-tauri/gen/
+
+# Artefacto de build (wrapper Tauri): se genera localmente, no se versiona (#339).
+dist/

@@ -7,14 +7,22 @@ on:
 permissions:
   contents: read
 
+# Cancel a previous run of the same ref when a new push arrives (#399):
+# avoids queued runs burning minutes on superseded commits.
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
       - name: Run regression tests
         run: npm test
         working-directory: com.github.copilot/extensions/software-factory
@@ -33,9 +41,6 @@ jobs:
           mkdir -p "$RUNNER_TEMP/sf-ext"
           node tools/make-canvas-manifest.mjs . "$RUNNER_TEMP/sf-ext"
           node --input-type=module -e "import fs from 'node:fs'; const m = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + '/sf-ext/canvas.json', 'utf8')); if (m.id !== 'software-factory' || m.main !== 'extension.mjs') process.exit(1)"
-      - name: "Audit committed lockfiles (#222)"
-        run: |
-          # Audit uses committed lockfiles; no disposable generation needed since repo now ships lockfiles.
       # Blocking dependency-audit gate (#226): no continue-on-error, so any
       # high/critical advisory in the root e2e or extension tree fails the build.
       - name: Dependency audit gate (root e2e) fails on high/critical
@@ -55,8 +60,29 @@ jobs:
       - name: Workflows YAML check self-test (broken-indentation fixture must fail)
         run: node --test tools/test/workflows-check.test.mjs
 
+      # Gate de trazabilidad issue->PR (#337): GitHub solo cierra issues con
+      # 'Closes|Fixes|Resolves #N' en inglés. Scope acotado a ramas
+      # task/issue-* (el tool exenta el resto, p. ej. hotfixes u otras sesiones).
+      # Usa el body del evento pull_request (no gh) => sin permisos extra.
+      - name: PR closing keyword gate (#337, factory task/issue-* branches)
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.txt"
+          node tools/check-pr-close-keyword.mjs --head "$GITHUB_HEAD_REF" --body-file "$RUNNER_TEMP/pr-body.txt"
+      - name: PR closing keyword gate self-test (#337)
+        run: node --test tools/test/check-pr-close-keyword.test.mjs
+
       - name: Run pre-commit hook tests (husky/lint-staged/eslint/prettier)
         run: node --test tests/precommit-tests.mjs
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}-${{ hashFiles('.github/workflows/validate.yml') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}-
       - name: Install Playwright chromium
         run: npx playwright install --with-deps chromium
       - name: Run canvas E2E tests (standalone server + real browser)
@@ -68,14 +94,17 @@ jobs:
           name: e2e-screenshots
           path: artifacts/e2e/
           if-no-files-found: ignore
+          retention-days: 7
 
   install:
     runs-on: windows-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
       - name: Run install/maintainability test suite (temp COPILOT_HOME only)
         shell: pwsh
         run: pwsh -NoProfile -File tests/install-tests.ps1
