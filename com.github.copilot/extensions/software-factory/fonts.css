@@ -1,0 +1,34 @@
+/* Fuentes self-hosted (#375): sin peticiones a fonts.googleapis.com / fonts.gstatic.com.
+   Binarios woff2 de Google Fonts (Outfit, Geist y Geist Mono son variables: un solo
+   archivo por familia sirve todos los pesos) bajo sus licencias originales:
+   Outfit y Geist: SIL Open Font License 1.1; Geist Mono: OFL 1.1;
+   Material Symbols: Apache License 2.0.
+   Subset latin (U+0000-00FF + rangos comunes): cubre el español y los iconos usados. */
+@font-face {
+  font-family: "Geist";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("/assets/fonts/geist-var.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Geist Mono";
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: swap;
+  src: url("/assets/fonts/geist-mono-var.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Outfit";
+  font-style: normal;
+  font-weight: 500 700;
+  font-display: swap;
+  src: url("/assets/fonts/outfit-var.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Material Symbols Outlined";
+  font-style: normal;
+  font-weight: 100 700;
+  font-display: swap;
+  src: url("/assets/fonts/material-symbols-outlined-100-700.woff2") format("woff2");
+}
