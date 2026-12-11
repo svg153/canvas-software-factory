@@ -17,6 +17,13 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- **Poda de ramas `task/*` (#334)**: `tools/prune-task-branches.mjs` clasifica las
+  ramas remotas `task/*` en `merged` (ancestras de `origin/main`), `orphaned` y
+  `protected-by-open-PR`. Dry-run por defecto; `--apply` elimina solo las
+  huerfanas sin PR abierto (fail-closed si `gh pr list` no se puede parsear);
+  `--apply --include-merged` elimina tambien las mergeadas. Tests con `execFile`
+  mockeado en `tools/test/prune-task-branches.test.mjs`; documentado en
+  `CONTRIBUTING.md`.
 - **Convergencia de auditorías en el canvas (#350/#349)**: ledger `state.audit` con huella
   estable `eje|archivo|línea|regla`, CLI `sf audit record|show|update` (un hallazgo repetido
   devuelve `known` y no genera trabajo nuevo) y panel **Convergencia** en el canvas con
