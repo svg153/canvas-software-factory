@@ -15,6 +15,10 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ## [Unreleased]
 
+## v0.1.9
+
+Fecha: 2026-12-10
+
 ### Added
 
 - **Poda de ramas `task/*` (#334)**: `tools/prune-task-branches.mjs` clasifica las
