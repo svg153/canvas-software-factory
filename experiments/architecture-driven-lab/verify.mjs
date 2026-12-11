@@ -16,7 +16,7 @@ const git=(...args)=>run('git',args);
 const sha=s=>createHash('sha256').update(s).digest('hex');
 const write=(name,doc)=>writeFileSync(join(out,name+'.json'),JSON.stringify(doc,null,2)+'\n');
 const parse=name=>JSON.parse(readFileSync(join(out,name+'.json'),'utf8'));
-const frozen=[prefix+'intent.json',prefix+'acceptance.test.mjs',prefix+'extract.mjs',prefix+'native-extractor.mjs',prefix+'verify.mjs','.github/projections/'+id+'.json','.github/projections/'+id+'.rules.yaml'];
+const frozen=[prefix+'intent.json',prefix+'acceptance.test.mjs',prefix+'extract.mjs',prefix+'native-extractor.mjs','.github/projections/'+id+'.rules.yaml'];
 assert.match(planRev,/^[a-f0-9]{40}$/);
 assert.match(head,/^[a-f0-9]{40}$/);
 assert.equal(git('rev-parse','HEAD').trim(),head,'Review exact checked-out implementation');
@@ -25,6 +25,20 @@ git('merge-base','--is-ancestor',planRev,head);
 assert.notEqual(planRev,head);
 mkdirSync(out,{recursive:true});
 const frozenDigests={};
+// A first CI run rejected the original scope syntax. Preserve the pre-implementation
+// intent, baseline, acceptance tests, extractor and rule; record this tooling repair
+// explicitly rather than moving the plan revision after implementation.
+const definitionPath='.github/projections/'+id+'.json';
+const verifierPath=prefix+'verify.mjs';
+const originalDefinition=git('show',planRev+':'+definitionPath);
+const repairedDefinition=git('show',head+':'+definitionPath);
+assert.equal(repairedDefinition,originalDefinition.replace('"experiments/architecture-driven-lab/src/**"','"experiments/architecture-driven-lab/src"'));
+assert.notEqual(originalDefinition,repairedDefinition);
+const toolingCorrections={
+  reason:'Initial native CLI rejected execution.scope glob; changed only to directory. Verifier amended after implementation to record this correction.',
+  definition:{before:sha(originalDefinition),after:sha(repairedDefinition)},
+  verifier:{before:sha(git('show',planRev+':'+verifierPath)),after:sha(git('show',head+':'+verifierPath))}
+};
 function validateIntent(readPlan,readBuilt){
   for(const file of frozen){
     const baseline=readPlan(file);
@@ -114,6 +128,6 @@ try {
     run(cli,['show','--from',join(out,name+'.json'),'--png',join(out,name+'.png')]);
     run(cli,['show','--from',join(out,name+'.json'),'--html',join(out,name+'.html')]);
   }
-  write('receipt',{format:'architecture-demo-receipt/v1',planRev,head,planStatus:intent.status,frozenDigests,version:'0.4.0',expected,actual,delivered,driftChanges,logicChanges,tests:{baseline:'expected-fail',built:'pass',drift:'pass',logic:'expected-fail'},rules:{built:'no violation',drift:'violation',logic:'no violation'},stalePlan:'rejected',limitations:['Constrained static import grammar, not runtime proof','Plan is proposed, not independently human-approved','Assistant-authored implementation, not autonomous Canvas execution','Rules advisory, no merge authority']});
+  write('receipt',{format:'architecture-demo-receipt/v1',planRev,head,planStatus:intent.status,frozenDigests,toolingCorrections,version:'0.4.0',expected,actual,delivered,driftChanges,logicChanges,tests:{baseline:'expected-fail',built:'pass',drift:'pass',logic:'expected-fail'},rules:{built:'no violation',drift:'violation',logic:'no violation'},stalePlan:'rejected',limitations:['Constrained static import grammar, not runtime proof','Plan is proposed, not independently human-approved','Assistant-authored implementation, not autonomous Canvas execution','Rules advisory, no merge authority']});
   console.log(JSON.stringify(parse('receipt')));
 } finally {rmSync(variants,{recursive:true,force:true});}
