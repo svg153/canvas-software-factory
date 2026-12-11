@@ -15,6 +15,7 @@ import {
   parseParentNumber,
 } from "./sub-issues.mjs";
 import { syncNativeDependencies, dependenciesSupported } from "./dependencies.mjs";
+import { normalizeAudit, recordFinding, setFindingStatus } from "./audit.mjs";
 import {
   graphFirstIssueTypesEnabled,
   discoverIssueTypes,
@@ -662,6 +663,24 @@ function effectiveAttempts(rec, signature) {
   return rec.attempts || 0;
 }
 
+// #350: extrae los metadatos de auditoría de un ítem del draft
+// ({ axis, file|ref, line?, rule?, severity? }). Devuelve null si no existen o
+// son inválidos: entonces la deduplicación cae al dedupe por título y nunca se
+// rompe la fase. La huella jamás se deriva del título.
+function ledgerInput(it) {
+  const meta = it?.audit;
+  if (!meta || typeof meta !== "object" || Array.isArray(meta)) return null;
+  const file = meta.file ?? meta.ref;
+  if (typeof file !== "string" || !file.trim()) return null;
+  return {
+    axis: meta.axis,
+    file,
+    line: meta.line,
+    rule: typeof meta.rule === "string" ? meta.rule : undefined,
+    severity: typeof meta.severity === "string" ? meta.severity : undefined,
+  };
+}
+
 // Create issues from the draft JSON and add them to the GitHub Project (if set).
 // Draft schema: { "issues": [ { id?, title, body, labels: [..], depends_on?: [refs], number? } ] }
 // `id` es una referencia local al draft y `depends_on` acepta ese id, un número de
@@ -781,6 +800,37 @@ export async function createIssuesFromDraft(
   const created = [];
   created.failures = [];
   state.issue_failures = state.issue_failures || {};
+  // #350: dedupe por huella estable (eje|archivo:línea|regla) además del dedupe
+  // por título. Dos redacciones distintas del mismo defecto colisionan en fp.
+  const ledger = { known: 0, recorded: 0 };
+  const seenFps = new Set();
+  // Clasifica el ítem contra el ledger del estado. Sin metadatos audit válidos
+  // devuelve null (fallback al dedupe por título, sin romper la fase).
+  const probeLedger = (it) => {
+    const input = ledgerInput(it);
+    if (!input) return null;
+    try {
+      return recordFinding(normalizeAudit(state.audit), { ...input, round: state.round });
+    } catch {
+      return null;
+    }
+  };
+  // Al crear/adoptar la issue se registra la huella ligada al número de issue.
+  // `regressed` (un defecto marcado como corregido que reaparece) pasa a "known"
+  // porque esta vez sí hay una issue que lo cubre: así los rounds posteriores no
+  // lo vuelven a emitir.
+  const recordLedgerFinding = (probe, issueNumber) => {
+    if (!probe) return;
+    let audit = probe.audit;
+    if (probe.status === "regressed") audit = setFindingStatus(audit, probe.fp, "known");
+    const findings = audit.findings.map((f) =>
+      f.fp === probe.fp && (probe.status === "regressed" || f.issue == null)
+        ? { ...f, issue: issueNumber }
+        : f,
+    );
+    state.audit = { ...audit, findings };
+    ledger.recorded += 1;
+  };
   const labelOk = new Map();
   const addNote = (m) => {
     state.notes = (state.notes || "") + `\n${m}`;
@@ -828,6 +878,21 @@ export async function createIssuesFromDraft(
     // Deduplicación DENTRO de la invocación (dry y real): dos títulos iguales en el
     // mismo draft se procesan una sola vez, no solo contra lo ya persistido.
     known.push({ number: it.number, url: it.url, title: it.title });
+    // #350: si la huella del hallazgo ya está en el ledger ("known"), no se crea
+    // una issue duplicada aunque el título sea distinto.
+    const probe = probeLedger(it);
+    if (probe && (probe.status === "known" || seenFps.has(probe.fp))) {
+      ledger.known += 1;
+      addNote(
+        probe.status === "known"
+          ? `ledger: "${it.title}" ya está cubierto por el hallazgo ${probe.fp}${
+              probe.finding.issue ? ` (issue #${probe.finding.issue})` : ""
+            }; no se crea issue duplicada (#350)`
+          : `ledger: "${it.title}" repite la huella ${probe.fp} dentro del mismo draft; no se duplica (#350)`,
+      );
+      continue;
+    }
+    if (probe) seenFps.add(probe.fp);
     // Adopción de trabajo YA abierto: si el ítem del draft trae un `number` real, NO se
     // crea (existiría duplicado); se registra en state.issues para que `implement` lo
     // tome como tarea y se añada al Project. Así la fábrica continúa un repo "a medias".
@@ -859,6 +924,7 @@ export async function createIssuesFromDraft(
         draft_id: rec.id,
         parent_id: rec.parentId ?? undefined,
       });
+      if (probe) recordLedgerFinding(probe, adoptNum);
       await persistState();
       await logAndAdd(state, url, runGh);
       await persistState();
@@ -972,6 +1038,7 @@ export async function createIssuesFromDraft(
       parent_id: rec.parentId ?? undefined,
       depends_on: Array.isArray(it.depends_on) ? it.depends_on.map(String) : [],
     });
+    if (probe) recordLedgerFinding(probe, number);
     await persistState();
     await logAndAdd(state, url, runGh);
     await persistState();
@@ -1012,6 +1079,7 @@ export async function createIssuesFromDraft(
     }
   }
   created.hierarchy = hierarchy;
+  created.ledger = ledger;
   return created;
 }
 
