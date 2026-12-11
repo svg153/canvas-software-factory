@@ -60,6 +60,20 @@ jobs:
       - name: Workflows YAML check self-test (broken-indentation fixture must fail)
         run: node --test tools/test/workflows-check.test.mjs
 
+      # Gate de trazabilidad issue->PR (#337): GitHub solo cierra issues con
+      # 'Closes|Fixes|Resolves #N' en inglés. Scope acotado a ramas
+      # task/issue-* (el tool exenta el resto, p. ej. hotfixes u otras sesiones).
+      # Usa el body del evento pull_request (no gh) => sin permisos extra.
+      - name: PR closing keyword gate (#337, factory task/issue-* branches)
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.txt"
+          node tools/check-pr-close-keyword.mjs --head "$GITHUB_HEAD_REF" --body-file "$RUNNER_TEMP/pr-body.txt"
+      - name: PR closing keyword gate self-test (#337)
+        run: node --test tools/test/check-pr-close-keyword.test.mjs
+
       - name: Run pre-commit hook tests (husky/lint-staged/eslint/prettier)
         run: node --test tests/precommit-tests.mjs
       - name: Install Playwright chromium
