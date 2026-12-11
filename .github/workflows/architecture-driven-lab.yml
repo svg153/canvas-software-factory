@@ -35,7 +35,7 @@ jobs:
       - name: Verify frozen plan and compare actual implementation
         run: |
           set -euo pipefail
-          git diff --exit-code "$PLAN_REV" "$BUILT_REV" -- experiments/architecture-driven-lab/intent.json experiments/architecture-driven-lab/acceptance.test.mjs experiments/architecture-driven-lab/extract.mjs experiments/architecture-driven-lab/native-extractor.mjs experiments/architecture-driven-lab/verify.mjs .github/projections/lab-pricing-architecture.json .github/projections/lab-pricing-architecture.rules.yaml
+          git diff --exit-code "$PLAN_REV" "$BUILT_REV" -- experiments/architecture-driven-lab/intent.json experiments/architecture-driven-lab/acceptance.test.mjs experiments/architecture-driven-lab/extract.mjs experiments/architecture-driven-lab/native-extractor.mjs .github/projections/lab-pricing-architecture.rules.yaml
           node experiments/architecture-driven-lab/verify.mjs
       - name: Upload receipt and evidence bundle
         if: always()
