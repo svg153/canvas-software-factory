@@ -738,15 +738,18 @@ async function advance(state, { dryRun = isDryRun(), noIntake = false } = {}) {
     issues: [],
   };
   if (work.status === "done") return preview; // fábrica terminada: no avanza ni crea rondas extra
+  let approvedDraftRaw;
   if (["grill", "issues"].includes(work.phase) && architectureEnabled(work)) {
-    const gate = await architectureGate(work);
+    const gate = await architectureGate(work,{includeDraft:work.phase==="issues"});
     if (gate?.status !== "signed") {
       preview.blocked = { reason: "architecture_contract_required" };
       return preview;
     }
+    approvedDraftRaw=gate.draftRaw;
   }
   if (work.phase === "issues") {
     const created = await createIssuesFromDraft(work, {
+      approvedDraftRaw,
       dryRun,
       persistState: dryRun ? async () => {} : () => saveState(work.repo_path, work),
     });
@@ -1072,11 +1075,14 @@ async function cmdIssues() {
   const dry = isDryRun();
   // Simulación aislada: el clon nunca se persiste ni genera eventos.
   const state = dry ? structuredClone(state0) : state0;
+  let approvedDraftRaw;
   if (architectureEnabled(state)) {
-    const gate = await architectureGate(state);
+    const gate = await architectureGate(state,{includeDraft:true});
     if (state.phase !== "issues" || gate?.status !== "signed") throw Error("Architecture mode requires a signed contract and issues phase");
+    approvedDraftRaw=gate.draftRaw;
   }
   const created = await createIssuesFromDraft(state, {
+    approvedDraftRaw,
     dryRun: dry,
     persistState: () => (dry ? Promise.resolve() : saveState(state.repo_path, state)),
   });
