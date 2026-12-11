@@ -134,6 +134,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      diff-url: ${{ steps.direct-diff.outputs.artifact-url }}
+      diff-id: ${{ steps.direct-diff.outputs.artifact-id }}
+      planned-url: ${{ steps.direct-plan.outputs.artifact-url }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -157,6 +161,33 @@ jobs:
               print(f'{name}: {p.stat().st_size} bytes')
           assert json.loads(Path('evidence/rules-planned.sarif').read_text())['version'] == '2.1.0'
           PY
+      - name: Upload single-file native comparison
+        id: direct-diff
+        uses: actions/upload-artifact@v7
+        with:
+          path: evidence/pr-ci-diff.html
+          archive: false
+          retention-days: 30
+          if-no-files-found: error
+      - name: Upload single-file controlled plan example
+        id: direct-plan
+        uses: actions/upload-artifact@v7
+        with:
+          path: evidence/planned-vs-built.html
+          archive: false
+          retention-days: 30
+          if-no-files-found: error
+      - name: Record direct artifact URLs
+        env:
+          DIFF_URL: ${{ steps.direct-diff.outputs.artifact-url }}
+          PLAN_URL: ${{ steps.direct-plan.outputs.artifact-url }}
+        run: |
+          {
+            echo "## Interactive structural comparison"
+            echo "[Open or download native HTML]($DIFF_URL)"
+            echo "[Open or download controlled planned-vs-built example]($PLAN_URL)"
+            echo "GitHub sign-in is required; retention 30 days. Browser preview support may vary."
+          } >> "$GITHUB_STEP_SUMMARY"
   publish-preview:
     # Separate job, no checkout and no execution of artifact code.
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.repository.private == false
@@ -177,6 +208,8 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
+          DIFF_URL: ${{ needs.evidence.outputs.diff-url }}
+          PLAN_URL: ${{ needs.evidence.outputs.planned-url }}
         run: |
           python - <<'PY'
           import base64, json, os, re, struct, subprocess
@@ -238,8 +271,13 @@ jobs:
           marker='<!-- sf-projections-visual-preview -->'
           body=marker+'\n## Projections: structural review (advisory)\n\n'
           body+='Exact revisions: '+base[:12]+'..'+head[:12]+'\n\n'
+          expected='https://github.com/'+repo+'/actions/runs/'+os.environ['GITHUB_RUN_ID']+'/artifacts/'
+          for key in ('DIFF_URL','PLAN_URL'):
+              assert os.environ[key].startswith(expected) and re.fullmatch(r'[0-9]+',os.environ[key][len(expected):])
+          body+='**[Open interactive structural diff]('+os.environ['DIFF_URL']+')** (single HTML, GitHub sign-in; expires after 30 days). If the browser does not render it, download and open locally after inspecting/trusting the source.\n\n'
           body+='### Real PR workflow diff\n\n<picture><source media="(prefers-color-scheme: dark)" srcset="'+url+'pr-ci-diff.dark.png"><img alt="Structural workflow diff" src="'+url+'pr-ci-diff.light.png"></picture>\n\n'
           body+='### Controlled planned vs built example (synthetic)\n\n![Synthetic plan comparison]('+url+'planned-vs-built.light.png)\n\n'
+          body+='[Interactive planned vs built example]('+os.environ['PLAN_URL']+') · '
           body+='[Run, JSON, HTML, and SARIF evidence]('+run+') · [Side-by-side view]('+url+'planned-vs-built.side-by-side.png)\n\nInformational only; not a code approval or proof of behavioral correctness.'
           previous=None
           for page in range(1,11):
