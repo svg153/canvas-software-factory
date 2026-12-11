@@ -15,6 +15,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
       - name: Run regression tests
         run: npm test
         working-directory: com.github.copilot/extensions/software-factory
@@ -73,6 +74,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
       - name: Run install/maintainability test suite (temp COPILOT_HOME only)
         shell: pwsh
         run: pwsh -NoProfile -File tests/install-tests.ps1
