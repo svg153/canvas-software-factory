@@ -3,7 +3,7 @@ on:
   pull_request:
     paths:
       - 'tools/projections-preview-inventory*'
-      - '.github/projections/protected-preview-prs.json'
+      - '.github/projections-preview-protected.json'
       - '.github/workflows/projections-preview-inventory.yml'
   workflow_dispatch:
 permissions:
