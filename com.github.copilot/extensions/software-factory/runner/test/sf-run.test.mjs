@@ -213,7 +213,10 @@ test("--timeout 1 kills hung harness tree and exits 124", async () => {
   const repo = await started();
   const pidFile = join(repo, "child.pid");
   const hangPath = join(here, "..", "test-support", "hang-adapter.mjs");
-  const t0 = Date.now();
+  // #382: el oráculo es la señal determinista de sf-run (exit 124 + el mensaje
+  // que bail() emite por stderr), no el wall-clock desde el spawn: el arranque
+  // de node + init del estado puede tardar varios segundos bajo carga
+  // (se midió 7052ms con --timeout 1) y hacía flaky esta aserción.
   try {
     const r = await execFileAsync(
       process.execPath,
@@ -226,15 +229,21 @@ test("--timeout 1 kills hung harness tree and exits 124", async () => {
       (e) => ({ code: e.code, stderr: e.stderr }),
     );
     assert.equal(r.code, 124, r.stderr);
-    assert.ok(Date.now() - t0 < 5000, "exit took too long");
+    assert.match(r.stderr, /timeout de 1s excedido/, "la salida 124 no viene de --timeout");
     if (process.platform === "win32" && existsSync(pidFile)) {
       const pid = Number(await readFile(pidFile, "utf8"));
-      await new Promise((res) => setTimeout(res, 300));
+      // Polling acotado en vez de una única espera fija: la muerte del árbol se
+      // verifica cuando ocurre, con un deadline generoso pero finito.
+      const deadline = Date.now() + 10000;
       let alive = true;
-      try {
-        process.kill(pid, 0);
-      } catch {
-        alive = false;
+      while (alive && Date.now() < deadline) {
+        try {
+          process.kill(pid, 0);
+        } catch {
+          alive = false;
+          break;
+        }
+        await new Promise((res) => setTimeout(res, 100));
       }
       assert.equal(alive, false, "child still alive");
     }
