@@ -56,6 +56,12 @@ Para cada tarea de `next`: trabajar → escribir `result_file` → `complete`. E
 - **discover**: auditoría con evidencia `archivo:línea`, sin edits. Si hay
   `state.inventory` (intake previo), prioriza cerrar lo abierto y NO propongas recrear lo
   que ya existe.
+- **Importación con estructura**: la acción `import_issues` (canvas, botón «Importar
+  abiertas») vincula las issues abiertas conservando `labels`/`author`, marca las de label
+  `epic` como `type: "epic"` (no claimables), resuelve el padre nativo de sub-issues
+  (`GET /issues/N/parent`, best-effort) y adopta el Project vinculado del repo si el run no
+  tiene uno (`project.adopted`; con varios, `project.available` para elegir en Init). Para
+  repos ya organizados (épicas + Project), importa y continúa donde lo dejaron.
 - **plan**: estilo GSD; 6–12 issues en el draft JSON con `id`, `title`, `body`, `labels`,
   `depends_on` (grafo real: módulos base antes que consumidores → olas sin conflictos).
   No dupliques issues abiertas (verifícalas con `gh issue list`). Para adoptar una issue
