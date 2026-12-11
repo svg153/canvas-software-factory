@@ -19,6 +19,7 @@ import {
 } from "./gh.mjs";
 import { deriveBoard } from "./graph.mjs";
 import { updateState, sameIssue } from "./state.mjs";
+import { inspectArchitecture } from "./architecture.mjs";
 
 const RUNNER_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const RUNNER = join(RUNNER_DIR, "sf.mjs");
@@ -231,6 +232,12 @@ export function createFactoryService({
         );
       }
       return { status: "import_issues", ...out };
+    }
+    if (actionName === "architecture_inspect") {
+      const state = await readState(repoDir);
+      // Do not honor a repo_path supplied by a mutable state file or request.
+      const inspection = await inspectArchitecture(state ? { ...state, repo_path: repoDir } : null);
+      return { status: "architecture_inspect", inspection };
     }
     if (actionName === "next") {
       const out = await run("node", [RUNNER, "next", repoDir], { windowsHide: true });
