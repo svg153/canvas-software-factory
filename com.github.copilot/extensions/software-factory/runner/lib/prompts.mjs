@@ -132,7 +132,7 @@ Entrega:
 1. Un plan por olas (wave 1 = quick wins, wave 2 = estructural, wave 3 = deuda/security).
 2. Para cada ítem: objetivo, criterios de aceptación, archivos afectados, riesgo, y label sugerida.
 3. Escribe el plan en ${p.plan} (reemplazando la versión anterior).
-4. Escribe ${p.draft} como JSON estricto: { "issues": [ { "id": "d1", "title", "body", "labels": [], "type": "task", "parent_id": null, "order": 0, "depends_on": ["d2"] } ] } (6–12 issues accionables, sin duplicar las ya creadas; revisa state.json → issues).
+4. Escribe ${p.draft} como JSON estricto: { "issues": [ { "id": "d1", "title", "body", "labels": [], "type": "task", "parent_id": null, "order": 0, "depends_on": ["d2"] } ] } (${architectureEnabled(state) ? "una única issue ejecutable que produzca una PR; no amplíes alcance" : "6–12 issues accionables, sin duplicar las ya creadas"}; revisa state.json → issues).
    - "id": referencia local única (d1, d2, ...) para poder citar esta issue desde otras.
    - "type": "epic" | "phase" | "task" (por defecto "task"). Epics y phases son CONTENEDORES que agrupan a otras issues; las tareas son el trabajo ejecutable. El runner materializa la jerarquía como sub-issues nativas de GitHub (#169): los contenedores se crean primero y quedan como padre de sus hijos. Los contenedores (epic/phase) NO son ejecutables: el runner los excluye del trabajo de implementación y solo reflejan el progreso agregado de sus hijos.
    - "parent_id": "id" del draft del contenedor padre (o null/ausente = raíz). Opcional.
