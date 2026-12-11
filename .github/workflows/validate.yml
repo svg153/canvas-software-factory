@@ -7,9 +7,16 @@ on:
 permissions:
   contents: read
 
+# Cancel a previous run of the same ref when a new push arrives (#399):
+# avoids queued runs burning minutes on superseded commits.
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -87,9 +94,11 @@ jobs:
           name: e2e-screenshots
           path: artifacts/e2e/
           if-no-files-found: ignore
+          retention-days: 7
 
   install:
     runs-on: windows-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
