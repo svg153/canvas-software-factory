@@ -1,0 +1,69 @@
+name: Architecture-driven lab
+on:
+  pull_request:
+    paths:
+      - 'experiments/architecture-driven-lab/**'
+      - '.github/projections/lab-pricing-architecture*'
+      - '.github/workflows/architecture-driven-lab.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PLAN_REV: d7e44a12afc625395b1143948bcd64075eb726af
+      BUILT_REV: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Install pinned native CLI
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 -o "$RUNNER_TEMP/gh-projections" https://github.com/githubnext/projections/releases/download/v0.4.0/gh-projections-linux-amd64
+          echo "328d70361bf13367f77cb3648076d1244d6d60a5a9f15bf6b5e376d31247927b  $RUNNER_TEMP/gh-projections" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/gh-projections"
+          echo "PROJECTIONS_CLI=$RUNNER_TEMP/gh-projections" >> "$GITHUB_ENV"
+      - name: Verify frozen plan and compare actual implementation
+        run: |
+          set -euo pipefail
+          git diff --exit-code "$PLAN_REV" "$BUILT_REV" -- experiments/architecture-driven-lab/intent.json experiments/architecture-driven-lab/acceptance.test.mjs experiments/architecture-driven-lab/extract.mjs experiments/architecture-driven-lab/native-extractor.mjs experiments/architecture-driven-lab/verify.mjs .github/projections/lab-pricing-architecture.json .github/projections/lab-pricing-architecture.rules.yaml
+          node experiments/architecture-driven-lab/verify.mjs
+      - name: Upload receipt and evidence bundle
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: architecture-driven-evidence
+          path: artifacts/architecture-driven-lab/
+          retention-days: 30
+          if-no-files-found: warn
+      - name: Direct interactive architecture deviation
+        id: drift
+        uses: actions/upload-artifact@v7
+        with:
+          path: artifacts/architecture-driven-lab/planned-vs-drift.html
+          archive: false
+          retention-days: 30
+          if-no-files-found: error
+      - name: Direct interactive delivered change
+        id: built
+        uses: actions/upload-artifact@v7
+        with:
+          path: artifacts/architecture-driven-lab/current-vs-built.html
+          archive: false
+          retention-days: 30
+          if-no-files-found: error
+      - name: Review links
+        env:
+          DRIFT_URL: ${{ steps.drift.outputs.artifact-url }}
+          BUILT_URL: ${{ steps.built.outputs.artifact-url }}
+        run: |
+          printf '## Architecture-driven demo\n\n[Actual change](%s) · [Negative structural control](%s)\n\nProposed plan, not human attestation. Evidence expires after 30 days.\n' "$BUILT_URL" "$DRIFT_URL" >> "$GITHUB_STEP_SUMMARY"
