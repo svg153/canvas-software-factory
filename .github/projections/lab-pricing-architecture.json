@@ -16,7 +16,7 @@
   "execution": {
     "determinism": "pure",
     "scope": [
-      "experiments/architecture-driven-lab/src/**"
+      "experiments/architecture-driven-lab/src"
     ]
   }
 }
