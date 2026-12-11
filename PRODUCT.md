@@ -3,7 +3,7 @@
 <!-- impeccable:product-schema 1 -->
 
 > Nota: iniciado sin entrevista disponible (el usuario no respondió al sondeo).
-> Los hechos marcados *[inferido]* provienen de evidencia del repo (README, skill,
+> Los hechos marcados _[inferido]_ provienen de evidencia del repo (README, skill,
 > tests, issues) y del brief explícito del issue #85; deben confirmarse en una
 > futura revisión antes de tratarlos como verdad de producto.
 
@@ -13,11 +13,11 @@ web
 
 ## Users
 
-- *[inferido]* Desarrollador individual (el propietario del repo) que opera desde la
+- _[inferido]_ Desarrollador individual (el propietario del repo) que opera desde la
   app de escritorio de GitHub Copilot, con `gh` autenticado, sobre repos propios en
   GitHub con un GitHub Project enlazado. Su trabajo: lanzar y supervisar ciclos
   autónomos de desarrollo sin estar pendiente de cada paso.
-- Audiencia secundaria *[inferido]*: usuarios externos si el canvas se distribuye
+- Audiencia secundaria _[inferido]_: usuarios externos si el canvas se distribuye
   como plugin de awesome-copilot (el README documenta la intención de submission).
   No confirmado como objetivo activo.
 
@@ -55,26 +55,24 @@ Issues/Project/PRs como sistema de registro con rounds acotados y pausa segura.
   `max_rounds` por defecto 3; `pause` detiene reclutamiento; `status=done` es terminal.
 - Contrato canvas↔tests: ids de elementos, meta `__SF_ACTION_TOKEN__` y payloads de
   acciones (p. ej. init `{repo, project, project_owner, rounds}`) están cubiertos por
-  `node --test` — todo rediseño debe preservarlos. La cifra de tests no se fija en
-  PRODUCT.md porque envejece (#336); el recuento exacto lo da la propia suite.
+  `node --test` (59 tests) — todo rediseño debe preservarlos.
 - Sin `canvas.json` versionado en el árbol de la extensión: se genera desde
   `canvas-meta.json` + `plugin.json` (`tools/make-canvas-manifest.mjs`), convención
   awesome-copilot; `tools/check-external-layout.mjs` lo espeja en CI.
 - `engines.node >=20`; `@github/copilot-sdk` lo resuelve el runtime de la app (sin
   `node_modules` distribuidos).
-- El tema visual debe salir de las variables del host del canvas (webview); la UI no
-  carga assets propios desde la red. Excepción documentada (#336): Google Fonts
-  (`fonts.googleapis.com` / `fonts.gstatic.com`), permitido por la CSP del servidor
-  (#146, compatibilidad con el rediseño MD3) en
-  `com.github.copilot/extensions/software-factory/runner/lib/http.mjs`. Cualquier
-  nueva dependencia externa debe actualizar la CSP y este punto a la vez.
+- El tema visual debe salir de las variables del host del canvas (webview); sin
+  assets externos ni dependencias de red en la UI. Desde #375 las fuentes
+  (Outfit, Geist, Geist Mono, Material Symbols) son self-hosted
+  (`assets/fonts/` + `fonts.css`), la CSP del canvas no admite orígenes remotos y la
+  app desktop declara CSP explícita (`docs/adr/0003-csp-desktop-y-fuentes-self-hosted.md`).
 - Hechos decididos pendientes: público objetivo real; si se persigue activamente la
   aceptación en awesome-copilot; política de versionado de releases próximos.
 
 ## Brand Commitments
 
 - Nombre: **Software Factory** 🏭 (canvas, skill y runner comparten el nombre).
-- *[inferido del brief #85, citado por el usuario]* Referencia vinculante de calidad:
+- _[inferido del brief #85, citado por el usuario]_ Referencia vinculante de calidad:
   los canvas de `github/awesome-copilot` (p. ej. `extensions/agent-radar/ui.html`)
   como estándar de acabado — no como mundo visual a copiar.
 - Voz de UI en español, operativa y sin adornos ("Usar repo", "▶ Play", "⏸ Pausa").
@@ -82,9 +80,7 @@ Issues/Project/PRs como sistema de registro con rounds acotados y pausa segura.
 ## Evidence on Hand
 
 - Repo real con historial de releases (v0.1.1, v0.1.2) y CHANGELOG; CI con gates.
-- Suite: contrato/runner con `node --test` (recuento reproducible con
-  `git grep -cE "^\s*(test|it)\(" -- "*.test.mjs"`; 633 declaraciones en 54 archivos a
-  2026-12-10) + tests del instalador con Pester (`tests/install-tests.ps1`).
+- Suite: 59 tests de contrato/runner (`node --test`) + 18 tests de instalador (Pester).
 - Issues y PRs abiertos que demuestran el propio bucle (p. ej. #84, #85 y su PR).
 - Esquema Agent Plugins 1.0.0 vendorizado en `tools/schemas/` con licencias y notice.
 - Ausencias que no deben fabricarse: no existen testimonios, casos de cliente,
@@ -103,7 +99,7 @@ Issues/Project/PRs como sistema de registro con rounds acotados y pausa segura.
 
 ## Accessibility & Inclusion
 
-*[inferido de los criterios de aceptación del #85]* El panel debe ser operable por
+_[inferido de los criterios de aceptación del #85]_ El panel debe ser operable por
 teclado (focus visible), distinguir estados por forma/texto además de color, respetar
 `prefers-reduced-motion` y funcionar en esquema claro y oscuro del host. Sin estándar
 formal exigido (WCAG no se pidió explícitamente); revisar si el producto busca

@@ -3,3 +3,5 @@
 *.js text eol=lf
 *.json text eol=lf
 *.md text eol=lf
+# Fuentes self-hosted (#375): binarios opacos, nunca normalizar EOL.
+*.woff2 binary

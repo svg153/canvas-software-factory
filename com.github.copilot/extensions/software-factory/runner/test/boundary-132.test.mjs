@@ -221,6 +221,46 @@ test("import_issues adopta un Project existente del repo si el run no tiene", as
   assert.deepEqual(final.issues[0].labels, ["epic"]);
 });
 
+test("#371: import concurrente: el reporte project.adopted cita el project_id realmente adoptado", async (t) => {
+  const repoDir = await makeRepo(t, { repo: "o/r" });
+  const projectsNode = {
+    id: "PVT_42",
+    number: 42,
+    title: "Roadmap",
+    url: "https://github.com/users/o/projects/42",
+    owner: { login: "o" },
+  };
+  let parallel = false;
+  const runGh = async (args) => {
+    if (args[0] === "issue") return JSON.stringify([]);
+    if (args[0] === "api" && args[1] === "graphql") {
+      // Otro proceso import gana la carrera y pone su Project (77) entre el
+      // readState de este import y el updateState de adopción.
+      if (!parallel) {
+        parallel = true;
+        const cur = await loadState(repoDir);
+        cur.project_id = "77";
+        cur.project_pvt_id = "PVT_77";
+        cur.project_url = "https://github.com/users/o/projects/77";
+        cur.project_owner = "o";
+        await saveState(repoDir, cur);
+      }
+      return JSON.stringify({ data: { repository: { projectsV2: { nodes: [projectsNode] } } } });
+    }
+    throw new Error(`args inesperadas: ${args.join(" ")}`);
+  };
+  const service = createFactoryService({ defaultRepo: () => repoDir, runGh, onPlay: () => false });
+  const out = await service.applyAction(repoDir, "import_issues");
+  assert.ok(out.project?.adopted, "sigue reportando la adopción (merged truthy, estado intacto)");
+  assert.equal(
+    out.project.adopted.number,
+    77,
+    "el reporte lee el current final del mutador, no los datos del import actual",
+  );
+  const final = await loadState(repoDir);
+  assert.equal(final.project_id, "77", "la guarda anti-carrera no pisa el adoptado en paralelo");
+});
+
 test("import_issues informa Projects múltiples sin adoptar ninguno", async (t) => {
   const repoDir = await makeRepo(t, { repo: "o/r" });
   const runGh = async (args) => {
