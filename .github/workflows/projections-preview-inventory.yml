@@ -1,0 +1,35 @@
+name: Projections preview inventory
+on:
+  pull_request:
+    paths:
+      - 'tools/projections-preview-inventory*'
+      - '.github/projections-preview-protected.json'
+      - '.github/workflows/projections-preview-inventory.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  dry-run:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: node --test tools/projections-preview-inventory.test.mjs
+      - name: Inventory actual preview refs without deletion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node tools/projections-preview-inventory.mjs > "$RUNNER_TEMP/preview-inventory.json"
+          cat "$RUNNER_TEMP/preview-inventory.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/preview-inventory.json
+          archive: false
+          retention-days: 7
