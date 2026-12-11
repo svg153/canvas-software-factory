@@ -16,7 +16,7 @@ const git=(...args)=>run('git',args);
 const sha=s=>createHash('sha256').update(s).digest('hex');
 const write=(name,doc)=>writeFileSync(join(out,name+'.json'),JSON.stringify(doc,null,2)+'\n');
 const parse=name=>JSON.parse(readFileSync(join(out,name+'.json'),'utf8'));
-const frozen=[prefix+'intent.json',prefix+'acceptance.test.mjs',prefix+'extract.mjs',prefix+'native-extractor.mjs','.github/projections/'+id+'.rules.yaml'];
+const frozen=[prefix+'intent.json',prefix+'acceptance.test.mjs',prefix+'extract.mjs',prefix+'native-extractor.mjs'];
 assert.match(planRev,/^[a-f0-9]{40}$/);
 assert.match(head,/^[a-f0-9]{40}$/);
 assert.equal(git('rev-parse','HEAD').trim(),head,'Review exact checked-out implementation');
@@ -34,8 +34,13 @@ const originalDefinition=git('show',planRev+':'+definitionPath);
 const repairedDefinition=git('show',head+':'+definitionPath);
 assert.equal(repairedDefinition,originalDefinition.replace('"experiments/architecture-driven-lab/src/**"','"experiments/architecture-driven-lab/src"'));
 assert.notEqual(originalDefinition,repairedDefinition);
+const rulePath='.github/projections/'+id+'.rules.yaml';
+const originalRule=git('show',planRev+':'+rulePath);
+const repairedRule=git('show',head+':'+rulePath);
+assert.equal(repairedRule,originalRule+'      reach: direct\n');
 const toolingCorrections={
-  reason:'Initial native CLI rejected execution.scope glob; changed only to directory. Verifier amended after implementation to record this correction.',
+  rule:{before:sha(originalRule),after:sha(repairedRule)},
+  reason:'Native CLI rejected execution.scope glob and never rule lacking reach. Repaired directory scope and explicit direct reach; intent and acceptance unchanged. Verifier amended after implementation to record corrections.',
   definition:{before:sha(originalDefinition),after:sha(repairedDefinition)},
   verifier:{before:sha(git('show',planRev+':'+verifierPath)),after:sha(git('show',head+':'+verifierPath))}
 };
