@@ -12,6 +12,7 @@ let repoSeq = 0;
 let lastState = null;
 let lastGithub = null;
 let lastArchitecture = null;
+let renderedArchitecture;
 const LOG_CAP = 200;
 const STORE_PREFIX = "sf.";
 // Vistas principales (Pipeline/Ideas) + paneles del dock. selectTab conmuta todos.
@@ -63,7 +64,10 @@ function renderAll() {
     const mode = document.getElementById("architectureMode");
     if (mode) mode.textContent = lastState?.architecture_required === true ? "Modo dirigido por arquitectura · round " + Number(lastState.round) : "Modo opcional (puede estar habilitado también por el controlador).";
     if (lastArchitecture && (!lastState || lastArchitecture.round !== lastState.round || lastArchitecture.phase !== lastState.phase)) lastArchitecture = null;
-    renderArchitectureInspection(lastArchitecture, document);
+    if (renderedArchitecture !== lastArchitecture) {
+      renderArchitectureInspection(lastArchitecture, document);
+      renderedArchitecture = lastArchitecture;
+    }
     clearRenderError();
   } catch (error) {
     showRenderError(error);
