@@ -18,6 +18,7 @@ import {
   openTasks,
   failedTasks,
   hasResult,
+  persistDeliveryEvidence,
   isClosedPr,
   PHASES,
   HARNESSES,
@@ -530,6 +531,9 @@ async function cmdNext() {
     try {
       const slug = repoSlug(state0);
       const targetBase = state0.base_branch || "main";
+      // #358: ancla las notas previas para poder trasladar solo lo añadido en esta
+      // ejecución al persistir bajo lock (ver persistDeliveryEvidence).
+      const notesBeforeDelivery = state0.notes || "";
       const delivery = await refreshDeliveryEvidence(state0, {
         slug,
         runGh: gh,
@@ -544,11 +548,18 @@ async function cmdNext() {
           state0.notes = (state0.notes || "") + `\n${msg}`;
         },
       });
-      if (delivery.changed || delivery.noted) await saveState(repoPath, state0);
+      // #358: persiste bajo read-modify-write y recarga el estado para que el resto
+      // de `next` vea cualquier escritura concurrente (p.ej. un complete durante la
+      // ventana de gh), en vez de pisarla con el snapshot rancio.
+      if (delivery.changed || delivery.noted) {
+        await persistDeliveryEvidence(repoPath, state0, notesBeforeDelivery);
+        state0 = (await loadState(repoPath)) ?? state0;
+      }
       // La caché del TTL solo puede retrasar un desbloqueo, así que NUNCA debe hacer que
       // el round avance de fase con evidencia rancia: si no queda trabajo reclamable y se
       // saltó alguna lectura, se repite sin caché antes de decidir (una vez por `next`).
       if (delivery.skipped > 0 && !claimableIssues(state0).length) {
+        const notesBeforeForced = state0.notes || "";
         const forced = await refreshDeliveryEvidence(state0, {
           slug,
           runGh: gh,
@@ -560,7 +571,10 @@ async function cmdNext() {
             state0.notes = (state0.notes || "") + `\n${msg}`;
           },
         });
-        if (forced.changed || forced.noted) await saveState(repoPath, state0);
+        if (forced.changed || forced.noted) {
+          await persistDeliveryEvidence(repoPath, state0, notesBeforeForced);
+          state0 = (await loadState(repoPath)) ?? state0;
+        }
       }
       if (delivery.targets) {
         await logEvent(
