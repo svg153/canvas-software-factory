@@ -47,6 +47,7 @@ import { validateTaskPrMapping, closingKeywordWarning } from "./lib/mapping.mjs"
 import { syncMainCheckout, isCommitInBase } from "./lib/git.mjs";
 import { claimableIssues, blockedIssues } from "./lib/graph.mjs";
 import { collectRoundProjections, collectProjectionReview, parseProjectionIds } from "./lib/projections.mjs";
+import { architectureEnabled, architecturePaths, prepareArchitecture, architectureGate, reviewArchitecture } from "./lib/architecture.mjs";
 import { refreshDeliveryEvidence, isNonCodeIssue } from "./lib/delivery.mjs";
 import {
   readPrReadiness,
@@ -189,6 +190,9 @@ async function emitTasks(state, { dryRun = false } = {}) {
     } catch {
       state.projections = { round: state.round, advisoryOnly: true, reviews: [], reason: "Projection configuration or evidence unavailable" };
     }
+  }
+  if (!dryRun && state.phase === "review" && architectureEnabled(state)) {
+    state.architecture_review = await reviewArchitecture(state);
   }
   const plan = phasePlan[state.phase]?.(state) || [];
   for (const entry of plan) {
@@ -734,6 +738,13 @@ async function advance(state, { dryRun = isDryRun(), noIntake = false } = {}) {
     issues: [],
   };
   if (work.status === "done") return preview; // fábrica terminada: no avanza ni crea rondas extra
+  if (["grill", "issues"].includes(work.phase) && architectureEnabled(work)) {
+    const gate = await architectureGate(work);
+    if (gate?.status !== "signed") {
+      preview.blocked = { reason: "architecture_contract_required" };
+      return preview;
+    }
+  }
   if (work.phase === "issues") {
     const created = await createIssuesFromDraft(work, {
       dryRun,
@@ -1061,6 +1072,10 @@ async function cmdIssues() {
   const dry = isDryRun();
   // Simulación aislada: el clon nunca se persiste ni genera eventos.
   const state = dry ? structuredClone(state0) : state0;
+  if (architectureEnabled(state)) {
+    const gate = await architectureGate(state);
+    if (state.phase !== "issues" || gate?.status !== "signed") throw Error("Architecture mode requires a signed contract and issues phase");
+  }
   const created = await createIssuesFromDraft(state, {
     dryRun: dry,
     persistState: () => (dry ? Promise.resolve() : saveState(state.repo_path, state)),
@@ -1333,6 +1348,41 @@ async function cmdProjections() {
   console.log(JSON.stringify(evidence, null, 2));
 }
 
+async function cmdArchitecture() {
+  const operation = rest[0] || "status";
+  const state = need(await loadState(repoPath));
+  if (operation === "enable") {
+    if (!["discover","plan","grill"].includes(state.phase)) throw Error("Enable architecture mode before issues");
+    await updateState(repoPath, current => {
+      if (!current || current.round !== state.round || !["discover","plan","grill"].includes(current.phase)) throw Error("Phase changed");
+      current.architecture_required = true;
+      return current;
+    });
+    console.log(JSON.stringify({enabled:true,files:architecturePaths(state)},null,2));
+    return;
+  }
+  if (operation === "prepare") {
+    console.log(JSON.stringify(await prepareArchitecture(state),null,2));
+    return;
+  }
+  if (operation === "status") {
+    console.log(JSON.stringify({enabled:architectureEnabled(state),files:architecturePaths(state),gate:await architectureGate(state)},null,2));
+    return;
+  }
+  if (operation === "review") {
+    if (!architectureEnabled(state) || state.phase !== "review") throw Error("Architecture review requires review phase");
+    const result = await reviewArchitecture(state);
+    await updateState(repoPath, current => {
+      if (!current || current.round !== state.round || current.phase !== "review") throw Error("Phase changed");
+      current.architecture_review = result;
+      return current;
+    });
+    console.log(JSON.stringify(result,null,2));
+    return;
+  }
+  throw Error("architecture: enable | prepare | status | review");
+}
+
 async function main() {
   // Rechazo explícito ANTES de cualquier escritura: un comando sin previsualización
   // real no puede fingir que simula (antes start/pause/init/complete ignoraban la
@@ -1363,6 +1413,8 @@ async function main() {
       return cmdAudit();
     case "projections":
       return cmdProjections();
+    case "architecture":
+      return cmdArchitecture();
     case "next":
       return cmdNext();
     case "complete":
@@ -1406,7 +1458,7 @@ Comandos:
   idea <repo> "texto"  (guarda una idea del usuario como semilla; la proxima fase plan
       la descompone en 1+ issues origin:user que pasan por grill/issues/implement igual
       que las de la auditoria; no lanza un round propio)
-  projections <repo> --ids factory-ci[,other] [--pr N] (evidencia estructural advisory; CLI 0.4.0 instalado, sin trust)\n  intake <repo>  (detecta primero las capacidades del destino via el adapter capabilities
+  architecture <repo> enable|prepare|status|review (opt-in single-PR signed topology contract)\n  projections <repo> --ids factory-ci[,other] [--pr N] (evidencia estructural advisory; CLI 0.4.0 instalado, sin trust)\n  intake <repo>  (detecta primero las capacidades del destino via el adapter capabilities
       (#168: projectsV2, issue types, custom fields; degrada a [] con nota si gh falla) y
       despues lee con gh el trabajo YA abierto del repo: issues abiertas, PRs abiertas
       e items del Project; lo guarda en state.inventory. Es de SOLO LECTURA y resiliente
