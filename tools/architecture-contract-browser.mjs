@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { createFactoryService } from "../com.github.copilot/extensions/software-factory/runner/lib/service.mjs";
 
-export async function browserTest({repo,keyPath,files,sign,digest,plan}) {
+export async function browserTest({repo,keyPath,sign,digest,plan}) {
   process.env.SF_ARCHITECTURE_PUBLIC_KEY=keyPath;
   const service=createFactoryService({defaultRepo:()=>repo});
   const url=await service.listen(0);
