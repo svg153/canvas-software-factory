@@ -40,7 +40,13 @@ try {
   const unsigned=await architectureGate(state,{keyPath});
   assert.equal(unsigned.status,"blocked");
   const sealed=await prepareArchitecture(state);
-  await writeFile(f.signature,sign(null,await readFile(f.contract),key.privateKey));
+  await saveState(repo,state);
+  if(process.env.ARCHITECTURE_BROWSER_TEST==="1") {
+    const { browserTest } = await import("./architecture-contract-browser.mjs");
+    await browserTest({repo,keyPath,files:f,sign:async()=>writeFile(f.signature,sign(null,await readFile(f.contract),key.privateKey)),digest:sealed.digest,plan:p.plan});
+  } else {
+    await writeFile(f.signature,sign(null,await readFile(f.contract),key.privateKey));
+  }
   assert.equal((await architectureGate(state,{keyPath})).status,"signed");
   await saveState(repo,state);
   const cli=new URL("../com.github.copilot/extensions/software-factory/runner/sf.mjs",import.meta.url);
