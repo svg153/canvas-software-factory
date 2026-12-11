@@ -178,8 +178,13 @@ Prohibido crear issues duplicadas por redacción: compara archivo:línea, no el 
 
 ## 7. Estado de implementación (2026-12-10)
 
-- **F1 (parcial)**: `state.audit` + huella estable + `sf audit record|show|update`. Un
-  hallazgo repetido devuelve `known` y no se duplica en el ledger.
+- **F1 (completa)**: `state.audit` + huella estable + `sf audit record|show|update`. Un
+  hallazgo repetido devuelve `known` y no se duplica en el ledger. Además
+  `createIssuesFromDraft` (#350) deduplica por huella: un ítem cuyo `audit`
+  `{axis, file, line, rule}` ya es un hallazgo `known` no emite issue nueva, y un
+  hallazgo `fixed` que reaparece (`regressed`) re-emite issue y vuelve a `known`; la
+  deduplicación por título es solo el fallback cuando el ítem no trae metadatos de
+  auditoría válidos. `sf status` expone el resumen del ledger (`auditSummary`).
 - **F2 (superficie)**: presupuesto decreciente (12, 6, 3, 2…) y señal de convergencia
   calculados en `runner/lib/audit.mjs`; el canvas los pinta en el panel **Convergencia**.
   El corte automático de la fase `issues` por presupuesto sigue pendiente (#349).

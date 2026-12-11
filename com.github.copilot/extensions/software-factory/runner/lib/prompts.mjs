@@ -141,6 +141,7 @@ Entrega:
    - "order": entero que fija la posición del hijo dentro de su padre (empieza en 0); opcional.
    - "depends_on": issues que DEBEN implementarse antes que esta (acepta id del draft, número #12 o título exacto). Declárala SOLO cuando haya un prerequisito real: misma zona de código, API que consume otra, o migración previa. El runner calcula con esto las olas de implementación (olas topológicas) y solo lanza a la vez issues sin dependencias pendientes; así se evitan conflictos de merge. Mantén el grafo pequeño y sin ciclos.
    - IMPORTANTE: parent_id (jerarquía) NO es una dependencia. Un hijo no queda bloqueado por su padre: la relación padre→hijo solo organiza y agrega progreso; el orden de ejecución lo marca EXCLUSIVAMENTE depends_on. No uses parent_id para expresar prerequisitos, ni añadas depends_on solo porque haya relación padre→hijo.
+   - "audit" (opcional): metadatos de huella para dedupe ENTRE rounds (#350). Añádelo a cada ítem derivado de una auditoría: { "axis": "<${AUDIT_AXES.join("|")}>", "file": "<archivo>:<línea>", "rule": "<regla corta>" } (severity opcional P1|P2|P3). La fase issues calcula la huella estable eje|archivo:línea|regla y, si el hallazgo ya está en el ledger (state.audit → findings, status "known"), NO crea una issue duplicada aunque cambie el título o la redacción. NUNCA dependas del título para el dedupe.
 ${seedBlock}${invBlock}
 ${architecturePlanNote(state)}
 ${RESULTS_NOTE(state, task)}`;
