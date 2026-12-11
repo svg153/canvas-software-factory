@@ -292,10 +292,14 @@ export function saveState(repoPath, state) {
 // campos `delivery` calculados (match por issue number) y las notas añadidas en esta
 // ejecución, nunca el snapshot completo.
 export async function persistDeliveryEvidence(repoPath, stale, notesBefore = "") {
-  const added =
-    typeof stale.notes === "string" && stale.notes.startsWith(notesBefore)
-      ? stale.notes.slice(notesBefore.length)
-      : "";
+  const hasNotes = typeof stale.notes === "string";
+  const fresh = hasNotes && stale.notes.startsWith(notesBefore);
+  const added = fresh ? stale.notes.slice(notesBefore.length) : "";
+  // #372: un writer concurrente modificó notes durante la ventana gh y el lote de
+  // notas de delivery no puede trasladarse sin pisar escrituras ajenas. El descarte
+  // conservador se conserva (no se escribe el lote rancio), pero ya no es silencioso:
+  // queda una nota corta de descarte visible en `sf status`.
+  const discarded = hasNotes && !fresh && stale.notes !== notesBefore;
   return updateState(repoPath, (cur) => {
     const byNum = new Map((cur.issues || []).map((it) => [Number(it.number), it]));
     let applied = false;
@@ -307,7 +311,12 @@ export async function persistDeliveryEvidence(repoPath, stale, notesBefore = "")
       }
     }
     if (added && !(cur.notes || "").includes(added)) cur.notes = (cur.notes || "") + added;
-    return applied || added ? cur : false;
+    if (discarded) {
+      // Semántica de addNote (gh.mjs): append a notes bajo el mismo lock.
+      const note = "\ndelivery: lote de notas descartado (notes concurrentes)";
+      if (!(cur.notes || "").includes(note)) cur.notes = (cur.notes || "") + note;
+    }
+    return applied || added || discarded ? cur : false;
   });
 }
 

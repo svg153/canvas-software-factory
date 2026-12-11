@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 import { promisify } from "node:util";
-import { loadState, openTasks, persistDeliveryEvidence } from "../lib/state.mjs";
+import { loadState, openTasks, persistDeliveryEvidence, saveState } from "../lib/state.mjs";
 
 const execFileAsync = promisify(execFile);
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../../");
@@ -100,6 +100,36 @@ test("#358: un complete concurrente no se pierde al persistir la evidencia de en
   assert.ok(
     !(after.tasks || []).some((x) => x.id === taskId),
     "next no re-emite la tarea completada (#358)",
+  );
+
+  // #372: carrera extrema — un writer concurrente modifica notes durante la ventana
+  // gh, stale.notes ya no empieza por notesBefore y el lote de notas de delivery se
+  // descarta (added = ""). El descarte es conservador pero NO silencioso: queda una
+  // nota corta visible en `sf status`.
+  const concurrent = await loadState(repo);
+  saveState(repo, { ...concurrent, notes: (concurrent.notes || "") + "\nnota concurrente" });
+
+  const stale2 = await loadState(repo);
+  const notesBefore2 = stale2.notes || "";
+  stale2.issues[0].delivery = { state: "open", pr: 202, verified: false };
+  // El snapshot rancio lleva notas ajenas delante: startsWith(notesBefore2) falla.
+  stale2.notes = "snapshot pisado por un writer concurrente\nnota de delivery descartada";
+  await persistDeliveryEvidence(repo, stale2, notesBefore2);
+
+  const reloaded2 = await loadState(repo);
+  assert.match(
+    reloaded2.notes,
+    /lote de notas descartado \(notes concurrentes\)/,
+    "#372: la nota de descarte queda visible en sf status",
+  );
+  assert.ok(
+    !reloaded2.notes.includes("nota de delivery descartada"),
+    "#372: el lote rancio de notas no se traslada",
+  );
+  assert.equal(
+    reloaded2.issues[0].delivery.state,
+    "open",
+    "#372: la evidencia de entrega sí se persiste pese al descarte",
   );
 });
 
