@@ -7,7 +7,13 @@ import { isClosedPr, loadState, nowIso, redactSecrets, sameIssue, updateState } 
 import { rebuildGraph } from "./graph.mjs";
 import { mapPool, DEFAULT_CONCURRENCY } from "./pool.mjs";
 import { planProjectStatusWrites } from "./issue-status.mjs";
-import { normalizeDraftItems, orderForMaterialization, linkSubIssue } from "./sub-issues.mjs";
+import {
+  normalizeDraftItems,
+  orderForMaterialization,
+  linkSubIssue,
+  parentOfArgs,
+  parseParentNumber,
+} from "./sub-issues.mjs";
 import { syncNativeDependencies, dependenciesSupported } from "./dependencies.mjs";
 import {
   graphFirstIssueTypesEnabled,
@@ -54,7 +60,7 @@ export function validateInitInputs({ repo = "", project = "", projectOwner = "" 
 // ProjectV2Owner es una unión (User|Organization|Team): `login` solo existe en los
 // fragments, no en la unión — pedirlo directo devuelve undefinedField y gh sale con error.
 const PROJECTS_V2_QUERY =
-  "query($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ projectsV2(first:10){ nodes{ number title owner{ __typename ... on User { login } ... on Organization { login } } } } } }";
+  "query($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ projectsV2(first:10){ nodes{ id number title url owner{ __typename ... on User { login } ... on Organization { login } } } } } }";
 
 // Un slug con "-" inicial en el nombre sería parseado por gh como un flag: se rechaza
 // antes de construir cualquier args (--repo, issue list, pr list comparten criterio).
@@ -90,7 +96,15 @@ export function parseProjectsV2(stdout) {
   if (!Array.isArray(nodes)) return [];
   return nodes
     .filter((n) => Number.isFinite(Number(n?.number)))
-    .map((n) => ({ number: Number(n.number), title: n.title || "", owner: n.owner?.login || "" }));
+    // id (PVT_…) y url permiten ADOPTAR un Project ya existente en el run (importar y
+    // continuar donde lo dejó) sin tener que crear otro board.
+    .map((n) => ({
+      number: Number(n.number),
+      title: n.title || "",
+      owner: n.owner?.login || "",
+      id: typeof n.id === "string" ? n.id : "",
+      url: typeof n.url === "string" ? n.url : "",
+    }));
 }
 
 export async function listLinkedProjects(slug, { runGh = gh } = {}) {
@@ -205,12 +219,22 @@ export async function getGithubStatus(slug, { runGh = gh } = {}) {
 
 // Vincula las issues abiertas en GitHub al estado del run (state.issues) para que la
 // fase issues no las duplique: createIssuesFromDraft ya deduce contra state.issues (sameIssue).
-// Solo escribe si hay novedades; devuelve {imported, open}.
-export async function importOpenIssues(state, { runGh = gh, persistState = async () => {} } = {}) {
+// Conserva labels/author y reconstruye la estructura del repo (épicas por label + jerarquía
+// nativa de sub-issues vía GET /parent) para que el canvas muestre el árbol tal cual está
+// ordenado. La jerarquía es best-effort y acotada en concurrencia: un fallo puntual deja la
+// issue plana sin bloquear la importación. Solo escribe si hay novedades;
+// devuelve {imported, open, epics, linked}.
+const EPIC_LABEL_RE = /epic/i;
+
+export async function importOpenIssues(
+  state,
+  { runGh = gh, persistState = async () => {}, resolveHierarchy = true } = {},
+) {
   const slug = repoSlug(state);
   const list = parseIssueList(await runGh(openIssuesArgs(slug)));
   if (!Array.isArray(state.issues)) state.issues = [];
   const known = [...state.issues];
+  const added = [];
   let imported = 0;
   // #272: filtro de autor por defecto — solo adoptar issues del owner del repo.
   // Si state.adoptAll === true, no filtrar (útil en repos de equipo o para testing).
@@ -220,18 +244,40 @@ export async function importOpenIssues(state, { runGh = gh, persistState = async
     if (known.some((k) => sameIssue(k, it))) continue;
     // Si no se adoptan todos, filtrar por autor del repo
     if (!shouldAdoptAll && it.author && it.author !== defaultOwner) continue;
-    state.issues.push({
+    const rec = {
       title: it.title,
       url: it.url,
       number: it.number,
+      labels: Array.isArray(it.labels) ? [...it.labels] : [],
+      author: it.author || "",
       at: new Date().toISOString(),
       imported: true,
-    });
+    };
+    if (rec.labels.some((l) => EPIC_LABEL_RE.test(l))) rec.type = "epic";
+    state.issues.push(rec);
     known.push(it);
+    added.push(rec);
     imported += 1;
   }
+  // Jerarquía nativa: sub-issue padre de cada issue recién importada (mapPool acotado).
+  // parseParentNumber devuelve null si el endpoint falla o no hay padre (404): la issue
+  // queda plana y el árbol del canvas la muestra como raíz.
+  let linked = 0;
+  if (resolveHierarchy && added.length) {
+    await mapPool(added, DEFAULT_CONCURRENCY, async (rec) => {
+      try {
+        const parentNumber = parseParentNumber(await runGh(parentOfArgs(slug, rec.number)));
+        if (parentNumber && parentNumber !== rec.number) {
+          rec.parent = parentNumber;
+          linked += 1;
+        }
+      } catch {
+        /* sin padre nativo o gh falló: se queda plana */
+      }
+    });
+  }
   if (imported > 0) await persistState();
-  return { imported, open: list.length };
+  return { imported, open: list.length, epics: added.filter((r) => r.type === "epic").length, linked };
 }
 
 export function projectItemAddArgs(state, url) {
