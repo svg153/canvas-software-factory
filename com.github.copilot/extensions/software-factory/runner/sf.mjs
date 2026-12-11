@@ -43,6 +43,7 @@ import {
   gh,
   repoSlug,
 } from "./lib/gh.mjs";
+import { syncNativeDependencies } from "./lib/dependencies.mjs";
 import { detectCapabilities } from "./lib/capabilities.mjs";
 import { validateTaskPrMapping, closingKeywordWarning } from "./lib/mapping.mjs";
 import { syncMainCheckout, isCommitInBase } from "./lib/git.mjs";
@@ -1116,6 +1117,50 @@ async function cmdIssues() {
   );
 }
 
+// #370: republish de los depends_on de state.issues como blocked_by nativo para issues
+// que NO pasaron por la fase issues (import con estructura de #333, issues manuales o
+// adoptadas). Reutiliza la misma orquestación de la fase issues (syncNativeDependencies:
+// persistBlockedBy idempotente por arista + reconciliación de dep_state); un fallo de gh
+// por arista se registra en el tally/notes y no aborta el resto.
+async function cmdSyncDeps() {
+  const state = need(await loadState(repoPath));
+  const notes = [];
+  let dep;
+  try {
+    dep = await syncNativeDependencies(state, { runGh: gh, onNote: (m) => notes.push(m) });
+  } catch (e) {
+    console.error(JSON.stringify({ ok: false, error: redactSecrets(e.message) }, null, 2));
+    process.exit(1);
+  }
+  await saveState(repoPath, state);
+  const t = dep.tally || {};
+  const tally = {
+    linked: t.linked || 0,
+    already: t.already || 0,
+    external: t.external || 0,
+    unsupported: t.unsupported || 0,
+    cyclic: t.cyclic || 0,
+    // syncNativeDependencies cuenta los fallos clasificados "error" bajo la key
+    // `error` (no `errors`); se normaliza para el contrato del comando.
+    errors: (t.error || 0) + (t.errors || 0),
+    inaccessible: t.inaccessible || 0,
+    unknown: t.unknown || 0,
+    removed: t.removed || 0,
+  };
+  await logEvent(
+    repoPath,
+    `sync-deps: legacy=${dep.legacy} linked=${tally.linked} already=${tally.already} ` +
+      `external=${tally.external} unsupported=${tally.unsupported} cyclic=${tally.cyclic} errors=${tally.errors}`,
+  );
+  console.log(
+    JSON.stringify(
+      { ok: true, legacy: dep.legacy, tally, notes, problems: dep.problems, cyclic: dep.cyclic },
+      null,
+      2,
+    ),
+  );
+}
+
 // #171: comandos de claims para runner/headless — adquirir, renovar, liberar y listar.
 async function cmdClaim() {
   const key = rest.find((a) => !a.startsWith("--"));
@@ -1450,6 +1495,8 @@ async function main() {
       return cmdSetStatus("paused");
     case "issues":
       return cmdIssues();
+    case "sync-deps":
+      return cmdSyncDeps();
     case "claim":
       return cmdClaim();
     case "renew":
@@ -1505,6 +1552,11 @@ Comandos:
       --auto usa auto-merge nativo opt-in. Nunca --admin ni --no-verify)
   issues <repo> [--dry|--dry-run]  (crea issues del draft + añade al Project; la simulacion
       no escribe en state.issues ni llama a gh: solo devuelve la previsualizacion)
+  sync-deps <repo>  (#370: republish de los depends_on de state.issues como blocked_by
+      nativo, para issues creadas fuera de la fase issues (import #333, manuales o
+      adoptadas). Idempotente: las aristas ya publicadas cuentan como "already"; un fallo
+      de gh por arista se registra y no aborta. Imprime tally JSON
+      {linked, already, external, unsupported, cyclic, errors} y guarda dep_state)
   advance <repo> [--dry|--dry-run] (fuerza avance de fase; en simulacion solo previsualiza,
       NO avanza ni guarda: la fase real sigue intacta para la ejecucion posterior)
   claim <repo> <key> [--owner OWNER] [--ttl SECONDS] [--dry|--dry-run]

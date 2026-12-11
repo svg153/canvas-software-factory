@@ -29,6 +29,95 @@ const MODE = process.env.SF_TEST_FAKE_GH_MODE;
 // y sin PR vinculado (el runner la clasifica "implemented" y no libera).
 const DELIVERY = process.env.SF_TEST_FAKE_GH_DELIVERY;
 const FLAKY = COUNTER ? `${COUNTER}.flaky` : null;
+// #370: simulación de la REST nativa de issue dependencies (blocked_by). Fichero JSON
+// { "issues": { "<number>": { "id": N, "closed": false } }, "edges": { "<number>": [id] },
+// "post_unsupported": true } compartido y MUTABLE entre procesos (POST/DELETE lo
+// actualizan), para testear idempotencia entre ejecuciones consecutivas del CLI.
+// Solo se activa cuando SF_TEST_FAKE_GH_DEPS está definido.
+const DEPS = process.env.SF_TEST_FAKE_GH_DEPS;
+
+function readDeps() {
+  try {
+    const d = DEPS && existsSync(DEPS) ? JSON.parse(readFileSync(DEPS, "utf8")) : {};
+    return { issues: d.issues || {}, edges: d.edges || {}, raw: d };
+  } catch {
+    return { issues: {}, edges: {}, raw: {} };
+  }
+}
+
+function writeDepsState(deps) {
+  if (DEPS) writeFileSync(DEPS, JSON.stringify({ ...deps.raw, edges: deps.edges }));
+}
+
+function ghError(args, stderr) {
+  const err = new Error(`Command failed: gh ${args.join(" ")}`);
+  err.code = 1;
+  err.stderr = stderr;
+  return { err, stdout: "", stderr };
+}
+
+// #370: maneja los endpoints "gh api /repos/owner/name/issues/N[/dependencies/blocked_by]".
+// Devuelve null si la llamada no es uno de ellos (cae al comportamiento anterior).
+function simulateDeps(args) {
+  const m = /^\/repos\/([\w.-]+\/[\w.-]+)\/issues\/(\d+)(\/dependencies\/blocked_by)?(\?.*)?$/.exec(
+    String(args[1] || ""),
+  );
+  if (!m) return null;
+  const [, repoFullName, numStr, suffix] = m;
+  const num = Number(numStr);
+  const deps = readDeps();
+  if (!suffix) {
+    // GET del issue por número: resolución del issue_id interno (resolveIssueRef).
+    const rec = deps.issues[numStr];
+    if (!rec) return ghError(args, "HTTP 404: Not Found");
+    const payload = {
+      id: Number(rec.id) || num,
+      number: num,
+      state: rec.closed ? "closed" : "open",
+      repository: { full_name: repoFullName },
+    };
+    return { err: null, stdout: `${JSON.stringify(payload)}\n`, stderr: "" };
+  }
+  const method = args.includes("-X") ? String(args[args.indexOf("-X") + 1] || "") : "GET";
+  if (method === "GET") {
+    const list = Array.isArray(deps.edges[numStr]) ? deps.edges[numStr] : [];
+    const out = [];
+    for (const [numKey, rec] of Object.entries(deps.issues)) {
+      const id = Number(rec.id) || Number(numKey);
+      if (!list.includes(id)) continue;
+      out.push({
+        id,
+        number: Number(numKey),
+        state: rec.closed ? "closed" : "open",
+        repository: { full_name: repoFullName },
+      });
+    }
+    return { err: null, stdout: `${JSON.stringify(out)}\n`, stderr: "" };
+  }
+  if (method === "POST" && deps.raw.post_unsupported) {
+    return ghError(args, "HTTP 422 Validation Failed: dependencies are not available");
+  }
+  const fi = args.indexOf("-F");
+  const blockerId = Number(/^issue_id=(\d+)$/.exec(fi >= 0 ? String(args[fi + 1] || "") : "")?.[1]);
+  if (!Number.isInteger(blockerId) || blockerId <= 0) return ghError(args, "bad request");
+  const list = Array.isArray(deps.edges[numStr]) ? [...deps.edges[numStr]] : [];
+  if (method === "POST") {
+    if (list.includes(blockerId))
+      return ghError(args, "HTTP 422: issue is already a dependency (uniqueness)");
+    list.push(blockerId);
+    deps.edges[numStr] = list;
+    writeDepsState(deps);
+    return { err: null, stdout: "{}\n", stderr: "" };
+  }
+  if (method === "DELETE") {
+    const idx = list.indexOf(blockerId);
+    if (idx >= 0) list.splice(idx, 1);
+    deps.edges[numStr] = list;
+    writeDepsState(deps);
+    return { err: null, stdout: "{}\n", stderr: "" };
+  }
+  return ghError(args, "method not supported");
+}
 
 function readDelivery() {
   try {
@@ -145,6 +234,11 @@ function simulateGh(args) {
       headRefName: process.env.SF_TEST_FAKE_GH_PR_HEAD || "task/fake-pr",
     };
     return { err: null, stdout: `${JSON.stringify(payload)}\n`, stderr: "" };
+  }
+  // #370: REST nativa de issue dependencies (blocked_by), solo con SF_TEST_FAKE_GH_DEPS.
+  if (DEPS && args[0] === "api") {
+    const dep = simulateDeps(args ?? []);
+    if (dep) return dep;
   }
   return { err: null, stdout: "{}\n", stderr: "" };
 }
