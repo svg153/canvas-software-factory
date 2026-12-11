@@ -1,0 +1,8 @@
+format: projections.rules
+version: 0
+rules:
+  - id: quote-never-imports-tax-directly
+    description: Quote must delegate tax to the pricing policy.
+    enforcement: advisory
+    never:
+      select: {from: {id: 'module:quote'}, to: {id: 'module:tax'}}
