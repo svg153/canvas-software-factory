@@ -131,6 +131,26 @@ al menos una evidencia `archivo:línea`. Es el fixture de
 [ADR-0002](adr/0002-kojo-goals-replay.md) llevado a la fase `discover`, sin critic LLM y sin
 red. `complete` de una tarea de auditoría falla si el contrato no pasa.
 
+**Contrato implementado** en `runner/lib/contracts.mjs` (predicado puro, sin LLM ni red).
+Todo informe de auditoría exige las secciones base `## Hallazgos` y `## Validación` más al
+menos una evidencia `archivo:línea` (p. ej. `runner/sf.mjs:838`), y la sección propia del eje:
+
+| Eje          | Sección obligatoria del eje   |
+|--------------|-------------------------------|
+| `code`       | `## Deuda técnica`            |
+| `tests`      | `## Huecos de cobertura`      |
+| `perf`       | `## Medidas`                  |
+| `security`   | `## Superficie de ataque`     |
+| `a11y`       | `## Criterios WCAG`           |
+| `ux`         | `## Flujos de usuario`        |
+| `feature-gap`| `## Funcionalidad faltante`   |
+| `docs`       | `## Documentación faltante`   |
+
+`complete` de una tarea `discover`/`review` o con eje declarado (en `meta.axis` o labels
+`audit:<eje>`) valida el resultado y falla con el motivo exacto (secciones o evidencia
+faltante). `--force` y `--fail` omiten el contrato. Fixtures positivo/negativo por eje en
+`runner/test/contracts.test.mjs`.
+
 **Aceptación**: fixtures positivo/negativo en `runner/test/`; una auditoría sin evidencia
 `archivo:línea` no se puede completar; el contrato por eje está documentado en este archivo
 o en `docs/api.md`.
@@ -168,7 +188,10 @@ Prohibido crear issues duplicadas por redacción: compara archivo:línea, no el 
 - **F2 (superficie)**: presupuesto decreciente (12, 6, 3, 2…) y señal de convergencia
   calculados en `runner/lib/audit.mjs`; el canvas los pinta en el panel **Convergencia**.
   El corte automático de la fase `issues` por presupuesto sigue pendiente (#349).
-- **F3/F4**: sin implementar; siguen como issues del epic.
+- **F3 (implementado)**: contrato de auditoría por eje en `runner/lib/contracts.mjs`
+  (secciones base + sección del eje + evidencia `archivo:línea`); `complete` lo exige en
+  tareas `discover`/`review` o con eje declarado (#348).
+- **F4**: sin implementar; sigue como issue del epic (#347).
 
 ## 8. Descartado
 

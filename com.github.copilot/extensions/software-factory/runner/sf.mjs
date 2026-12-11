@@ -74,6 +74,11 @@ import {
   setFindingStatus,
 } from "./lib/audit.mjs";
 import {
+  checkAuditContract,
+  checkAuditReport,
+  resolveAuditAxis,
+} from "./lib/contracts.mjs";
+import {
   acquireClaim,
   renewClaim,
   releaseClaim,
@@ -888,6 +893,32 @@ async function cmdComplete() {
     );
     process.exit(1);
   }
+  // #348/F3: contrato de auditoría. Un informe no vacío NO basta para cerrar una
+  // auditoría: la tarea de un eje declarado debe llevar las secciones de su eje y
+  // al menos una evidencia `archivo:línea`; sin eje declarado (discover/review) se
+  // exige al menos la evidencia. --fail y --force (alternativa explícita) omiten.
+  if (!fail && !extra.includes("--force")) {
+    const axis = resolveAuditAxis(t);
+    if (axis || t.phase === "discover" || t.phase === "review") {
+      let content = "";
+      try {
+        content = await readFile(t.result_file, "utf8");
+      } catch {
+        content = "";
+      }
+      const verdict = axis
+        ? checkAuditContract(content, axis)
+        : checkAuditReport(content);
+      if (!verdict.ok) {
+        const scope = axis ? `del eje "${axis}"` : "de auditoría (sin eje declarado)";
+        console.error(
+          `Contrato de auditoría ${scope} no satisfecho en ${t.result_file}: ${verdict.reasons.join("; ")}. ` +
+            `Añade las secciones y la evidencia archivo:línea (o usa --force como alternativa explícita).`,
+        );
+        process.exit(1);
+      }
+    }
+  }
   t.status = fail ? "failed" : "done";
   t.completed_at = new Date().toISOString();
   await logEvent(repoPath, `task ${taskId} -> ${t.status}`);
@@ -1552,7 +1583,10 @@ Comandos:
        --no-intake omite ese refresh para ejecuciones manuales)
   serve <repo> [--port N] [--allow-repo <ruta>]  (panel web standalone, alias de runner/server.mjs)
   complete <repo> <taskId> [--fail|--force] [--attempt TOKEN] [--claim-key KEY]
-      (done exige informe no vacio en result_file; --force es la alternativa explicita;
+      (done exige informe no vacio en result_file; --force es la alternativa explicita.
+       En auditorías — fase discover/review o tarea con eje (meta.axis o label
+       audit:<eje>) — exige además el contrato por eje: secciones obligatorias +
+       evidencia archivo:línea, determinista y sin LLM (#348, docs/audit-convergence.md))
        --attempt/--claim-key liberan el claim exclusivo de la task — solo runner)
   pr <repo> <taskId> <url-o-número>  (registra el PR abierto por una tarea de implement en
       state.prs y task.meta.pr; la fase implement emite entonces un work order de feedback
