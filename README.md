@@ -28,7 +28,7 @@ list; blocked issues never launch early).
 - [`docs/harnesses.md`](docs/harnesses.md) â€” headless harness configuration.
 - [`docs/merge-order.md`](docs/merge-order.md) â€” merge-order semantics.
 - [`docs/audit-convergence.md`](docs/audit-convergence.md) â€” why open-ended audit loops do not converge, and the proposed audit ledger/budget.
-- [`docs/adr/`](docs/adr/) â€” architecture decision records: [0001 repository boards vs internal kanban](docs/adr/0001-repository-boards-vs-internal-kanban.md), [0002 Kojo goals/replay](docs/adr/0002-kojo-goals-replay.md), [0003 implement por olas topolÃ³gicas](docs/adr/0003-implement-dependency-waves.md), [0004 embudo Ãºnico de redacciÃ³n de secretos](docs/adr/0004-single-redaction-funnel.md), [0005 CSP y fuentes externas](docs/adr/0005-csp-policy-external-sources.md).
+- [`docs/adr/`](docs/adr/) â€” architecture decision records (repository boards vs internal kanban, Kojo goals/replay, merge-first delivery y olas de dependencias).
 - [CONTRIBUTING.md](CONTRIBUTING.md#entries-for-parallel-prs-374) â€” contribution workflow and CHANGELOG entry convention for parallel PRs (one bullet per issue, sorted by issue number, keep both sides when merging).
 
 ## Requirements
