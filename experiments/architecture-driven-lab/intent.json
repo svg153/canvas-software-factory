@@ -1,0 +1,49 @@
+{
+  "format": "architecture-intent/v1",
+  "status": "proposed-for-demo",
+  "issue": 416,
+  "scope": "static local ESM imports in demo src; not runtime behavior",
+  "intent": "Apply a 10% loyalty discount before fictional 20% tax. Keep quote as entry point and move pricing logic into a policy module; only policy imports tax.",
+  "invariants": [
+    "quote must not import tax directly",
+    "pricing-policy imports tax",
+    "no extra module or import edges",
+    "independent behavioral tests for ordinary, loyal and invalid inputs"
+  ],
+  "target": {
+    "protocolVersion": 0,
+    "schema": "graph/v0",
+    "presence": "present",
+    "entities": [
+      {
+        "id": "module:pricing-policy",
+        "kind": "module",
+        "label": "pricing-policy"
+      },
+      {
+        "id": "module:quote",
+        "kind": "module",
+        "label": "quote"
+      },
+      {
+        "id": "module:tax",
+        "kind": "module",
+        "label": "tax"
+      }
+    ],
+    "relationships": [
+      {
+        "id": "import:pricing-policy:tax",
+        "kind": "imports",
+        "from": "module:pricing-policy",
+        "to": "module:tax"
+      },
+      {
+        "id": "import:quote:pricing-policy",
+        "kind": "imports",
+        "from": "module:quote",
+        "to": "module:pricing-policy"
+      }
+    ]
+  }
+}
