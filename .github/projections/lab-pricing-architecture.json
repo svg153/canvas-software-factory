@@ -1,0 +1,22 @@
+{
+  "id": "lab-pricing-architecture",
+  "title": "Pricing fixture imports",
+  "extractor": {
+    "command": [
+      "node",
+      "experiments/architecture-driven-lab/native-extractor.mjs"
+    ],
+    "sources": [
+      "experiments/architecture-driven-lab/native-extractor.mjs",
+      "experiments/architecture-driven-lab/extract.mjs"
+    ],
+    "access": "files"
+  },
+  "renderer": "graph",
+  "execution": {
+    "determinism": "pure",
+    "scope": [
+      "experiments/architecture-driven-lab/src/**"
+    ]
+  }
+}
