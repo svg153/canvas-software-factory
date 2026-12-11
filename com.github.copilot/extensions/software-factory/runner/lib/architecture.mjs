@@ -14,6 +14,14 @@ const DIGEST = /^[a-f0-9]{64}$/;
 const ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.][A-Za-z0-9_.-]*$/;
 const LIMIT = 1024 * 1024;
+// Exact v0.4.0 descriptions observed in native Git-object extraction. They
+// are general scope caveats, not proof of missing inputs. Any other notice
+// remains fail-closed until separately evaluated.
+const KNOWN_LIMITATIONS = new Set([
+  "Local execution is not a sandbox; network and reproducibility declarations are descriptive, not enforcement.",
+  "External toolchains are not installed or pinned automatically.",
+  "Read from immutable Git objects without checkout filters; nothing was materialized.",
+]);
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const text = (value) => typeof value === "string" && value.length > 0 && value.length <= 256 && ![...value].some(c => c.charCodeAt(0) < 32);
 const fail = (message) => { throw new Error(message); };
@@ -90,9 +98,9 @@ async function extractAt(state, id, revision, base, run = command) {
       p?.revision?.kind !== "commit" || p.revision.commit !== revision || p.revision.dirty !== false ||
       !/^sha256:[a-f0-9]{64}$/.test(p.definitionDigest || "") || !DIGEST.test(d.digest || "") ||
       typeof p.definition?.extractor !== "string" ||
-      !Array.isArray(p.limitations) || p.limitations.length ||
+      !Array.isArray(p.limitations) || p.limitations.some(l => !KNOWN_LIMITATIONS.has(l)) ||
       p.execution?.fidelity !== "exact") fail("Unbound or limited native extraction");
-  return { graph:topology(d.extraction), definitionDigest:p.definitionDigest, extractionDigest:d.digest };
+  return { graph:topology(d.extraction), definitionDigest:p.definitionDigest, extractionDigest:d.digest, limitations:p.limitations };
 }
 
 function checkContract(c,state) {
@@ -194,6 +202,6 @@ export async function reviewArchitecture(state,{keyPath=process.env.SF_ARCHITECT
     if (built.definitionDigest!==c.definitionDigest) return {...result,reason:"definition provenance changed"};
     const latest=await read();
     if (latest.base?.sha!==c.base || latest.head?.sha!==result.head) return {...result,reason:"PR changed during review"};
-    return {...result,...compareTopology(c.target,built.graph),builtDigest:built.extractionDigest};
+    return {...result,...compareTopology(c.target,built.graph),builtDigest:built.extractionDigest,limitations:built.limitations};
   } catch { return {...result,reason:"signed contract or exact extraction unavailable"}; }
 }
