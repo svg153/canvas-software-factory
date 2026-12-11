@@ -82,7 +82,9 @@ ${invBlock}
 ${RESULTS_NOTE(state, task)}`;
 }
 
-const architecturePlanNote = state => architectureEnabled(state) ? `\nARCHITECTURE: escribe ${architecturePaths(state).target} como JSON con projection (ID de una proyección estática existente), base (SHA exacto del checkout) y target (extracción graph/v0, dag/v0 o architecture/v0, protocolVersion 0, presence present, entities y relationships). Describe solo la topología objetivo de UNA PR del round. No firmes ni modifiques una aprobación. Si no puedes modelar el cambio, repórtalo.\n` : "";\n\nexport function planPrompt(state, task) {
+const architecturePlanNote = state => architectureEnabled(state) ? `\nARCHITECTURE: escribe ${architecturePaths(state).target} como JSON con projection (ID de una proyección estática existente), base (SHA exacto del checkout) y target (extracción graph/v0, dag/v0 o architecture/v0, protocolVersion 0, presence present, entities y relationships). Describe solo la topología objetivo de UNA PR del round. No firmes ni modifiques una aprobación. Si no puedes modelar el cambio, repórtalo.\n` : "";
+
+export function planPrompt(state, task) {
   const p = paths(state.repo_path);
   // El informe discover vive en el result_file de su tarea: es lo que `complete` exige.
   const discoverTask = (state.tasks || []).find(
