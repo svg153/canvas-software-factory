@@ -1,0 +1,9 @@
+{
+  "id": "factory-ci",
+  "title": "Factory CI",
+  "extractor": "github-actions-jobs",
+  "inputs": {
+    "workflowPath": ".github/workflows/validate.yml"
+  },
+  "renderer": "github-actions"
+}

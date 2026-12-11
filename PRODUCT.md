@@ -55,14 +55,19 @@ Issues/Project/PRs como sistema de registro con rounds acotados y pausa segura.
   `max_rounds` por defecto 3; `pause` detiene reclutamiento; `status=done` es terminal.
 - Contrato canvas↔tests: ids de elementos, meta `__SF_ACTION_TOKEN__` y payloads de
   acciones (p. ej. init `{repo, project, project_owner, rounds}`) están cubiertos por
-  `node --test` (59 tests) — todo rediseño debe preservarlos.
+  `node --test` — todo rediseño debe preservarlos. La cifra de tests no se fija en
+  PRODUCT.md porque envejece (#336); el recuento exacto lo da la propia suite.
 - Sin `canvas.json` versionado en el árbol de la extensión: se genera desde
   `canvas-meta.json` + `plugin.json` (`tools/make-canvas-manifest.mjs`), convención
   awesome-copilot; `tools/check-external-layout.mjs` lo espeja en CI.
 - `engines.node >=20`; `@github/copilot-sdk` lo resuelve el runtime de la app (sin
   `node_modules` distribuidos).
-- El tema visual debe salir de las variables del host del canvas (webview); sin
-  assets externos ni dependencias de red en la UI.
+- El tema visual debe salir de las variables del host del canvas (webview); la UI no
+  carga assets propios desde la red. Excepción documentada (#336): Google Fonts
+  (`fonts.googleapis.com` / `fonts.gstatic.com`), permitido por la CSP del servidor
+  (#146, compatibilidad con el rediseño MD3) en
+  `com.github.copilot/extensions/software-factory/runner/lib/http.mjs`. Cualquier
+  nueva dependencia externa debe actualizar la CSP y este punto a la vez.
 - Hechos decididos pendientes: público objetivo real; si se persigue activamente la
   aceptación en awesome-copilot; política de versionado de releases próximos.
 
@@ -77,7 +82,9 @@ Issues/Project/PRs como sistema de registro con rounds acotados y pausa segura.
 ## Evidence on Hand
 
 - Repo real con historial de releases (v0.1.1, v0.1.2) y CHANGELOG; CI con gates.
-- Suite: 59 tests de contrato/runner (`node --test`) + 18 tests de instalador (Pester).
+- Suite: contrato/runner con `node --test` (recuento reproducible con
+  `git grep -cE "^\s*(test|it)\(" -- "*.test.mjs"`; 633 declaraciones en 54 archivos a
+  2026-12-10) + tests del instalador con Pester (`tests/install-tests.ps1`).
 - Issues y PRs abiertos que demuestran el propio bucle (p. ej. #84, #85 y su PR).
 - Esquema Agent Plugins 1.0.0 vendorizado en `tools/schemas/` con licencias y notice.
 - Ausencias que no deben fabricarse: no existen testimonios, casos de cliente,
