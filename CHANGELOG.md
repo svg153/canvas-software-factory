@@ -8,7 +8,17 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
     una versión publicada — así los PRs apilados no generan conflictos de merge
     en cascada sobre este archivo.
   - Subsecciones canónicas, en este orden y una sola vez cada una:
-    `### Added`, `### Changed`, `### Fixed`, `### Security`, `### Tests`.
+    `### Added`, `### Changed`, `### Fixed`, `### Security`, `### Tests`. La subsección
+    indica el tipo de cambio: `### Added` (funcionalidad nueva), `### Changed` (cambio de
+    comportamiento existente), `### Fixed` (corrección), `### Security`, `### Tests`.
+  - Una sola bala por issue, con formato `- **<descripción> (#<issue>)**: detalle`, y el
+    número de issue siempre dentro del segmento en negrita. Así cada PR aporta entradas
+    en balas autocontenidas e independientes.
+  - Dentro de cada subsección, las balas se ordenan por número de issue ascendente.
+  - Al resolver conflictos de merge en este archivo (varios PRs paralelos insertan en la
+    misma región `## [Unreleased]` y el merge secuencial genera conflictos): conservar
+    todas las balas de ambas bandas — nunca descartar entradas ajenas — y reordenar por
+    número de issue si procede.
   - Al liberar: `node tools/bump-version.mjs patch|minor|major` renombra el ancla
     al nuevo `## vX.Y.Z` y deja un `## [Unreleased]` vacío en la parte superior.
 -->
@@ -123,6 +133,12 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
   o `apm install <repo>/skills/<nombre> --target agent-skills`. El README documenta
   la nueva Opción D (solo skills). `tools/bump-version.mjs` aún no reescribe las
   versiones de `apm.yml`; mantenerlas sincronizadas a mano al liberar.
+- **Convención de entradas del CHANGELOG para PRs paralelos (#374)**: una bala por issue
+  (`- **<descripción> (#<issue>)**: detalle`), orden por número de issue dentro de cada
+  subsección y región Fixed/Added/Changed según el tipo de cambio. Al resolver conflictos
+  de merge: conservar todas las balas de ambas bandas, nunca descartar entradas. Detalle
+  en `CONTRIBUTING.md` (sección Changelog) y en el comentario de cabecera de este
+  archivo; enlazada desde el README.
 
 ### Changed
 
