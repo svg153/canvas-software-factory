@@ -27,6 +27,8 @@ import {
 } from "./runner/lib/graph.mjs";
 // #179: vistas primarias (árbol de épicas, camino crítico, próxima acción).
 import { issueTree, criticalPath, nextActions, leafProgress } from "./runner/lib/views.mjs";
+// #350: ledger de auditoría y señal de convergencia (misma fuente que el runner).
+import { AUDIT_AXES, auditSummary } from "./runner/lib/audit.mjs";
 export { deriveBoard, graphLayout, colsForWidth };
 
 // Estado de selección del master-detail «Por Issue» y del inspector del grafo.
@@ -263,6 +265,164 @@ export function roundLabel(state) {
   return Number.isFinite(max) ? `Round ${round}/${max}` : `Round ${round}`;
 }
 
+// #350/#349: superficie de convergencia en el canvas. No decide nada por su
+// cuenta: pinta el ledger que alimenta `sf audit record` y la derivación pura de
+// audit.mjs (misma fuente que el CLI).
+const AUDIT_AXIS_LABELS = {
+  code: "Código",
+  tests: "Tests",
+  perf: "Rendimiento",
+  security: "Seguridad",
+  a11y: "Accesibilidad",
+  ux: "UX/casos de uso",
+  "feature-gap": "Features",
+  docs: "Docs",
+};
+const CONVERGENCE_REASONS = {
+  done: "Fábrica terminada",
+  no_new_material_findings: "Sin hallazgos P1/P2 nuevos este round",
+  auditing: "Auditando",
+  no_evidence_yet: "Sin evidencia todavía",
+};
+
+function renderConvergence(state, doc) {
+  const host = doc.getElementById("convergence");
+  if (!host) return;
+  const summary = auditSummary(state || {});
+  const badge = doc.getElementById("convergenceBadge");
+  if (badge) {
+    badge.textContent = summary.converged ? "CONVERGIDA" : summary.stop ? "TOPE" : "EN CURSO";
+    badge.className = `chip conv-${summary.converged ? "ok" : summary.stop ? "warn" : "live"}`;
+  }
+
+  host.replaceChildren();
+  const { budget, findings } = summary;
+  const head = doc.createElement("div");
+  head.className = "conv-head";
+  const reason = doc.createElement("span");
+  reason.className = "conv-reason";
+  reason.textContent = summary.converged
+    ? CONVERGENCE_REASONS[summary.reason] || "Convergida"
+    : summary.stop
+      ? "Tope de hallazgos alcanzado: no se abre trabajo nuevo"
+      : `${CONVERGENCE_REASONS[summary.reason] || "Auditando"} · round ${summary.round}`;
+  head.appendChild(reason);
+  const counter = doc.createElement("span");
+  counter.className = "conv-budget-txt";
+  counter.textContent = `${budget.used}/${budget.total} este round · quedan ${budget.remaining}`;
+  head.appendChild(counter);
+  host.appendChild(head);
+
+  const bar = doc.createElement("div");
+  bar.className = "conv-bar";
+  bar.setAttribute?.("role", "progressbar");
+  bar.setAttribute?.("aria-valuemin", "0");
+  bar.setAttribute?.("aria-valuemax", String(budget.total));
+  bar.setAttribute?.("aria-valuenow", String(Math.min(budget.used, budget.total)));
+  bar.setAttribute?.("aria-label", "Hallazgos nuevos frente al presupuesto del round");
+  const fill = doc.createElement("div");
+  fill.className = "conv-bar-fill";
+  if (fill.style)
+    fill.style.width = `${Math.min(100, Math.round((budget.used / budget.total) * 100))}%`;
+  bar.appendChild(fill);
+  host.appendChild(bar);
+
+  if (!findings.total) {
+    appendEmpty(host, "Sin auditorías registradas todavía.", doc);
+    return;
+  }
+
+  const axisRow = doc.createElement("div");
+  axisRow.className = "conv-axes";
+  for (const axis of AUDIT_AXES) {
+    const stats = summary.axes[axis];
+    if (!stats || !stats.total) continue;
+    const chip = doc.createElement("span");
+    chip.className = "chip conv-axis";
+    chip.textContent = `${AUDIT_AXIS_LABELS[axis] || axis} ${stats.open}/${stats.total}`;
+    chip.title = `${stats.total} hallazgo(s), ${stats.fixed} corregido(s)`;
+    axisRow.appendChild(chip);
+  }
+  host.appendChild(axisRow);
+
+  const latest = doc.createElement("div");
+  latest.className = "conv-latest";
+  for (const f of summary.latest) {
+    const row = doc.createElement("div");
+    row.className = "conv-finding";
+    const sev = doc.createElement("span");
+    sev.className = `chip conv-sev conv-sev-${f.severity.toLowerCase()}`;
+    sev.textContent = f.severity;
+    row.appendChild(sev);
+    const where = doc.createElement("span");
+    where.className = "conv-where";
+    where.textContent = `${f.file}${f.line ? `:${f.line}` : ""} · ${f.rule}`;
+    where.title = where.textContent;
+    row.appendChild(where);
+    const stateChip = doc.createElement("span");
+    stateChip.className = "chip";
+    stateChip.textContent = f.issue ? `#${f.issue}` : f.status;
+    row.appendChild(stateChip);
+    latest.appendChild(row);
+  }
+  host.appendChild(latest);
+}
+
+function renderProjections(state, doc) {
+  const host = doc.getElementById("projectionsEvidence");
+  if (!host) return;
+  host.replaceChildren();
+  const evidence = state?.projections;
+  if (!evidence || evidence.round !== state.round || !Array.isArray(evidence.reviews) || !evidence.reviews.length) {
+    appendEmpty(host, "Sin evidencia estructural para este round; no equivale a una revisión limpia.", doc);
+    return;
+  }
+  for (const review of evidence.reviews.slice(0, 3)) {
+    const row = doc.createElement("div");
+    row.className = "conv-latest";
+    const title = doc.createElement("div");
+    title.className = "conv-head";
+    const label = doc.createElement("strong");
+    label.textContent = "PR #" + Number(review.pr) + " · " + (["findings", "incomplete", "no-structural-change"].includes(review.status) ? review.status : "incomplete");
+    title.appendChild(label);
+    if (/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.][A-Za-z0-9_.-]*$/.test(review.repo || "") && Number.isSafeInteger(review.pr) && review.pr > 0) {
+      const link = doc.createElement("a");
+      link.href = "https://github.com/" + review.repo + "/pull/" + review.pr;
+      link.textContent = "Abrir PR y artefactos";
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      title.appendChild(link);
+    }
+    row.appendChild(title);
+    const binding = doc.createElement("div");
+    binding.className = "conv-where";
+    binding.textContent = /^[a-f0-9]{40}$/.test(review.base || "") && /^[a-f0-9]{40}$/.test(review.head || "") ? review.base.slice(0, 12) + ".." + review.head.slice(0, 12) : "SHA no verificado";
+    row.appendChild(binding);
+    if (review.reason) {
+      const reason = doc.createElement("div");
+      reason.textContent = String(review.reason).slice(0, 140);
+      row.appendChild(reason);
+    }
+    for (const p of (Array.isArray(review.projections) ? review.projections : []).slice(0, 3)) {
+      const line = doc.createElement("div");
+      line.className = "conv-finding";
+      line.textContent = String(p.id).slice(0, 80) + " · +" + Number(p.counts?.added || 0) + " / −" + Number(p.counts?.removed || 0) + " / ~" + Number(p.counts?.modified || 0) + " · " + String(p.status).slice(0, 40);
+      row.appendChild(line);
+      for (const c of (Array.isArray(p.sample) ? p.sample : []).slice(0, 12)) {
+        const change = doc.createElement("div");
+        change.className = "conv-where";
+        change.textContent = String(c.status).slice(0, 20) + ": " + String(c.id).slice(0, 120);
+        row.appendChild(change);
+      }
+    }
+    host.appendChild(row);
+  }
+  const hint = doc.createElement("p");
+  hint.className = "empty";
+  hint.textContent = "Advisory: evidencia de los SHA observados, no un permiso de merge. Revalidar si la PR cambia.";
+  host.appendChild(hint);
+}
+
 export function renderState(state, doc = document, closedNumbers = null) {
   const status = doc.getElementById("status");
   status.textContent = state?.status || "sin estado";
@@ -456,6 +616,8 @@ export function renderState(state, doc = document, closedNumbers = null) {
     }
   }
 
+  renderProjections(state, doc);
+  renderConvergence(state, doc);
   renderDecisionQueue(state, doc, closedNumbers);
   renderRunningNow(state, doc);
   renderIssueMasterDetail(state, doc, closedNumbers);

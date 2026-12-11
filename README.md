@@ -27,7 +27,9 @@ list; blocked issues never launch early).
 - [`docs/troubleshooting.md`](docs/troubleshooting.md) — common errors and fixes.
 - [`docs/harnesses.md`](docs/harnesses.md) — headless harness configuration.
 - [`docs/merge-order.md`](docs/merge-order.md) — merge-order semantics.
+- [`docs/audit-convergence.md`](docs/audit-convergence.md) — why open-ended audit loops do not converge, and the proposed audit ledger/budget.
 - [`docs/adr/`](docs/adr/) — architecture decision records (repository boards vs internal kanban, Kojo goals/replay).
+- [CONTRIBUTING.md](CONTRIBUTING.md#entries-for-parallel-prs-374) — contribution workflow and CHANGELOG entry convention for parallel PRs (one bullet per issue, sorted by issue number, keep both sides when merging).
 
 ## Requirements
 

@@ -54,12 +54,25 @@ en `<repo>/.software-factory/state.json`. Tú eres el **motor cognitivo**: ejecu
    issue ya creada, escribe en el draft un ítem con su `number` real (`{ "title", "body", "number": 123 }`):
    la fase `issues` la **adopta** (la registra en `state.issues` sin llamar a `gh issue create`) y
    `implement` la toma como tarea. NUNCA pongas `number` en issues nuevas.
+8. **Repo ya organizado (importar con estructura)**: si el repo ya tiene issues ordenadas
+   (épicas por label, sub-issues nativas) y/o un Project vinculado, usa la acción `import_issues`
+   (canvas, botón «Importar abiertas»). Conserva `labels` y `author`, marca las
+   issues con label `epic` como `type: "epic"` (no claimables), resuelve el padre nativo de cada
+   sub-issue (`GET /issues/N/parent`, best-effort: un fallo puntual deja la issue plana) y, si el
+   run no tiene Project y el repo tiene exactamente uno vinculado, lo **adopta**
+   (`project_id`/`project_pvt_id`/`project_url`/`project_owner`); con varios, te los lista en
+   `project.available` para elegir en Init. Devuelve `{imported, open, epics, linked}`. Así el
+   canvas muestra el árbol tal cual está ordenado y continúas donde lo dejaste sin recrear nada.
 
 ## Reglas por fase
 
 - **discover**: 10 debilidades priorizadas con evidencia archivo:línea. Rápido, sin edits.
   Si `state.inventory` existe (ingesta previa), ten en cuenta el trabajo abierto: prioriza
   cerrar/avanzar PRs sin revisar e issues a medio hacer además de las nuevas debilidades.
+  Registra cada debilidad con `node <runner>/sf.mjs audit <repo> record --axis <eje>
+  --file <archivo:línea> --severity P1|P2|P3 --rule "<regla>"`. Si responde `known`, ya
+  estaba registrada: NO la conviertas en issue nueva. El canvas muestra esa cobertura y la
+  señal de convergencia en el panel **Convergencia**.
 - **plan**: estilo GSD (Goal → Spec → Deliverables) **a nivel roadmap**, no por lotes de
   implementación: epic → fase → hoja. olas wave1 quick wins / wave2 estructural /
   wave3 deuda+seguridad. 6–12 issues en el draft JSON, criterios de aceptación medibles.
@@ -94,6 +107,8 @@ en `<repo>/.software-factory/state.json`. Tú eres el **motor cognitivo**: ejecu
   `sf prs` muestra readiness y el orden del PR train.
 - **review**: subagente code-review + security-review sobre los PRs del round; añade
   nuevas oportunidades al draft para el siguiente round; veredicto SÍ/NO continuar.
+  Registra cada oportunidad con `sf audit record` antes de proponerla: `known` significa
+  que ya se vio en un round anterior y no debe reabrir trabajo.
 
 ## Seguridad y límites
 

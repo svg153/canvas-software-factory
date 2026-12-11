@@ -1,0 +1,33 @@
+name: Architecture contract runner
+on:
+  pull_request:
+    paths:
+      - 'com.github.copilot/extensions/software-factory/runner/**'
+      - 'tools/architecture-contract-native.mjs'
+      - '.github/workflows/architecture-contract-runner.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Install exact Projections binary
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 -o "$RUNNER_TEMP/gh-projections" https://github.com/githubnext/projections/releases/download/v0.4.0/gh-projections-linux-amd64
+          echo "328d70361bf13367f77cb3648076d1244d6d60a5a9f15bf6b5e376d31247927b  $RUNNER_TEMP/gh-projections" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/gh-projections"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Signed contract phase and negative controls
+        run: node --test com.github.copilot/extensions/software-factory/runner/test/architecture.test.mjs
+      - name: Native fixture and real phase transition
+        run: node tools/architecture-contract-native.mjs

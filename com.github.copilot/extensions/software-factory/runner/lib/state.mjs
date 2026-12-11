@@ -14,6 +14,7 @@ import {
 import { dirname, join } from "node:path";
 import { normTitle } from "./graph.mjs";
 import { CURRENT_SCHEMA } from "./state-migration.mjs";
+import { emptyAudit } from "./audit.mjs";
 
 export const SF_DIR = ".software-factory";
 export const PHASES = ["discover", "plan", "grill", "issues", "implement", "review"];
@@ -68,6 +69,9 @@ export function defaultState(repoPath, opts = {}) {
     // abiertas y items del Project — para que un repo "a medias" continúe de forma
     // autónoma. Lo rellena `sf.mjs intake`; null = aún sin ingesta.
     inventory: null,
+    // Ledger de auditoría (#350): huellas de hallazgos ya vistos + presupuesto y
+    // señal de convergencia. Lo alimenta `sf audit record`; la UI solo lo lee.
+    audit: emptyAudit(),
     updated_at: nowIso(),
   };
 }
@@ -278,6 +282,33 @@ async function writeStateUnlocked(repoPath, state) {
 
 export function saveState(repoPath, state) {
   return withStateLock(repoPath, () => writeStateUnlocked(repoPath, state));
+}
+
+// #358: cmdNext calcula la evidencia de entrega sobre un snapshot (state0) cargado
+// ANTES de las llamadas gh lentas (syncPrStatuses / refreshDeliveryEvidence). Si ese
+// snapshot se persiste con saveState, pisa escrituras concurrentes (p.ej. un `complete`
+// que marcó una tarea done durante la ventana): la tarea vuelve a abrirse y `next` la
+// re-emite. Este helper persiste como read-modify-write bajo lock: traslada SOLO los
+// campos `delivery` calculados (match por issue number) y las notas añadidas en esta
+// ejecución, nunca el snapshot completo.
+export async function persistDeliveryEvidence(repoPath, stale, notesBefore = "") {
+  const added =
+    typeof stale.notes === "string" && stale.notes.startsWith(notesBefore)
+      ? stale.notes.slice(notesBefore.length)
+      : "";
+  return updateState(repoPath, (cur) => {
+    const byNum = new Map((cur.issues || []).map((it) => [Number(it.number), it]));
+    let applied = false;
+    for (const src of stale.issues || []) {
+      const target = byNum.get(Number(src.number));
+      if (target && src.delivery) {
+        target.delivery = src.delivery;
+        applied = true;
+      }
+    }
+    if (added && !(cur.notes || "").includes(added)) cur.notes = (cur.notes || "") + added;
+    return applied || added ? cur : false;
+  });
 }
 
 // Read-modify-write bajo lock: ninguna mutación concurrente se pierde.

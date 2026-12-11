@@ -55,19 +55,20 @@ graph TD
 
 ## Pieces
 
-| Piece | File(s) | Role |
-|---|---|---|
-| Canvas UI | `index.html`, `app.mjs`, `ui.mjs`, `styles.css` | GitHub-Project-style panel: pipeline stepper, tasks, seeds, kanban board, dependency graph, merge order, GitHub view, intake, log, toasts. Talks to state via SSE (`/events`) and dispatches user intents as canvas actions. |
-| Canvas host | `extension.mjs` | Registers the canvas actions the App exposes (`run_intake`, `init`, `play`, `pause`, `create_project`, `sync_project`, `github_status`, `import_issues`, `autofill`, `add_idea`) and maps them onto `service.applyAction`. |
-| Action service | `lib/service.mjs` | Single dispatch point (`applyAction`) shared by the canvas host and the standalone HTTP server. |
-| State machine | `lib/state.mjs` | `PHASES = discover → plan → grill → issues → implement → review`; atomic `state.json` writes (temp file + rename). |
-| Graph logic | `lib/graph.mjs` | Canonical dependency resolution: Kahn wave layering with cycle breaking, claimable/blocked gating, kanban column derivation, merge order. `ui.mjs` mirrors it for the browser. |
-| Work orders | `lib/prompts.mjs` | Phase-specific prompts emitted by `next` (anti-injection wrapping of issue data, feedback-consumption steps, result-file paths). |
-| GitHub wrapper | `lib/gh.mjs` | Runs `gh` with `owner/name` validation; judges success by exit code only; issue creation with transient/deterministic failure classification and bounded retries. |
-| CLI | `sf.mjs` | The command surface documented in [`api.md`](api.md); owns the mechanical `issues` phase and wave gating of `implement`. |
-| Standalone server | `server.mjs`, `lib/http.mjs` | Serves the canvas + JSON API (`/state`, `/board`, `/graph`, `/order`, `/events`, `/action`, `/token`) with CSRF protection, for use without the Copilot App. |
-| Headless adapters | `lib/harnesses.mjs`, `lib/adapters/` | Run the loop outside the App (see [`docs/harnesses.md`](harnesses.md)). |
-| Skill | `skills/software-factory/SKILL.md` | The contract the agent follows while executing work orders. |
+| Piece             | File(s)                                         | Role                                                                                                                                                                                                                                    |
+| ----------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Canvas UI         | `index.html`, `app.mjs`, `ui.mjs`, `styles.css` | GitHub-Project-style panel: pipeline stepper, tasks, seeds, kanban board, dependency graph, merge order, GitHub view, intake, log, toasts. Talks to state via SSE (`/events`) and dispatches user intents as canvas actions.            |
+| Canvas host       | `extension.mjs`                                 | Registers the canvas actions the App exposes (`run_intake`, `init`, `play`, `pause`, `create_project`, `sync_project`, `github_status`, `import_issues`, `autofill`, `add_idea`) and maps them onto `service.applyAction`.              |
+| Action service    | `lib/service.mjs`                               | Single dispatch point (`applyAction`) shared by the canvas host and the standalone HTTP server.                                                                                                                                         |
+| State machine     | `lib/state.mjs`                                 | `PHASES = discover → plan → grill → issues → implement → review`; atomic `state.json` writes (temp file + rename).                                                                                                                      |
+| Graph logic       | `lib/graph.mjs`                                 | Canonical dependency resolution: Kahn wave layering with cycle breaking, claimable/blocked gating, kanban column derivation, merge order. `ui.mjs` mirrors it for the browser.                                                          |
+| Work orders       | `lib/prompts.mjs`                               | Phase-specific prompts emitted by `next` (anti-injection wrapping of issue data, feedback-consumption steps, result-file paths).                                                                                                        |
+| Audit ledger      | `lib/audit.mjs`                                 | Stable finding fingerprints (`axis\|file\|line\|rule`), per-axis coverage, decreasing per-round budget and convergence signal. Served to the browser as `/runner/lib/audit.mjs` so the canvas does not duplicate the derivation (#350). |
+| GitHub wrapper    | `lib/gh.mjs`                                    | Runs `gh` with `owner/name` validation; judges success by exit code only; issue creation with transient/deterministic failure classification and bounded retries.                                                                       |
+| CLI               | `sf.mjs`                                        | The command surface documented in [`api.md`](api.md); owns the mechanical `issues` phase and wave gating of `implement`.                                                                                                                |
+| Standalone server | `server.mjs`, `lib/http.mjs`                    | Serves the canvas + JSON API (`/state`, `/board`, `/graph`, `/order`, `/events`, `/action`, `/token`) with CSRF protection, for use without the Copilot App.                                                                            |
+| Headless adapters | `lib/harnesses.mjs`, `lib/adapters/`            | Run the loop outside the App (see [`docs/harnesses.md`](harnesses.md)).                                                                                                                                                                 |
+| Skill             | `skills/software-factory/SKILL.md`              | The contract the agent follows while executing work orders.                                                                                                                                                                             |
 
 ## Data flow
 
@@ -88,13 +89,13 @@ graph TD
 
 ## State layout (`<repo>/.software-factory/`)
 
-| Path | Content |
-|---|---|
-| `state.json` | Atomic factory state: `round`, `phase`, `status`, `tasks`, `issues`, `seeds`, `inventory`, `issue_failures`, `notes`. |
-| `events.log` | Append-only event log. |
-| `issues-draft.json` | Plan/grill output consumed by the `issues` phase. |
-| `results/<taskId>.md` | Agent report required (non-empty) to `complete` a task. |
-| `pending/` | Work-order files emitted by `next`. |
+| Path                  | Content                                                                                                                                         |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state.json`          | Atomic factory state: `round`, `phase`, `status`, `tasks`, `issues`, `seeds`, `inventory`, `audit` (finding ledger), `issue_failures`, `notes`. |
+| `events.log`          | Append-only event log.                                                                                                                          |
+| `issues-draft.json`   | Plan/grill output consumed by the `issues` phase.                                                                                               |
+| `results/<taskId>.md` | Agent report required (non-empty) to `complete` a task.                                                                                         |
+| `pending/`            | Work-order files emitted by `next`.                                                                                                             |
 
 `.software-factory/` must be gitignored in the target repo (work orders and results
 can contain repo content).

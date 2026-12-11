@@ -6,6 +6,10 @@ import { deriveBoard, graphLayout, mergeOrder } from "./graph.mjs";
 
 // Token aleatorio por instancia. GET / ya no lo incrusta: la UI lo pide a /token (mismo origen,
 // tras validar Host/Origin) y lo envía en `x-sf-token` en /state, /events y POST.
+// #381: EventSource no puede enviar cabeceras, así que el canvas autentica /events con un
+// ticket de corta vida emitido por POST /events-ticket (cabecera x-sf-token). El token de
+// instancia ya no viaja en query strings del canvas; ?token= en /events queda como
+// fallback deprecado para clientes antiguos.
 export const ACTION_TOKEN_HEADER = "x-sf-token";
 const LOOPBACK_HOSTS = ["127.0.0.1", "localhost", "[::1]"];
 
@@ -78,6 +82,8 @@ export function createFactoryServer({
   applyAction,
   subscribe,
   allowHosts = [],
+  // #381: vida del ticket de /events (default 15 min; los tests acortan el TTL).
+  eventTicketTtlMs = 15 * 60 * 1000,
 }) {
   const allowed = new Set([...LOOPBACK_HOSTS, ...allowHosts.map((h) => h.toLowerCase())]);
   // Host sin puerto (proxy/port-forward que reescribe cabeceras): el control real es la
@@ -107,6 +113,27 @@ export function createFactoryServer({
   const tokenOk = (header) => {
     if (typeof header !== "string" || header.length !== actionToken.length) return false;
     return timingSafeEqual(Buffer.from(header, "utf8"), Buffer.from(actionToken, "utf8"));
+  };
+  // #381: tickets de /events. EventSource no puede enviar cabeceras, así que en vez de
+  // el token de instancia en la query string se emite un ticket corto (solo abre /events,
+  // de solo lectura) vía POST /events-ticket autenticado con x-sf-token. Multi-uso dentro
+  // del TTL para que EventSource pueda reintentar la misma URL; expira solo y se purga al
+  // emitir uno nuevo. El Map vive por instancia de servidor (no compartido entre tests).
+  const eventTickets = new Map();
+  const issueEventTicket = () => {
+    const now = Date.now();
+    for (const [t, exp] of eventTickets) if (exp <= now) eventTickets.delete(t);
+    const ticket = randomBytes(24).toString("hex");
+    eventTickets.set(ticket, now + eventTicketTtlMs);
+    return ticket;
+  };
+  const consumeEventTicket = (ticket) => {
+    const exp = eventTickets.get(ticket);
+    if (typeof exp !== "number" || exp <= Date.now()) {
+      eventTickets.delete(ticket);
+      return false;
+    }
+    return true;
   };
   const server = createServer(async (req, res) => {
     // #188: nonce por request, distinto en cada respuesta HTML.
@@ -158,15 +185,37 @@ export function createFactoryServer({
         res.end(JSON.stringify({ token: actionToken }));
         return;
       }
+      // #381: emite un ticket corto para /events (EventSource no puede enviar
+      // cabeceras). Exige x-sf-token como el resto de rutas de estado y aplica la
+      // misma defensa cross-site que POST /action. No resuelve repo: el ticket no
+      // depende de un repo concreto.
+      if (req.method === "POST" && path === "/events-ticket") {
+        if (req.headers["sec-fetch-site"] === "cross-site")
+          return deny(res, 403, "sf_origen_no_permitido");
+        if (!tokenOk(req.headers[ACTION_TOKEN_HEADER]))
+          return deny(res, 401, "sf_csrf_token_invalido");
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ ticket: issueEventTicket(), expires_in: eventTicketTtlMs / 1000 }));
+        return;
+      }
       const needsToken = statePaths.has(path);
       if (needsToken) {
-        // /events lo consume EventSource, que no puede enviar cabeceras: acepta ?token=.
-        // Riesgo aceptado: solo localhost, Host/Origin validados y el token puede quedar en historial/logs locales.
-        const supplied =
-          req.headers[ACTION_TOKEN_HEADER] ??
-          (path === "/events" ? requestUrl.searchParams.get("token") : undefined);
-        if (!tokenOk(supplied))
-          return deny(res, path === "/action" ? 403 : 401, "sf_csrf_token_invalido");
+        if (path === "/events" && requestUrl.searchParams.has("ticket")) {
+          // #381: vía preferida del canvas. Si se envía ?ticket= este es la única
+          // credencial aceptada (un ticket inválido no cae al fallback de token).
+          if (!consumeEventTicket(requestUrl.searchParams.get("ticket")))
+            return deny(res, 401, "sf_csrf_token_invalido");
+        } else {
+          // Fallback deprecado: ?token= sigue existiendo para clientes antiguos
+          // (EventSource no puede enviar cabeceras). Riesgo: el token queda en
+          // historial/logs locales; solo localhost con Host/Origin validados.
+          // El canvas ya no lo usa (pide un ticket en POST /events-ticket).
+          const supplied =
+            req.headers[ACTION_TOKEN_HEADER] ??
+            (path === "/events" ? requestUrl.searchParams.get("token") : undefined);
+          if (!tokenOk(supplied))
+            return deny(res, path === "/action" ? 403 : 401, "sf_csrf_token_invalido");
+        }
       }
       if (req.method === "GET" && (path === "/ui.mjs" || path === "/app.mjs")) {
         res.writeHead(200, {
@@ -206,6 +255,16 @@ export function createFactoryServer({
           "Cache-Control": "no-store",
         });
         res.end(await readFile(join(extensionDir, "runner", "lib", "views.mjs"), "utf8"));
+        return;
+      }
+      // #350: ui.mjs importa audit.mjs (ledger/cobertura/convergencia) para no
+      // duplicar la derivación en el navegador. Misma ruta fija y criterio.
+      if (req.method === "GET" && path === "/runner/lib/audit.mjs") {
+        res.writeHead(200, {
+          "Content-Type": "text/javascript; charset=utf-8",
+          "Cache-Control": "no-store",
+        });
+        res.end(await readFile(join(extensionDir, "runner", "lib", "audit.mjs"), "utf8"));
         return;
       }
       // R1: hoja de estilos externa (antes CSS inline en index.html). Solo este archivo:
