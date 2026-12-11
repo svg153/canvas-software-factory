@@ -1,0 +1,23 @@
+{
+  "id": "factory-pipeline",
+  "title": "Declared factory phase order",
+  "extractor": {
+    "command": [
+      "node",
+      ".github/projections/factory-model/extract.mjs",
+      "pipeline"
+    ],
+    "sources": [
+      ".github/projections/factory-model/extract.mjs"
+    ],
+    "access": "files"
+  },
+  "renderer": "graph",
+  "execution": {
+    "determinism": "pure",
+    "scope": [
+      "com.github.copilot/extensions/software-factory/runner/lib/state.mjs",
+      ".github/projections/factory-model/extract.mjs"
+    ]
+  }
+}
