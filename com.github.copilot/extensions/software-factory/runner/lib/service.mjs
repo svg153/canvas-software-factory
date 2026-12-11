@@ -230,7 +230,38 @@ export function createFactoryService({
           "no se pudieron vincular las issues: revisa owner/repo con «Detectar»",
         );
       }
-      return { status: "import_issues", ...out };
+      // Si el repo ya está organizado con un Project vinculado y el run no tiene, se
+      // adopta (continuar donde lo dejó en vez de crear otro board). Best-effort: un
+      // fallo de detección no invalida la importación de issues ya persistida.
+      let project = null;
+      try {
+        if (!state.project_id) {
+          const projects = await listLinkedProjects(state.repo, runGh ? { runGh } : {});
+          if (projects.length === 1) {
+            const p = projects[0];
+            const merged = await updateState(repoDir, (current) => {
+              if (!current) return false;
+              if (current.project_id) return current; // adoptado en paralelo: no pisar
+              current.project_id = String(p.number);
+              current.project_pvt_id = p.id || null;
+              current.project_url = p.url || null;
+              current.project_owner = p.owner || state.repo.split("/")[0];
+              return current;
+            });
+            if (merged) {
+              broadcast(repoDir, merged);
+              project = { adopted: { number: p.number, title: p.title } };
+            }
+          } else if (projects.length > 1) {
+            project = {
+              available: projects.map((p) => ({ number: p.number, title: p.title, owner: p.owner })),
+            };
+          }
+        }
+      } catch {
+        /* sin Projects detectables: la importación de issues sigue adelante */
+      }
+      return { status: "import_issues", ...out, ...(project ? { project } : {}) };
     }
     if (actionName === "next") {
       const out = await run("node", [RUNNER, "next", repoDir], { windowsHide: true });

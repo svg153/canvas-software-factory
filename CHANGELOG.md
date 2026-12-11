@@ -26,6 +26,17 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
   convergen, con las causas mapeadas al runner (`prompts.mjs`, `sf.mjs`, `state.mjs`) y
   cuatro propuestas (ledger, presupuesto, contrato de evidencia y `sf resume`) agrupadas en
   el epic #352.
+- **Importación de issues con estructura**: `import_issues` ya no aplana el
+  repo. Conserva `labels` y `author` de cada issue importada, marca como `type: "epic"`
+  las que llevan una label que casa con `/epic/i` (excluidas de claimable en el grafo),
+  y resuelve la jerarquía nativa de sub-issues vía `GET /issues/N/parent` (concurrencia
+  acotada, best-effort: un fallo puntual deja la issue plana sin bloquear la importación).
+  La respuesta añade `{epics, linked}` y el canvas informa de épicas e issues bajo
+  épica importadas. Además, si el run no tiene Project y el repo tiene exactamente uno
+  vinculado, `import_issues` lo adopta (`project_id`/`project_pvt_id`/`project_url`/
+  `project_owner`) y reporta `project.adopted`; con varios, reporta `project.available`
+  para elegirlo en Init. Así un repo ya organizado (p. ej. con épicas y Projects como
+  ghspain/octo-charlas-hub) se importa con su estructura y se continúa donde lo dejó.
 - **Serie Graph-first round 4 (#173–#182)**: entrega verificada, WIP=1 y vistas primarias.
   - **Evidencia de entrega (#174)**: `lib/delivery.mjs` clasifica cada issue como
     `unknown | blocked | implemented | waiting | merged | failed` a partir de las
