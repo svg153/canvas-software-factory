@@ -354,6 +354,13 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Security
 
+- **Ticket de corta vida para `/events` (#381)**: el token de instancia ya no viaja en la
+  query string de `/events` (quedaba en logs, historial y `Referer`). El canvas pide ahora
+  un ticket vía `POST /events-ticket` (autenticado con `x-sf-token` y con guard contra
+  peticiones cross-site) y se suscribe con `?ticket=`. Los tickets caducan a los 15 min
+  (TTL configurable) y son reutilizables dentro de ese TTL para que el auto-reconnect de
+  EventSource siga funcionando; al expirar, el cliente detecta el estado CLOSED y pide
+  uno nuevo. El fallback `?token=` queda marcado como deprecado.
 - **Backup de `sf migrate` con permisos 0600**: era la única escritura de estado sin
   modo restringido; ahora usa `mode: 0o600` + `chmod` (no-op en Windows, documentado),
   igual que `atomicWrite` y `events.log`. El contenido ya pasaba por `redactSecrets`.

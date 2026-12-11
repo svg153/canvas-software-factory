@@ -203,6 +203,7 @@ async function runApp({
   class FakeES {
     constructor(url) {
       this.url = url;
+      this.readyState = 0;
       sources.push(this);
     }
   }
@@ -221,8 +222,15 @@ async function runApp({
       calls.push({ url, opts });
       if (fetchImpl) return fetchImpl(url, opts);
       return {
+        ok: true,
         json: async () =>
-          url === "/token" ? { token } : url.startsWith("/action") ? { status: "ok" } : state,
+          url === "/token"
+            ? { token }
+            : url === "/events-ticket"
+              ? { ticket: "tic", expires_in: 900 }
+              : url.startsWith("/action")
+                ? { status: "ok" }
+                : state,
       };
     },
   };
@@ -240,11 +248,73 @@ test("app.mjs: carga /state, renderiza y se suscribe a /events con repo", async 
   assert.equal(calls[0].url, "/token");
   assert.equal(calls[1].url, "/state?repo=C%3A%5Cx");
   assert.equal(els.status.textContent, "running");
-  assert.equal(sources[0].url, "/events?repo=C%3A%5Cx&token=tok");
+  // #381: el canvas autentica /events con un ticket emitido por POST /events-ticket;
+  // el token de instancia ya no viaja en la query string.
+  const ticketCall = calls.find((c) => c.url === "/events-ticket");
+  assert.ok(ticketCall, "debe pedir un ticket en POST /events-ticket");
+  assert.equal(ticketCall.opts.method, "POST");
+  assert.equal(ticketCall.opts.headers["x-sf-token"], "tok");
+  assert.equal(sources[0].url, "/events?repo=C%3A%5Cx&ticket=tic");
+  assert.doesNotMatch(sources[0].url, /token=/);
   sources[0].onmessage({ data: JSON.stringify({ status: "paused", phase: "plan" }) });
   assert.equal(els.status.textContent, "paused");
   sources[0].onerror();
   assert.match(els.log.textContent, /conexión SSE perdida/);
+});
+
+test("app.mjs: #381 ticket caído programa reconexión y CLOSED pide ticket nuevo", async () => {
+  let ticketAttempts = 0;
+  const timers = [];
+  const realSetTimeout = globalThis.setTimeout;
+  // Captura los timers de reconexión (3000 ms reales) sin esperar reloj.
+  globalThis.setTimeout = (fn, ms) => {
+    timers.push({ fn, ms });
+    return timers.length;
+  };
+  try {
+    const { els, sources } = await runApp({
+      search: "?repo=C%3A%5Cx",
+      fetchImpl: async (url) => {
+        if (url === "/events-ticket") {
+          ticketAttempts++;
+          if (ticketAttempts === 1) return { ok: false, status: 500 };
+          return {
+            ok: true,
+            json: async () => ({ ticket: `t${ticketAttempts}`, expires_in: 900 }),
+          };
+        }
+        if (url.startsWith("/action")) return { ok: true, json: async () => ({ status: "ok" }) };
+        if (url === "/token") return { ok: true, json: async () => ({ token: "tok" }) };
+        return { ok: true, json: async () => ({ status: "running", phase: "plan" }) };
+      },
+    });
+    // Primer arranque: el ticket falla → sin EventSource y reconexión programada.
+    assert.equal(ticketAttempts, 1);
+    assert.equal(sources.length, 0);
+    const reconnects = timers.filter((t) => t.ms === 3000);
+    assert.equal(reconnects.length, 1);
+    assert.match(els.log.textContent, /no se pudo emitir el ticket/);
+    // El timer relanza loadRepo: segundo ticket emitido y EventSource creado.
+    await reconnects[0].fn();
+    assert.equal(ticketAttempts, 2);
+    assert.equal(sources.length, 1);
+    assert.equal(sources[0].url, "/events?repo=C%3A%5Cx&ticket=t2");
+    assert.equal(sources[0].readyState, 0);
+    // readyState != 2: EventSource reintenta solo; no se duplica la reconexión.
+    sources[0].onerror();
+    assert.equal(timers.filter((t) => t.ms === 3000).length, 1);
+    // CLOSED (2) tras ticket expirado: onerror programa reconexión con ticket nuevo.
+    sources[0].readyState = 2;
+    sources[0].onerror();
+    const reconnects2 = timers.filter((t) => t.ms === 3000);
+    assert.equal(reconnects2.length, 2);
+    await reconnects2[1].fn();
+    assert.equal(ticketAttempts, 3);
+    assert.equal(sources.length, 2);
+    assert.equal(sources[1].url, "/events?repo=C%3A%5Cx&ticket=t3");
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+  }
 });
 
 test("app.mjs: status missing renderiza estado vacío", async () => {
