@@ -45,3 +45,7 @@ Review runs before emitting the review work order and can be refreshed via `arch
 - The normal factory stays unchanged when not enabled. The native CI experiment creates temporary Git commits and a test key; PR metadata is injected rather than calling GitHub on a fictional repository.
 
 Related: #416, #423, #414, #417.
+
+## Canvas inspection panel
+
+In the Pipeline tab, select **Inspeccionar contrato**. This read-only action re-reads the current contract and verifies the detached signature, plan/draft hashes and baseline provenance. It displays the current and target topology, expected differences, bounded redacted plan/draft previews and the full contract digest. The view is an explicit snapshot; refresh after edits and verify the original files in the trusted signing context. The panel does not sign, accept keys, execute HTML, or grant merge authority. It is not a replacement for the native interactive renderer. A previous review is shown only when its round and digest match, and its SHA is explicitly historical until revalidated. Browser CI exercises unsigned, externally signed test fixture and changed-plan states against the real service/CLI.
