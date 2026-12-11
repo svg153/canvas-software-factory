@@ -1,0 +1,5 @@
+# Architecture-driven development experiment (#416)
+
+A public fictional pricing fixture, not financial advice or production code. Discover: inspect the baseline entry point and tax module. Plan: `intent.json` declares desired import graph and functional acceptance before implementation. Grill: explicit bounds, no direct quote-to-tax edge, independent acceptance tests. The plan status is proposed-for-demo; there is no claimed independent human approval. The user's authorization is to run the experiment, not to attest a specific plan.
+
+Implement: the assistant changes actual source files in subsequent commits. Review: compare extracted baseline to target, target to actual source, run native structural rules and behavioral tests, record hashes and negative controls. The constrained static extractor sees only literal local imports in this fixture, not dynamic calls or actual runtime dependencies. This is a staged agent-authored experiment, not an autonomous execution of every Canvas phase or a measurement of reviewer speed.
