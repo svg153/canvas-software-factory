@@ -23,6 +23,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
       - name: Verify versions, CHANGELOG and skill sync
         id: check
         run: echo "version=$(node tools/check-release.mjs)" >> "$GITHUB_OUTPUT"

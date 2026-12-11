@@ -38,8 +38,20 @@ dependencies are missing.)
 
 Useful scripts:
 
+- `npm run test:all` — run the three Node test suites in sequence from the repository root:
+  the extension suite (`com.github.copilot/extensions/software-factory`), the pre-commit hook
+  tests (`tests/precommit-tests.mjs`) and the desktop tests (`desktop/test/`). It mirrors the
+  Node suites that the `Validate` workflow runs; `test:e2e` (Playwright) and
+  `tests/install-tests.ps1` (Windows-only) stay separate so their CI step semantics do not
+  change.
 - `npm run lint` — run ESLint over the whole repository.
 - `npm run format` / `npm run format:check` — run Prettier over the whole repository.
+- `node tools/prune-task-branches.mjs` — dry-run report of stale `task/*` remote
+  branches, classified as merged (ancestor of `origin/main`), orphaned, or
+  protected by an open PR. Add `--apply` to delete the orphaned branches
+  (branches with an open PR are never deleted; if `gh pr list` cannot be
+  parsed, nothing is deleted). `--apply --include-merged` also deletes merged
+  branches. Tests: `node --test tools/test/prune-task-branches.test.mjs`.
 
 Many pre-existing files are not Prettier-clean yet: the hook reformats a file
 when your commit touches it, so expect small formatting diffs in older files.
@@ -88,6 +100,23 @@ catalog copy is a byte-identical mirror (LF line endings).
   `### Added`, `### Changed`, `### Fixed`, `### Security`, `### Tests`.
 - The convention is documented in an HTML comment at the top of `CHANGELOG.md`.
 
+### Entries for parallel PRs (#374)
+
+Several PRs land in parallel and all of them insert into the same `## [Unreleased]`
+region, so sequential merges produce a conflict in `CHANGELOG.md` after the first one.
+The entry convention below keeps those conflicts trivial to resolve:
+
+- **One bullet per issue**, in the form `- **<description> (#<issue>)**: details`, with
+  the issue number inside the bold lead segment. Each PR contributes self-contained
+  bullets on independent lines.
+- **Order by issue number** ascending within each subsection.
+- **Region by change type**: `### Added` (new functionality), `### Changed` (behavior
+  change to something existing), `### Fixed` (bug fixes), plus `### Security` and
+  `### Tests`.
+- **Conflict resolution**: when merging sequentially and `CHANGELOG.md` conflicts, keep
+  every bullet from both sides — never drop someone else's entry — and re-sort by issue
+  number if needed. The resolution is always mechanical: concatenate both bands.
+
 ## Release process
 
 Releases are automatic once a version bump lands on `main`:
@@ -129,6 +158,7 @@ disposable E2E toolchain, and the runner itself uses only Node built-ins.
 This repository uses .gitattributes to normalize line endings to LF (Unix-style).
 
 **For contributors:**
+
 - New commits will automatically use LF line endings
 - Existing files have been renormalized to LF
 - Git will warn about whitespace errors on Windows if your editor uses CRLF, but commits will be normalized

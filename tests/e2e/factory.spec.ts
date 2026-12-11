@@ -70,7 +70,8 @@ test.beforeAll(async () => {
   mkdirSync(SHOT_DIR, { recursive: true });
   repoDir = createTempRepo();
   serverUrl = await startServer(repoDir);
-  // CSRF token necesario para /state, POST /action y /events.
+  // CSRF token necesario para /state y POST /action. (#381: /events ya no usa el token
+  // de instancia; el canvas pide un ticket en POST /events-ticket.)
   const resp = await fetch(`${serverUrl}/token`);
   token = ((await resp.json()) as { token: string }).token;
 });
