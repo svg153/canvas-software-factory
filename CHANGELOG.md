@@ -428,6 +428,14 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
   que una pestaña del dock oculta `#views` y expande el panel, y que al volver a una vista
   principal el panel deja de pintarse (antes: caja vacía).
 
+- **Candado de paridad del layout ui.mjs ↔ graph.mjs (#341)**: la eliminación de
+  duplicación de R3/#105 (ui.mjs importa `runner/lib/graph.mjs` y re-exporta la
+  derivación en vez de espejarla) queda fijada en `ui-gaps.test.mjs`: un candado de
+  fuente falla si ui.mjs redefine `graphLayout`/`deriveBoard`/`mergeOrder`/
+  `issueColumn`/`colsForWidth`/`rebuildGraph`, y un test de paridad comprueba que
+  ambas rutas producen tablero, layout y nº de columnas idénticos para el mismo
+  fixture (incluido `NaN` en anchos).
+
 - **Cobertura desktop Tauri ampliada (#120)**: nuevos `desktop/test/sidecar-paths.test.mjs`
   (DEFAULT_SERVER existe y resuelve al runner standalone, DEFAULT_PORT, boundaries de
   `sidecarUrl`, `buildSidecarArgs` con override de `allowRepo` y puertos inválidos,
