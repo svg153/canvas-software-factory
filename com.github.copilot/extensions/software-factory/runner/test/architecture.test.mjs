@@ -5,6 +5,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm, symlink } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
+import { createIssuesFromDraft } from "../lib/gh.mjs";
 import { defaultState, paths, saveState } from "../lib/state.mjs";
 import { architecturePaths, prepareArchitecture, architectureGate, reviewArchitecture, compareTopology, inspectArchitecture } from "../lib/architecture.mjs";
 const base="a".repeat(40),head="b".repeat(40);
@@ -125,4 +126,46 @@ test("inspection rejects symlinked contract without reading target",async t=>{
   const view=await inspectArchitecture(state,{keyPath,run});
   assert.equal(view.status,"unavailable");
   assert.equal(view.digest,undefined);
+});
+
+test("issue creation preview consumes signed draft bytes, not a second file read",async t=>{
+  const {state,p,keyPath,approve}=await setup(t);
+  await prepareArchitecture(state,{run});
+  await approve();
+  const gate=await architectureGate(state,{keyPath,includeDraft:true});
+  assert.equal(gate.status,"signed");
+  assert.equal((await architectureGate(state,{keyPath})).draftRaw,undefined);
+  await writeFile(p.draft,JSON.stringify({issues:[{title:"Unapproved replacement"}]}));
+  const result=await createIssuesFromDraft(state,{dryRun:true,approvedDraftRaw:gate.draftRaw});
+  assert.equal(result.length,1);
+  assert.ok(state.issues.some(i=>i.title==="Implement review"));
+  assert.ok(!state.issues.some(i=>i.title==="Unapproved replacement"));
+  assert.equal((await architectureGate(state,{keyPath})).status,"blocked");
+});
+test("incomplete extraction, absent input and plan mutation during review cannot match",async t=>{
+  const {state,p,keyPath,approve}=await setup(t);
+  await prepareArchitecture(state,{run});
+  await approve();
+  const options={keyPath,run,runGh:async()=>JSON.stringify(pr)};
+  const missing=async (bin,args)=>args[0]==="show"&&args[1]===head?JSON.stringify(doc(head,{...graph,presence:"absent"})):run(bin,args);
+  const partial=async (bin,args)=>args[0]==="show"&&args[1]===head?JSON.stringify(doc(head,{...changed,missingInputs:["source"]})):run(bin,args);
+  const unavailable=async (bin,args)=>{if(args[0]==="show")throw Error("CLI unavailable");return run(bin,args);};
+  for(const candidate of [missing,partial,unavailable]) assert.equal((await reviewArchitecture(state,{...options,run:candidate})).status,"incomplete");
+  const mutation=async (bin,args)=>{
+    if(args[0]==="show"&&args[1]===head) await writeFile(p.plan,"changed during extraction");
+    return run(bin,args);
+  };
+  assert.equal((await reviewArchitecture(state,{...options,run:mutation})).status,"incomplete");
+});
+test("snapshot cannot show a valid gate when plan changes during extraction",async t=>{
+  const {state,p,keyPath,approve}=await setup(t);
+  await prepareArchitecture(state,{run});
+  await approve();
+  const mutation=async (bin,args)=>{
+    if(args[0]==="show") await writeFile(p.plan,"changed during extraction");
+    return run(bin,args);
+  };
+  const view=await inspectArchitecture(state,{keyPath,run:mutation});
+  assert.equal(view.status,"inputs-changed");
+  assert.equal(view.gate,"blocked");
 });
