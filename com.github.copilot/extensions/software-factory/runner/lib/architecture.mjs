@@ -211,6 +211,9 @@ export async function inspectArchitecture(state,{keyPath=process.env.SF_ARCHITEC
   if (!state || !architectureEnabled(state)) return {enabled:false,status:"disabled"};
   const result={enabled:true,round:state.round,phase:state.phase,status:"unavailable",advisoryOnly:true};
   try {
+    const root=await realpath(state.repo_path);
+    const directory=paths(state.repo_path).root;
+    if (await realpath(directory)!==join(root,".software-factory")) fail("Unsafe state directory");
     const files=architecturePaths(state);
     const bytes=await boundedRead(files.contract);
     const c=checkContract(JSON.parse(bytes),state);
@@ -232,12 +235,14 @@ export async function inspectArchitecture(state,{keyPath=process.env.SF_ARCHITEC
     } catch { result.draftMatches=false; }
     result.status="awaiting-signature";
     try {
-      await readApprovedArchitecture(state,{keyPath});
+      const approved=await readApprovedArchitecture(state,{keyPath});
+      if (approved.digest!==result.digest) fail("Contract changed during inspection");
       result.status=result.planMatches && (!["grill","issues"].includes(state.phase)||result.draftMatches) ? "signature-valid" : "inputs-changed";
     } catch { /* Missing or invalid signature is never approval. */ }
     if (!result.planMatches || (["grill","issues"].includes(state.phase)&&!result.draftMatches)) result.status="inputs-changed";
     if (["grill","issues"].includes(state.phase)) {
-      result.gate=(await architectureGate(state,{keyPath}))?.status||"blocked";
+      const gate=await architectureGate(state,{keyPath});
+      result.gate=gate?.status==="signed" && gate.digest===result.digest && result.status==="signature-valid"?"signed":"blocked";
     }
     const clean=(g)=>({
       entities:g.entities.slice(0,50).map(e=>({id:redactSecrets(e.id),kind:redactSecrets(e.kind)})),
