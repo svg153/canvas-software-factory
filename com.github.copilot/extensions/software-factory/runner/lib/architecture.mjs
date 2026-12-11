@@ -119,11 +119,15 @@ export async function prepareArchitecture(state,{run=command}={}) {
   const baseline = await extractAt(state,request.projection,request.base,request.base,run);
   const target = topology(request.target);
   if (target.schema !== baseline.graph.schema) fail("Target schema differs from baseline");
+  const planBytes = await boundedRead(p.plan);
+  const draftBytes = await boundedRead(p.draft);
+  const draft = JSON.parse(draftBytes);
+  if (!Array.isArray(draft.issues) || draft.issues.length !== 1 || !["task",undefined].includes(draft.issues[0]?.type) || !text(draft.issues[0]?.title)) fail("Single executable issue required in architecture mode");
   const contract = checkContract({
     format:"sf-architecture-contract/v1", repo:state.repo, round:state.round, base:request.base,
     cli:"0.4.0", scope:"single-pr-topology", projection:request.projection,
     definitionDigest:baseline.definitionDigest, baselineDigest:baseline.extractionDigest,
-    planDigest:sha(await boundedRead(p.plan)), draftDigest:sha(await boundedRead(p.draft)), target,
+    planDigest:sha(planBytes), draftDigest:sha(draftBytes), target,
   },state);
   const bytes = Buffer.from(JSON.stringify(contract,null,2)+"\n");
   // Exclusive creation: never silently replace the signing payload.
@@ -173,6 +177,7 @@ export async function reviewArchitecture(state,{keyPath=process.env.SF_ARCHITECT
   try {
     const {contract:c,digest} = await readApprovedArchitecture(state,{keyPath});
     result.contractDigest=digest;
+    if (sha(await boundedRead(paths(state.repo_path).plan)) !== c.planDigest) return {...result,reason:"plan changed after approval"};
     result.projection=c.projection;
     result.base=c.base;
     const prs=[...new Set((state.prs || []).filter(p=>p.round===state.round).map(p=>p.number))];
