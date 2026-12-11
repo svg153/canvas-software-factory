@@ -1,0 +1,10 @@
+format: projections.rules
+version: 0
+rules:
+  - id: implement-requires-declared-review
+    description: When implement is declared, review must also be declared.
+    enforcement: advisory
+    must:
+      select: {id: 'phase:implement'}
+      expression: 'entity("phase:review") != null'
+      message: '"The declared phase list is missing review"'

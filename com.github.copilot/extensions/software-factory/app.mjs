@@ -557,6 +557,36 @@ function showRepoPath(text) {
     : "Sin carpeta asignada: escribe la ruta de tu workspace git en «Arrancar la fábrica» y pulsa «Usar carpeta».";
 }
 
+// #381: EventSource no puede enviar cabeceras, así que el token de instancia ya no viaja en
+// la query string de /events: se pide un ticket de corta vida a POST /events-ticket
+// (autenticado con x-sf-token, como el resto de rutas de estado) y se pasa en ?ticket=.
+async function fetchEventTicket() {
+  const res = await fetch("/events-ticket", {
+    method: "POST",
+    headers: { "x-sf-token": actionToken },
+  });
+  if (!res.ok) throw new Error("no se pudo emitir el ticket de eventos");
+  const data = await res.json();
+  if (!data || typeof data.ticket !== "string") throw new Error("ticket de eventos inválido");
+  return data.ticket;
+}
+
+// #381: si el ticket expira, EventSource queda en CLOSED y no reintenta solo: relanza
+// loadRepo (que pide un ticket nuevo). Errores transitorios los gestiona EventSource.
+let sseReconnectTimer = null;
+function scheduleSseReconnect() {
+  if (sseReconnectTimer) return;
+  sseReconnectTimer = setTimeout(async () => {
+    sseReconnectTimer = null;
+    try {
+      await loadRepo();
+      if (!events) scheduleSseReconnect();
+    } catch {
+      scheduleSseReconnect();
+    }
+  }, 3000);
+}
+
 async function loadRepo() {
   const seq = ++loadSeq;
   if (events) events.close?.();
@@ -573,25 +603,41 @@ async function loadRepo() {
   lastState = current;
   renderAll();
   if (current) setStartCard(true);
-  events = new EventSource(
-    `${routeWithRepo("/events", repo)}${repo ? "&" : "?"}token=${encodeURIComponent(actionToken)}`,
-  );
-  events.onmessage = (event) => {
-    if (sseDown) {
-      sseDown = false;
-      log("conexión SSE recuperada");
-    }
-    lastState = JSON.parse(event.data);
-    renderAll();
-  };
-  events.onerror = () => {
-    sseDown = true;
-    log("conexión SSE perdida, reintentando…");
-    const statusEl = document.getElementById("status");
-    statusEl.textContent = "desconectado";
-    statusEl.className = "status off";
-    document.getElementById("live").className = "live off";
-  };
+  let ticket = null;
+  try {
+    ticket = await fetchEventTicket();
+  } catch {
+    log("no se pudo emitir el ticket de eventos; se reintentará");
+  }
+  // #381: pedir el ticket es un punto de interleaving: si otra loadRepo comenzó
+  // mientras tanto, esta invocación queda obsoleta y no debe crear el EventSource
+  // (evita conexiones SSE huérfanas que puenten estado de otra repo).
+  if (seq !== loadSeq) return null;
+  if (ticket) {
+    events = new EventSource(
+      `${routeWithRepo("/events", repo)}${repo ? "&" : "?"}ticket=${encodeURIComponent(ticket)}`,
+    );
+    events.onmessage = (event) => {
+      if (sseDown) {
+        sseDown = false;
+        log("conexión SSE recuperada");
+      }
+      lastState = JSON.parse(event.data);
+      renderAll();
+    };
+    events.onerror = () => {
+      sseDown = true;
+      log("conexión SSE perdida, reintentando…");
+      const statusEl = document.getElementById("status");
+      statusEl.textContent = "desconectado";
+      statusEl.className = "status off";
+      document.getElementById("live").className = "live off";
+      // 2 === CLOSED: ticket expirado o servidor ya no reintenta; pedir uno nuevo.
+      if (events?.readyState === 2) scheduleSseReconnect();
+    };
+  } else {
+    scheduleSseReconnect();
+  }
 }
 
 async function applyRepoPath() {

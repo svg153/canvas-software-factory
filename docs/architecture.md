@@ -64,6 +64,7 @@ graph TD
 | Graph logic       | `lib/graph.mjs`                                 | Canonical dependency resolution: Kahn wave layering with cycle breaking, claimable/blocked gating, kanban column derivation, merge order. `ui.mjs` mirrors it for the browser.                                                          |
 | Work orders       | `lib/prompts.mjs`                               | Phase-specific prompts emitted by `next` (anti-injection wrapping of issue data, feedback-consumption steps, result-file paths).                                                                                                        |
 | Audit ledger      | `lib/audit.mjs`                                 | Stable finding fingerprints (`axis\|file\|line\|rule`), per-axis coverage, decreasing per-round budget and convergence signal. Served to the browser as `/runner/lib/audit.mjs` so the canvas does not duplicate the derivation (#350). |
+| Audit contracts   | `lib/contracts.mjs`                             | Pure per-axis audit result contract (required sections + `file:line` evidence); `complete` rejects non-conforming discover/review/axis reports (#348, [audit-convergence.md](audit-convergence.md) F3). |
 | GitHub wrapper    | `lib/gh.mjs`                                    | Runs `gh` with `owner/name` validation; judges success by exit code only; issue creation with transient/deterministic failure classification and bounded retries.                                                                       |
 | CLI               | `sf.mjs`                                        | The command surface documented in [`api.md`](api.md); owns the mechanical `issues` phase and wave gating of `implement`.                                                                                                                |
 | Standalone server | `server.mjs`, `lib/http.mjs`                    | Serves the canvas + JSON API (`/state`, `/board`, `/graph`, `/order`, `/events`, `/action`, `/token`) with CSRF protection, for use without the Copilot App.                                                                            |
@@ -106,4 +107,5 @@ can contain repo content).
 - [`docs/troubleshooting.md`](troubleshooting.md) — common errors.
 - [`docs/harnesses.md`](harnesses.md) — headless harness configuration.
 - [`docs/merge-order.md`](merge-order.md) — merge-order execution record per round.
+- [`docs/audit-convergence.md`](audit-convergence.md) — convergence plan; F3 documents the per-axis audit contract enforced by `lib/contracts.mjs`.
 - README section **Runner contract (v2 semantics)**.
