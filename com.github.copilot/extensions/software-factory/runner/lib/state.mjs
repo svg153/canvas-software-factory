@@ -284,6 +284,33 @@ export function saveState(repoPath, state) {
   return withStateLock(repoPath, () => writeStateUnlocked(repoPath, state));
 }
 
+// #358: cmdNext calcula la evidencia de entrega sobre un snapshot (state0) cargado
+// ANTES de las llamadas gh lentas (syncPrStatuses / refreshDeliveryEvidence). Si ese
+// snapshot se persiste con saveState, pisa escrituras concurrentes (p.ej. un `complete`
+// que marcó una tarea done durante la ventana): la tarea vuelve a abrirse y `next` la
+// re-emite. Este helper persiste como read-modify-write bajo lock: traslada SOLO los
+// campos `delivery` calculados (match por issue number) y las notas añadidas en esta
+// ejecución, nunca el snapshot completo.
+export async function persistDeliveryEvidence(repoPath, stale, notesBefore = "") {
+  const added =
+    typeof stale.notes === "string" && stale.notes.startsWith(notesBefore)
+      ? stale.notes.slice(notesBefore.length)
+      : "";
+  return updateState(repoPath, (cur) => {
+    const byNum = new Map((cur.issues || []).map((it) => [Number(it.number), it]));
+    let applied = false;
+    for (const src of stale.issues || []) {
+      const target = byNum.get(Number(src.number));
+      if (target && src.delivery) {
+        target.delivery = src.delivery;
+        applied = true;
+      }
+    }
+    if (added && !(cur.notes || "").includes(added)) cur.notes = (cur.notes || "") + added;
+    return applied || added ? cur : false;
+  });
+}
+
 // Read-modify-write bajo lock: ninguna mutación concurrente se pierde.
 // mutate recibe el estado actual (o null) y puede devolver otro objeto; si devuelve
 // false no se escribe.

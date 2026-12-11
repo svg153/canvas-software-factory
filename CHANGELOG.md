@@ -17,16 +17,6 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
-- **Deduplicación del ledger en la creación de issues (#350)**: `createIssuesFromDraft`
-  consulta `state.audit` por huella (`eje|archivo|línea|regla`) antes de emitir cada
-  issue: un ítem cuyo hallazgo ya es `known` (o repetido en el mismo draft) no crea
-  issue y queda contado en `created.ledger.known`; un hallazgo `fixed` que reaparece
-  (`regressed`) re-emite issue y vuelve a `known` con la nueva referencia. La
-  deduplicación por título es solo el fallback cuando el ítem no trae metadatos de
-  auditoría válidos. El prompt de `plan` documenta el campo opcional `audit`.
-  `sf status` expone el resumen del ledger vía `auditSummary`. Tests:
-  `test/audit-ledger-dedupe.test.mjs` (5 casos). Docs: `audit-convergence.md` F1→completa.
-
 - **Convergencia de auditorías en el canvas (#350/#349)**: ledger `state.audit` con huella
   estable `eje|archivo|línea|regla`, CLI `sf audit record|show|update` (un hallazgo repetido
   devuelve `known` y no genera trabajo nuevo) y panel **Convergencia** en el canvas con
@@ -413,6 +403,678 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
   ancho (no desperdicia columna, respeta `maxCols`, tolera `NaN`). `ui-gaps.test.mjs` verifica
   que una pestaña del dock oculta `#views` y expande el panel, y que al volver a una vista
   principal el panel deja de pintarse (antes: caja vacía).
+
+- **Cobertura desktop Tauri ampliada (#120)**: nuevos `desktop/test/sidecar-paths.test.mjs`
+  (DEFAULT_SERVER existe y resuelve al runner standalone, DEFAULT_PORT, boundaries de
+  `sidecarUrl`, `buildSidecarArgs` con override de `allowRepo` y puertos inválidos,
+  precedencia flags > env en `parseCliArgs`) y `desktop/test/tauri-integration.test.mjs`
+  (puerto consistente entre `tauri.conf.json`, `main.rs` y el sidecar; contrato de args
+  del spawn Rust espeja `buildSidecarArgs`; spawn real del entrypoint standalone con
+  puerto efímero y verificación HTTP). Suite desktop: 18/18; CI ya descubre los archivos
+  con `node --test desktop/test/`.
+
+## v0.1.8
+
+### Changed
+
+- **Rediseño completo del canvas Software Factory (#103–#106)**:
+  - **R1 — Shell nuevo**: header con pipeline pill (indicador de fase actual), drawer de ajustes deslizable, tab Ideas para vocal ideas, dock colapsable con 6 paneles (tablero/grafo/orden/GitHub/ingesta/log) y sistema de toasts para notificaciones.
+  - **R2 — Dock plegable**: panel lateral replegable con navegación por pestañas, estados vacíos mejorados (flex-column centrado con iconografía), y toasts con auto-dismiss.
+  - **R3 — Dedupe de lógica**: `graph.mjs` como fuente canónica de `graphLayout`, `deriveBoard` y `mergeOrder`; `ui.mjs` y `state.mjs` re-exportan; endpoints HTTP `/board`, `/graph`, `/order` expuestos por el runner.
+  - **R4 — Design tokens**: sistema de espaciado (`--space-1..5`), radios (`--radius-sm/md/lg/xl/full`) y gaps (`--gap-sm/md/lg`) aplicados en ~15 selectores; dark mode y `prefers-reduced-motion` ya cubiertos por tokens previos.
+- **CSS extraído a archivo externo** (`styles.css`): 17 KB de estilos con 91 referencias a tokens, llaves balanceadas 163/163.
+- **Validación**: 197/197 tests verdes (`node --test runner/test/`), preview verificado con Playwright (carga OK, sin errores de consola).
+
+## v0.1.7
+
+### Added
+
+- Flujo por olas: el runner ya no emite todos los work orders de `implement` de golpe;
+  solo libera issues cuyas dependencias están `done` (evita conflictos al mezclar).
+  Nuevo módulo canónico `runner/lib/graph.mjs` (refs por id o número, ruptura de
+  ciclos, olas topológicas, columnas del tablero) con `blocked` visible en `sf next`.
+- `depends_on` en el draft de plan: cada issue lleva `id` + `depends_on`, persistidos
+  y normalizados a números reales de issue al crearlos (`gh.mjs` / `rebuildGraph`).
+- Tablero kanban estilo GitHub Project en el canvas: pestañas «Tablero | Grafo | Orden
+  de merge». El grafo se dibuja en SVG por olas (de arriba a abajo); el tablero replica
+  las columnas Backlog/Todo/In Progress/In Review/Done.
+- Crear/sincronizar el GitHub Project desde el canvas (botones «Crear tablero» y
+  «Sincronizar»): `gh project create` idempotente + `syncProjectStatuses` vía acciones
+  nuevas `create_project` / `sync_project` (runner service + extension).
+
+### Changed
+
+- Prompts y contrato (SKILL.md/README): plan debe emitir grafo de dependencias, grill
+  lo audita (ciclos/refs huérfanos), implement solo toca issues liberados por el runner
+  y encadena ramas sobre el base de su ola.
+- Cerrar la fase `implement` anota las issues bloqueadas restantes en `state.notes`
+  sin impedir el avance, igual que las fallidas.
+
+### Tests
+
+- Nuevos: `graph.test.mjs` (12), `board-ui.test.mjs` (4), `wave-gating.test.mjs` (e2e
+  de liberación ola a ola). Suite completa: 156 extensión + 8 desktop.
+
+## v0.1.6
+
+### Added
+
+- Sección «GitHub — trabajo existente» (#90): el panel ahora puede listar las issues y PRs
+  abiertos reales del repo (`gh issue list` / `gh pr list`), no solo lo que hay en el
+  `state.json` del run actual. Botón «Actualizar GitHub» (solo lectura) con dos columnas:
+  issues (nº, título, labels) y PRs (nº, título, draft/conflictos/estado de checks).
+- Botón «Importar abiertas»: vincula las issues abiertas de GitHub a `state.issues` para que
+  la fase issues no las duplique (`createIssuesFromDraft` ya deduce contra el estado vía
+  `sameIssue`). Solo persiste si hay novedades; cada issue importada queda marcada
+  `imported: true`.
+- Nuevas acciones runner/extension: `github_status` y `import_issues`, registradas también
+  como acciones del canvas.
+
+### Fixed
+
+- `getGithubStatus` es blando: si `gh` falla en una de las dos listas (auth, rate limit),
+  la otra se muestra igualmente y el fallo parcial se devuelve como `note` recortada.
+  Los errores de importación se traducen a un mensaje fijo (no se filtra el estado interno).
+
+### Changed
+
+- `gh.mjs`: validación de slug unificada en `assertRepoSlug` (la compartían
+  `projectsV2Args` a mano y ahora los comandos `issue/pr list`).
+
+## v0.1.5
+
+### Fixed
+
+- Init sobre un repo con estado existente mostraba solo `⚠ sf_solicitud_fallida` (#88):
+  el runner aborta con «Ya existe estado… usa --force» pero ese mensaje se perdía. Ahora
+  la rama init de `extension.mjs` captura el fallo y, si pide `--force`, devuelve un aviso
+  accionable (`needs_force`); si no, lanza `sf_init_fallo` con el detalle del runner.
+- `http.mjs` difunde el `code` y `message` de los errores intencionales (CanvasError), pero
+  mantiene el código genérico sin mensaje para errores crudos (no se filtran rutas internas).
+- Nuevo checkbox «Forzar reinicio» junto a Init: añade `--force` al runner (`initRunnerArgs` +
+  `createInitPayload`, que solo incluye `force` cuando está marcado para no alterar el contrato).
+
+### Changed
+
+- `app.mjs` registra `⚠ <code>: <message>` y, ante `needs_force`, sugiere marcar «Forzar reinicio».
+
+## v0.1.4
+
+### Fixed
+
+- «Detectar»/autofill del Project (#83): la consulta GraphQL pedía `owner { login }`
+  directamente sobre `ProjectV2Owner`, que es una unión (`User | Organization | Team`)
+  sin ese campo; GitHub respondía `undefinedField` y `gh` fallaba. Ahora `login` se
+  pide con inline fragments (`... on User`, `... on Organization`), como exige la API.
+
+## v0.1.3
+
+### Added
+
+- Autofill de `owner/repo` (#82): al pulsar «Usar repo» (o el botón «Detectar»), el
+  servidor deriva el identificador GitHub del workspace con `git remote get-url origin`
+  (https, ssh y scp-form) y rellena el campo; no pisa ediciones manuales.
+- Detección del Project vinculado (#83): acción `autofill` consulta GraphQL
+  `projectsV2` vía `gh api` y rellena «Project board ID» y «Project owner» si hay un
+  único Project; lista las opciones si hay varios; registra el motivo si no hay o
+  falla la API.
+- Botón «Detectar» en la barra Configurar para lanzar el autofill bajo demanda.
+
+### Changed
+
+- El campo Project se rotula ahora «Project board ID (opc.)» con tooltip que explica
+  que es el número de la URL del board (`.../projects/5` → 5) o el id `PVT_xxx` (#84).
+  La clave del payload (`project`) no cambia.
+
+## v0.1.2
+
+### Fixed
+
+- Canvas Init appeared dead: the extension host is not bound to any chat session, so
+  the panel had no real repo. The panel now has a **Repo field** ("Usar repo") that
+  accepts any absolute path that is a git workspace; non-git paths are rejected
+  (`sf_repo_no_permitido`) and the previous repo is kept on failure.
+- `/state` errors are reported in the panel log instead of failing silently.
+- Writes are guarded to git workspaces only (`repoIsGitWorkspace`), avoiding stray
+  `.software-factory/` directories.
+- Clearer init labels: "Project nº" (number of the GitHub Project) vs "projectOwner"
+  (owner/org of that Project, defaults to the repo owner) with tooltips.
+
+### Added
+
+- Release workflow (`release.yml`), `tools/check-release.mjs` and `tools/bump-version.mjs`.
+- `install.ps1 -Check` detects stale installations (version, files, skill drift).
+- SECURITY, CONTRIBUTING, CODEOWNERS, issue/PR templates; `engines.node >=20`.
+- **User idea injection ("vocal ideas").** The canvas now has an idea box and a
+  `add_idea` action, and the runner a `idea <repo> "<text>"` command. An idea is
+  stored as a _seed_ (`state.seeds`, `status: new`) that does not start its own
+  round; the next `plan` phase decomposes it into 1+ issues (label `user-idea`,
+  `origin: user`) that flow through grill → issues → Project → implement → review
+  exactly like the audit issues. The runner owns the seed lifecycle in `advance()`
+  (`new → planned` leaving plan, `planned → triaged` leaving grill) with a
+  `created_at` cutoff guard so an idea added after the current plan was emitted
+  waits for the next round's plan. `planPrompt`/`grillPrompt`, the canvas UI
+  (seeds panel), the `software-factory` skill and the README document the flow.
+  Covered by 7 new regression tests.
+- **Repo intake (continue a half-done repo).** A new `intake <repo>` runner command and
+  `run_intake` canvas action call `readRepoInventory`, which reads the repo's open
+  issues, open PRs and (when configured) Project items via `gh` into `state.inventory`.
+  It is read-only and resilient: each failing source degrades to `[]` with a note and
+  never throws, so intake can't break the loop. The round-1 `discover` and `plan` work
+  orders consume the inventory to fold the roadmap around already-open work and to avoid
+  recreating existing issues. `createIssuesFromDraft` now **adopts** a draft item that
+  carries a real numeric `number`: it records the issue in `state.issues` (flagged
+  `adopted: true`) and adds it to the Project _without_ calling `gh issue create`,
+  de-duplicating by title and number, and only previews under `--dry`. The canvas shows
+  an "Ingestar repo" button and an inventory panel. Covered by 11 new regression tests.
+
+## v0.1.1
+
+### Fixed
+
+- Consolidated the fixes from #1 (PRs #5 and #6): factory cycle regressions, CSRF
+  protection on `/action`, validated installer, unique dry-run numbering across rounds,
+  safe contracts for dry-run, `init`, failed tasks, `complete` and `gh`.
+- `SF_FAKE_GH` removed from production; `dry` is only required where implemented.
+- The layout checker validates against the vendored Agent Plugins 1.0.0 schema and no
+  longer claims full conformance; schema audit is instance-independent and only ENOENT
+  counts as absence.
+- Vendored schema ships its Apache-2.0 license and third-party notice.
+
+### Added
+
+- New Agent Plugins 1.0 layout with a namespaced extension
+  (`com.github.copilot/extensions/software-factory`).
+- `--dry` flag for the runner.
+- `--project-owner` option for `init` (Project owned by a different owner).
+
+### Changed
+
+- Version bumped to `0.1.1` in `plugin.json` and the extension `package.json`.
+- README «Option C» now references the `v0.1.1` tag.
+
+## v0.1.0
+
+- Initial release: canvas extension, runner and skill.
+# Changelog
+
+<!--
+Convención CHANGELOG (estilo Keep a Changelog, issue #224):
+  - `## [Unreleased]` es el ancla canónica: va siempre justo debajo del título y
+    por encima de la última versión publicada.
+  - Toda entrada nueva en desarrollo se añade bajo `## [Unreleased]`, nunca bajo
+    una versión publicada — así los PRs apilados no generan conflictos de merge
+    en cascada sobre este archivo.
+  - Subsecciones canónicas, en este orden y una sola vez cada una:
+    `### Added`, `### Changed`, `### Fixed`, `### Security`, `### Tests`. La subsección
+    indica el tipo de cambio: `### Added` (funcionalidad nueva), `### Changed` (cambio de
+    comportamiento existente), `### Fixed` (corrección), `### Security`, `### Tests`.
+  - Una sola bala por issue, con formato `- **<descripción> (#<issue>)**: detalle`, y el
+    número de issue siempre dentro del segmento en negrita. Así cada PR aporta entradas
+    en balas autocontenidas e independientes.
+  - Dentro de cada subsección, las balas se ordenan por número de issue ascendente.
+  - Al resolver conflictos de merge en este archivo (varios PRs paralelos insertan en la
+    misma región `## [Unreleased]` y el merge secuencial genera conflictos): conservar
+    todas las balas de ambas bandas — nunca descartar entradas ajenas — y reordenar por
+    número de issue si procede.
+  - Al liberar: `node tools/bump-version.mjs patch|minor|major` renombra el ancla
+    al nuevo `## vX.Y.Z` y deja un `## [Unreleased]` vacío en la parte superior.
+-->
+
+## [Unreleased]
+
+## v0.1.9
+
+Fecha: 2026-12-10
+
+### Added
+
+- **Poda de ramas `task/*` (#334)**: `tools/prune-task-branches.mjs` clasifica las
+  ramas remotas `task/*` en `merged` (ancestras de `origin/main`), `orphaned` y
+  `protected-by-open-PR`. Dry-run por defecto; `--apply` elimina solo las
+  huerfanas sin PR abierto (fail-closed si `gh pr list` no se puede parsear);
+  `--apply --include-merged` elimina tambien las mergeadas. Tests con `execFile`
+  mockeado en `tools/test/prune-task-branches.test.mjs`; documentado en
+  `CONTRIBUTING.md`.
+- **Convergencia de auditorías en el canvas (#350/#349)**: ledger `state.audit` con huella
+  estable `eje|archivo|línea|regla`, CLI `sf audit record|show|update` (un hallazgo repetido
+  devuelve `known` y no genera trabajo nuevo) y panel **Convergencia** en el canvas con
+  presupuesto decreciente por round, cobertura por eje y últimos hallazgos. Los prompts de
+  `discover`/`review` registran cada hallazgo en el ledger.
+- **`docs/audit-convergence.md`**: análisis de por qué los bucles de auditoría abiertos no
+  convergen, con las causas mapeadas al runner (`prompts.mjs`, `sf.mjs`, `state.mjs`) y
+  cuatro propuestas (ledger, presupuesto, contrato de evidencia y `sf resume`) agrupadas en
+  el epic #352.
+- **Importación de issues con estructura**: `import_issues` ya no aplana el
+  repo. Conserva `labels` y `author` de cada issue importada, marca como `type: "epic"`
+  las que llevan una label que casa con `/epic/i` (excluidas de claimable en el grafo),
+  y resuelve la jerarquía nativa de sub-issues vía `GET /issues/N/parent` (concurrencia
+  acotada, best-effort: un fallo puntual deja la issue plana sin bloquear la importación).
+  La respuesta añade `{epics, linked}` y el canvas informa de épicas e issues bajo
+  épica importadas. Además, si el run no tiene Project y el repo tiene exactamente uno
+  vinculado, `import_issues` lo adopta (`project_id`/`project_pvt_id`/`project_url`/
+  `project_owner`) y reporta `project.adopted`; con varios, reporta `project.available`
+  para elegirlo en Init. Así un repo ya organizado (p. ej. con épicas y Projects como
+  ghspain/octo-charlas-hub) se importa con su estructura y se continúa donde lo dejó.
+- **Serie Graph-first round 4 (#173–#182)**: entrega verificada, WIP=1 y vistas primarias.
+  - **Evidencia de entrega (#174)**: `lib/delivery.mjs` clasifica cada issue como
+    `unknown | blocked | implemented | waiting | merged | failed` a partir de las
+    referencias de cierre de GitHub, la base objetivo y la integración del commit de
+    merge (`git merge-base --is-ancestor`, válido para merge/squash/rebase). Solo
+    `merged` libera dependientes; un fallo de API es `unknown` y bloquea (fail-closed).
+    Las tareas no-code se satisfacen con cierre `completed` explícito.
+  - **WIP=1 merge-first (#176)**: `next` emite una sola issue de implement a la vez
+    (`wip_limit` opt-in) y no abre trabajo nuevo mientras haya una entrega en curso; el
+    feedback de PRs abiertos sigue fluyendo. Sin PRs apilados por defecto.
+  - **Readiness y política de merge (#177)**: `lib/pr-readiness.mjs` clasifica cada PR
+    (`merged | closed | draft | conflict | behind | waiting_checks | waiting_review |
+ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
+    explícito. Nuevos comandos `sf prs` y `sf merge` (plan por defecto; `--yes` manual,
+    `--auto` auto-merge nativo opt-in; nunca `--admin`/`--no-verify`). Rebase solo de
+    ramas propias con `--force-with-lease`.
+  - **Relaciones no bloqueantes (#175)**: `lib/relations.mjs` normaliza
+    `relates_to`/`duplicate` con `scheduling: false`; nunca alteran el DAG ni liberan
+    dependencias. `sf status` expone `nonblocking_relations`.
+  - **Issue types y fields nativos (#173)**: `lib/issue-metadata.mjs` con gate de opt-in
+    (`state.config.graphFirstIssueTypes` / `SF_GRAPH_FIRST_ISSUE_TYPES`) y capability
+    tri-estado; mapeo Epic/Phase/Task/Spike con fallback Feature/Task; los valores de
+    campos restringidos no se exponen. Con el flag, la creación usa `--type`.
+  - **Plan a nivel roadmap (#178)**: `lib/planning.mjs` (`previewPlanOrder`,
+    `partitionReplan`, `seedsAfterCutoff`); `sf next --dry` incluye `planning_preview`
+    en la fase `implement` (orden, olas y motivos de bloqueo por evidencia).
+  - **Migración de estado versionada (#180)**: `lib/state-migration.mjs` + `sf migrate`
+    (`--dry` plan, `--yes` backup 0600 y migración). Idempotente y no destructiva:
+    nunca borra issues/tareas/seeds/PRs ni cambia status/phase/round.
+  - **Vistas primarias de grafo (#179)**: `lib/views.mjs` (`issueTree`, `criticalPath`
+    por número de nodos, `nextActions`, `leafProgress`); el canvas muestra resumen
+    accionable (en curso, siguiente, bloqueos con evidencia, hojas entregadas), árbol
+    de épicas y resaltado del camino crítico.
+- **ADR 0001 y 0002** (`docs/adr/`): retención del Kanban interno como vista secundaria
+  frente a repository boards nativos, y rechazo de la adopción obligatoria de
+  Kojo (upstream pinneado, sin runtime/coste nuevo) con un fixture puro de contrato de
+  resultado como follow-up opcional.
+
+- Renderizado progresivo en el canvas (#292): las listas grandes ya no pintan todo
+  de un golpe. Pipeline de issues, master-detail, tablero kanban, olas, orden de
+  merge e inventario muestran una ventana inicial acotada (15/15/12/8/20/20) con
+  botón «Ver más (X restantes)» que expande client-side sin refetch. Además el
+  truncado del inventario a 200 items ya no es silencioso: `readRepoInventory`
+  anota en `inv.notes` cuando una fuente alcanza el límite y el canvas muestra
+  ese aviso.
+
+- Documentación de usuario y operador (#117): `docs/api.md` (comandos del runner CLI,
+  servidor HTTP, autenticación, endpoints y acciones), `docs/architecture.md` (diagrama de
+  componentes, flujo de datos y layout del estado `.software-factory/`) y
+  `docs/troubleshooting.md` (fallos comunes del runner, HTTP y tests). El README enlaza
+  ahora los cinco documentos de `docs/` en una nueva sección "Documentation".
+
+- Bucle de feedback de PRs abiertos (#33): nuevo comando `sf pr <url|número> [--task ID]`
+  registra PRs en `state.prs` (idempotente por número, enlaza con la tarea implement si
+  existe) y `sf next` emite mientras el PR siga abierto un work order «Feedback PR #N»
+  dentro de la fase `implement`: el agente lee la revisión del PR (o la deja si no hay),
+  aplica los cambios de `main`, empuja, y los puntos fuera de alcance se acumulan en
+  `issues-draft.json` con label `deferred-feedback`. Un pase por PR y ronda (loop guard
+  vía `pendingPrs`); sin PRs registrados `sf next` se comporta igual que antes.
+- Ronda 2 de mejoras UI/UX del canvas (#98): persistencia en `localStorage` de la
+  configuración, la pestaña activa y el estado de la tarjeta de arranque (se restauran al
+  abrir y la carpeta guardada se aplica sola); sincronización de la pestaña con el hash de
+  la URL (`#tab=board`); atajos globales `1-4` (pestañas), `Ctrl+Enter` (aplicar/arrancar)
+  y `Esc` (plegar ajustes); filtro único en la barra de pestañas que recorta Tablero y
+  Orden y atenúa el Grafo; barra de progreso de tareas de la fase actual sobre el pipeline;
+  marcas de tiempo relativas («hace 2 min») en el registro con botón «Limpiar» y
+  auto-scroll inteligente; spinner `busy` en el botón de acción durante la petición y
+  banner de error con botón ✕ y autocierre a los 8 s.
+
+- **Skills instalables por skills.sh y APM**: `skills/software-factory/` y
+  `skills/software-factory-ops/` ahora incluyen `apm.yml`, por lo que ambas skills
+  pueden instalarse sin el canvas vía `npx skills add svg153/canvas-software-factory`
+  o `apm install <repo>/skills/<nombre> --target agent-skills`. El README documenta
+  la nueva Opción D (solo skills). `tools/bump-version.mjs` aún no reescribe las
+  versiones de `apm.yml`; mantenerlas sincronizadas a mano al liberar.
+- **Convención de entradas del CHANGELOG para PRs paralelos (#374)**: una bala por issue
+  (`- **<descripción> (#<issue>)**: detalle`), orden por número de issue dentro de cada
+  subsección y región Fixed/Added/Changed según el tipo de cambio. Al resolver conflictos
+  de merge: conservar todas las balas de ambas bandas, nunca descartar entradas. Detalle
+  en `CONTRIBUTING.md` (sección Changelog) y en el comentario de cabecera de este
+  archivo; enlazada desde el README.
+
+### Changed
+
+- **Paso CI no-op eliminado y comentario de `.gitignore` corregido (#335)**: el paso
+  "Audit committed lockfiles (#222)" de `validate.yml` tenía un `run:` solo con un
+  comentario (no ejecutaba nada; la auditoría real vive en los pasos
+  "Dependency audit gate" y `npm ci` ya falla si los lockfiles no están sincronizados).
+  El encabezado de `.gitignore` ahora refleja la realidad: los lockfiles de raíz
+  (E2E), extensión y desktop están commiteados y CI los consume con `npm ci`.
+- **`sf next` deja de tardar ~45 s con cientos de issues (#331)**: el comando central del
+  bucle hacía una llamada `gh` **en serie** por PR abierto (`syncPrStatuses`) y por objetivo de
+  dependencia (`refreshDeliveryEvidence`): ~75 subprocesos de 0,5–0,8 s por invocación, mientras
+  el mismo cálculo con `--dry` tardaba 98 ms. Ahora `lib/pool.mjs` ejecuta ambas fases con
+  concurrencia acotada (8) y la evidencia de entrega se reutiliza durante 90 s
+  (`SF_DELIVERY_TTL_MS`, `0` la desactiva). La caché no puede cambiar de fase con evidencia
+  rancia: si no queda trabajo reclamable y se saltó alguna lectura, `next` repite la
+  reconciliación **sin caché** antes de decidir. Medido con 500 issues: 53,3 s / 45,0 s /
+  39,8 s → 10,5 s en frío y 1,2 s en las siguientes.
+
+- **La cola de decisiones del Centro deja de llenarse de no-decisiones (#329)**: cada issue
+  bloqueada por dependencia generaba su propia tarjeta, así que con 180 bloqueadas la cola se
+  llenaba de ruido mecánico y las decisiones reales (fallos, PRs en revisión) quedaban fuera de
+  la ventana de 8. Ahora el bloqueo se agrega en una tarjeta (`Bloqueado · N issue(s)`, con tres
+  números de muestra y puntero a «Olas y merge») y las decisiones reales siguen siendo
+  individuales. Además la cola pasa a rejilla adaptable (2–3 tarjetas por fila) en vez de una
+  columna: medido con 500 issues, 953 px → 170 px y el pipeline vuelve a la primera pantalla.
+
+- **El filtro del grafo localiza el resultado (#327)**: al atenuar en vez de ocultar (decisión
+  de #179 para no perder la forma del DAG), con 500 issues el nodo coincidente podía quedar a
+  6.700 px del borde superior sin ninguna señal. Ahora `#graphStats` muestra
+  `N de M coincidencias` (o `sin coincidencias para «q»`) y `#graph` se desplaza a la primera
+  coincidencia **solo cuando cambia el filtro**, para no pelear con el scroll del usuario en
+  cada tick SSE.
+
+- **Escala del grafo y reparto del espacio con cientos de issues (#321)**: con 500 issues
+  el SVG medía `100010 × 86` (una sola fila, 66× el ancho de la ventana) y, al abrir una
+  pestaña del dock, `main#views` quedaba oculta pero conservaba su `flex:1`, dejando ~430 px
+  de zona muerta.
+  - `graphLayout(state, { maxCols })` envuelve cada ola en filas de como máximo `maxCols`
+    nodos; `colsForWidth(px)` deriva las columnas del ancho real disponible para que el SVG
+    quepa sin escalar el texto de los nodos.
+  - `#graph` tiene su propio viewport (`overflow:auto; max-height:62vh`): con 500 nodos el
+    DAG mide 11.374 px de alto y así la cabecera, los chips y la próxima acción siguen
+    visibles al recorrerlo.
+  - El dock es el panel principal cuando la pestaña activa es suya: `#views` se oculta y el
+    panel se ancla con `top: var(--dock-top)` / `bottom: 20px` (+428 px de área útil).
+    `--dock-top` se recalcula tras cada render, al plegar el drawer de ajustes y al
+    redimensionar, en lugar de fijarse una vez.
+
+- `PHASES` con fuente de verdad única (#32): el runner ya importaba el `PHASES` exportado
+  por `runner/lib/state.mjs`; la copia local de `ui.mjs` queda declarada como vigilada y
+  dos tests en `runner/test/ui-gaps.test.mjs` fallan si diverge del orden autoritativo o
+  si reaparecen copias extra en `extension.mjs`/`app.mjs`.
+
+- Canvas panel redesigned to match the awesome-copilot reference canvases (#85): host-theme
+  variables with light/dark fallback, live status dot and per-state counters in the header,
+  pipeline phases as a connected stepper, task rows as cards, and the log as a timestamped
+  feed. Accessibility: `aria-live` regions, `focus-visible` outlines, `prefers-reduced-motion`,
+  state dots distinguished by color _and_ shape. Action buttons now disable while a request is
+  in flight and init validates the `owner/repo` format. DOM ids and action payloads unchanged.
+
+### Fixed
+
+- **`next` re-emite tareas completadas por carrera lost-update (#358)**: `cmdNext`
+  guardaba un snapshot entero de `state.json` tras las llamadas lentas a `gh`,
+  revirtiendo `done`/`completed_at` de un `complete` concurrente; la tarea volvía
+  a emitirse (evidencia: `r5-implement-89` completada dos veces en `events.log`).
+  Ahora la evidencia de entrega se persiste con `persistDeliveryEvidence`, un
+  read-modify-write bajo lock que solo copia los campos de delivery y añade notas
+  nuevas (con guarda anti-duplicado), y `state0` se recarga tras persistir.
+
+- **Pestañas sin semántica ARIA (#325)**: `#tabs` y `#docktabs` declaraban `role="tablist"`
+  pero sus botones no eran `role="tab"`: un lector de pantalla anunciaba «pestañas» sin
+  ninguna, sin estado de selección ni relación con el panel, y el tabset solo era navegable
+  con los atajos 1–5. Ahora los 8 botones declaran `role="tab"`, `id`, `aria-controls`,
+  `aria-selected` y roving `tabindex`; los 8 paneles son `role="tabpanel"` con
+  `aria-labelledby`, y `←`/`→`/`Home`/`End` cambian de pestaña con activación automática.
+
+- **Aviso pre-flight contradiciendo la carpeta asignada (#323)**: con el servidor lanzado con
+  `--repo` (o abierto sin `?repo=`), la cabecera mostraba `Carpeta local: …` mientras el aviso
+  superior seguía pidiendo «Asigna la carpeta del workspace…». `repo` solo se asignaba en
+  `applyRepoPath()`, así que `loadRepo()` pintaba la ruta resuelta pero nunca refrescaba el
+  aviso. Ahora se rastrea la carpeta resuelta por el servidor (`state.repo_path`) y el texto
+  describe las consecuencias reales del arranque.
+
+- **Dock sin panel y sin espacio muerto (#321)**: con una vista principal activa y el dock
+  abierto, las seis secciones del panel estaban ocultas y `#dock-body` se pintaba como una
+  caja vacía de 49 px flotando bajo el contenido; además, con una pestaña del dock activa la
+  vista principal vacía seguía reservando su alto. Ahora el cuerpo del panel solo existe si
+  la pestaña activa es del dock (`.dock.panel-open`) y, en una vista principal, el botón del
+  dock abre su última pestaña usada (`sf.docktab`) en vez de mostrar un hueco.
+
+- **Detección de deriva de la instalación (PR #319)**: al reinstalar la extensión a mano
+  aparecieron tres huecos reales:
+  - `install.ps1 -Check` solo buscaba ficheros **faltantes**, así que un módulo obsoleto
+    (`debug-allow.mjs`, retirado del repo hace tiempo) sobrevivía mientras el check decía
+    «sincronizada». Ahora reporta obsoletos (sin contar `node_modules`, `artifacts/`,
+    `.software-factory/` ni los marcadores) y explica cómo retirarlos.
+  - `install.ps1` no borraba nada por diseño, así que la deriva no podía auto-repararse:
+    ahora mantiene `.sf-shipped.json` y retira **solo** lo que instaló antes y ya no
+    existe en el origen, dejando intactos los ficheros del usuario.
+  - `sf-install.mjs --check` trataba la falta de marcador como «no instalado» aunque
+    todos los ficheros coincidieran (el caso tras `install.ps1`, que no escribe ese
+    marcador); ahora verifica por huellas y lo indica.
+  - `docs/harnesses.md` documenta los dos layouts (canvas de la app vs runner dentro del
+    skill) y qué verificador corresponde a cada uno.
+
+- **Escala, robustez y accesibilidad del canvas (PRs #316 y #317)**, detectado
+  probando un repo real de 300 issues en el navegador:
+  - Un `depends_on` no-array (estado editado a mano o legacy) lanzaba
+    `number 1 is not iterable` y tumbaba el grafo, el tablero y `sf next`, dejando el
+    panel en blanco. Nuevo `asDepList()` en `graph.mjs` lo normaliza al vuelo.
+  - El árbol de épicas pintaba todos los nodos en cada evento SSE: ahora se aplana y
+    pagina con `renderPaged` (40 + «Ver más»), con tope de profundidad.
+  - `nextActions`/`blockedReasonOf` construyen el índice una vez (≤2 ms con 1000 issues)
+    y el motivo de bloqueo refleja `dep_state` nativo (cyclic/removed/external…) en vez
+    de mostrar la issue «bloqueada» sin explicación.
+  - `ui.mjs`/`app.mjs` se servían sin `Cache-Control: no-store`: el navegador
+    conservaba la UI antigua tras actualizar.
+  - Un fallo de render dejaba el panel en blanco; ahora el banner `#renderError` explica
+    el problema y sugiere `sf migrate`.
+  - `sf migrate` no reparaba un estado ya marcado con el esquema vigente aunque tuviera
+    campos mal formados; ahora valida siempre, normaliza un `depends_on` escalar a lista
+    (sin descartarlo) y sigue siendo idempotente.
+  - Accesibilidad: el `role="tree"` ya no contiene el botón «Ver más» ni la nota (ARIA
+    válido), los treeitems llevan `aria-setsize`/`aria-posinset`, el foco se **preserva
+    entre renders** (click y ticks SSE), y los nodos del grafo son alcanzables por
+    teclado (`tabindex`, `role="button"`, Enter/Espacio abre el inspector).
+  - La cola de decisiones no trunca en silencio y las semillas se paginan;
+    `.dagNode.dim` atenúa el nodo completo.
+
+- **Hallazgos de auditoría del round Graph-first (PRs #309, #310, #312)**:
+  - `sf merge` ejecutaba `gh pr merge` sin `--repo`: con un cwd distinto, el número de PR
+    podía resolver a otro repositorio. Ahora `planPrMerge` emite siempre `--repo`
+    validado (también en el preview de `sf prs`/`sf merge`).
+  - La puerta de evidencia podía quedar fail-open: un merge verificablemente no
+    integrado (`false`) quedaba enmascarado por otro no verificable (`null`). La
+    agregación es fail-closed: cualquier `false` gana y bloquea la entrega.
+  - `refreshDeliveryEvidence` no comparaba `reason`: un motivo nuevo no se persistía y
+    las notas de fallos recurrentes se descartaban. Ahora compara `reason` y `sf next`
+    persiste también cuando hay notas nuevas.
+  - El lock de `state.json` tenía `LOCK_TIMEOUT_MS` (15 s) menor que `LOCK_STALE_MS`
+    (30 s): la recuperación de un lock huérfano era inalcanzable. Timeout 45 s con
+    re-validación contenido/mtime (anti-TOCTOU) y borrado solo del lock propio.
+  - `server.mjs` aceptaba flags sin valor (`--repo` al final) y fallaba con
+    `TypeError: Path must be a string`; ahora responde «falta valor para --flag».
+  - `tools/check-release.mjs` fallaba con `TypeError` si `plugin.json` no tenía
+    `version`; `tools/check-workflows.mjs` ignoraba workflows `.yaml`.
+  - E2E del canvas: el repo temporal no se borraba y la carga se esperaba con un
+    `waitForTimeout(2000)` que podía dejar escapar errores tardíos.
+  - `defaultState` no incluía `schema_version` ni `notes`: un repo recién inicializado
+    reportaba `sf migrate` como necesario y un aviso engañoso.
+
+- **Suite E2E de auto-detección sin repo explícito (#122)**: 5 tests Playwright
+  (`tests/e2e/auto-detect.spec.ts`) que arrancan el servidor standalone SIN `--repo`
+  (el repo por defecto es el cwd de la sesión) y verifican: el canvas abre sin `?repo=`
+  y muestra la carpeta auto-detectada, `autofill` deriva `owner/repo` del remote
+  origin, «Iniciar fábrica» funciona, se puede agregar una idea (seed) y `run_intake`
+  degrada con nota contra un repo fake. Screenshots en `artifacts/e2e/`.
+
+- **Pre-commit hooks con husky + lint-staged (#118)**: hook `pre-commit` que ejecuta
+  `lint-staged` sobre los archivos staged (ESLint `--fix` + Prettier para `.js/.mjs/.cjs`,
+  Prettier para `.json/.md`); el commit se bloquea si ESLint reporta errores. Se instala
+  con `npm install` (script `prepare`) en la raíz del repo. Config de ESLint (flat config)
+  y Prettier en la raíz; `npm run lint` / `npm run format` disponibles. Tests del hook en
+  `tests/precommit-tests.mjs` (CI: paso "Run pre-commit hook tests"). Se corrigieron 5
+  errores ESLint preexistentes en el código del runner.
+
+- **Suite E2E del canvas Software Factory (#116)**: 3 tests Playwright que arrancan el
+  servidor standalone en un repo temporal (`git init` + remote fake) y verifican en un
+  navegador real: (1) carga del canvas sin errores de consola/página, (2) auto-detección
+  del repo desde `origin`, (3) flujo init → idea → intake vía UI y runner. Se ejecutan en
+  CI con `npx playwright test` (paso "Run canvas E2E tests" de `validate.yml`), con
+  screenshots subidos como artefacto. Root `package.json` nuevo (solo
+  `@playwright/test`, sin lockfile por política del repo).
+
+- **Panel mostraba «Sin carpeta asignada» sin `?repo=` (#122)**: `showRepoPath` en
+  `app.mjs` decidía con el parámetro `repo` de la URL en vez de la ruta resuelta por el
+  servidor. Ahora prioriza `state.repo_path` (la carpeta de `state.json`, disponible
+  tras `init`) y en su defecto usa `state.repo` (la ruta resuelta por el servidor en el
+  fallback `missing`, el cwd de la sesión sin `?repo=`). Muestra «Carpeta local: <ruta>»
+  tanto antes como después de iniciar la fábrica.
+
+- **Acción `run_intake` en el servidor HTTP autónomo (#116)**: el UI del canvas envía
+  `run_intake` pero `service.applyAction` solo aceptaba `intake`; en el canvas el mapa de
+  `extension.mjs` lo reescribía, pero el servidor standalone pasaba el nombre crudo y
+  devolvía `sf_unknown_action`. Ahora `applyAction` acepta ambos nombres.
+- Fallos de creación de issues reintentables (#27): `createIssuesFromDraft` clasifica cada
+  error como transitorio (rate limit, 5xx, red) o determinista y guarda `transient`,
+  `attempts` y `last_at` en `state.issue_failures`. Los transitorios se reintentan hasta
+  3 veces (con reinicio de intentos tras 24 h); los deterministas se siguen saltando de
+  forma permanente. Además, la fase `issues` queda bloqueada (`preview.blocked =
+{reason: "issue_creation_retry"}`) si todavía hay fallos reintenables, de modo que el
+  bucle no avanza a `implement` con 0 issues creados; al agotar o no quedar fallos, la
+  fase avanza registrando el resultado.
+
+- **`issue_failures` sobrevive la redacción de claves en state.json (#221)**:
+  `writeStateUnlocked` redacta claves y valores (`out[redactSecrets(k)] = walk(v)`),
+  pero `runner/lib/gh.mjs` indexaba y consultaba `issue_failures` por el título crudo:
+  tras un reload, una clave alterada al persistir rompía la lookup (el loop-guard se
+  reseteaba y el `delete` post-éxito era noop). Ahora las claves se normalizan con la
+  misma función del embudo y, como `redactSecrets` no es inyectiva (dos títulos con
+  secretos distintos colapsan al mismo valor), `failureKey` añade un digest SHA-256 del
+  título crudo cuando la redacción lo altera (separado por " #" y validado como punto
+  fijo del embudo, con fallback al digest a secas). La `signature` pasa a ser un digest
+  del JSON de `args` (el título crudo embebido se redactaba en el valor persistido y
+  rompía la comparación post-reload). Para títulos sin pinta de secreto la normalización
+  es identidad, así que registros previos siguen siendo compatibles; los que quedaron
+  bajo la clave redactada antigua se migran a la nueva (un único reintento inofensivo,
+  sin entradas huérfanas). Tests de regresión en `runner/test/regressions.test.mjs`
+  (loop-guard determinista, delete post-reload, no-colisión entre títulos que redactan
+  igual, títulos acabados en `clave=valor` y migración de registros legacy).
+
+### Security
+
+- **Ticket de corta vida para `/events` (#381)**: el token de instancia ya no viaja en la
+  query string de `/events` (quedaba en logs, historial y `Referer`). El canvas pide ahora
+  un ticket vía `POST /events-ticket` (autenticado con `x-sf-token` y con guard contra
+  peticiones cross-site) y se suscribe con `?ticket=`. Los tickets caducan a los 15 min
+  (TTL configurable) y son reutilizables dentro de ese TTL para que el auto-reconnect de
+  EventSource siga funcionando; al expirar, el cliente detecta el estado CLOSED y pide
+  uno nuevo. El fallback `?token=` queda marcado como deprecado.
+- **Backup de `sf migrate` con permisos 0600**: era la única escritura de estado sin
+  modo restringido; ahora usa `mode: 0o600` + `chmod` (no-op en Windows, documentado),
+  igual que `atomicWrite` y `events.log`. El contenido ya pasaba por `redactSecrets`.
+- **Handler de errores HTTP sin fuga de rutas**: `/action` solo difunde código y mensaje
+  de errores marcados explícitamente (`ActionError.ownCode`); un error de Node con
+  `.code` (ENOENT/EACCES de fs) se reduce a `sf_solicitud_fallida`, sin exponer rutas
+  internas.
+- **Endurecer `atomicWrite`: modo 0o600 y limpieza de `.tmp` huérfanos (#223)**:
+  `atomicWrite()` (vía `saveState`/`updateState`/`writeWorkOrder`) crea el temporal en
+  `0o600` y refuerza con `chmod` explícito (el `mode` de `writeFile` se enmascara con el
+  umask); tras el `rename` el fichero definitivo queda sin permisos de grupo/otros.
+  `events.log` y `state.json.lock` también se crean en `0o600`. Nuevo `cleanupStaleTmp()`
+  barre los `.tmp` huérfanos de un crash entre `writeFile` y `rename` (contenido que en
+  `prompt_file` puede estar sin redactar) invocándose tanto en cada escritura como al
+  abrir el estado en `withStateLock()`; es conservadora: no toca el tmp de un `pid` vivo
+  **y** reciente (escritura en curso) ni el del propio proceso, borra de inmediato los de
+  `pid` muerto y barre los de `pid` reciclado (vivo pero viejo) o sin `pid` pasados 60 s;
+  `events.log` además se `chmod`-a en cada `logEvent` para cubrir logs previos al fix.
+  En Windows los bits POSIX
+  no son vinculantes (manda el ACL de NTFS): límite documentado en `docs/logging.md`.
+  Tests de regresión en `runner/test/regressions.test.mjs` (modo POSIX, limpieza de
+  huérfanos sin tocar vivos, umbral de edad) verificados por mutación.
+- **Falsos positivos de redacción kv/base64 (#210)**: `SECRET_PATTERNS` en
+  `runner/lib/state.mjs` dejaba redactar valores que no son secretos. El patrón kv con
+  prefijo usaba `[A-Za-z0-9_-]*` antes de la lista de palabras clave, por lo que `pass`
+  matcheaba como subcadena dentro de palabras como `bypass` (`bypass=whatever1` →
+  `bypass=[REDACTED]`) y `compass:`; el prefijo libre se elimina y la palabra clave debe
+  iniciar el match (anclado por `(?<![A-Za-z0-9])`), preservando claves compuestas reales
+  como `db_secret=`. El kv genérico se alinea al mismo anclaje (`\b` →
+  `(?<![A-Za-z0-9])`); los FP de `bypass=`/`compass:` venían del kv de prefijo, no del
+  genérico. El patrón base64 exigía un `[+/=]` en el lookahead y redactaba URLs largas
+  inofensivas; ahora exige `[+=]` — a costa de no detectar blobs base64 cuyo único char
+  específico es `/` (límite ampliado, documentado en `docs/logging.md`). Tests de
+  regresión en `runner/test/secret-funnel.test.mjs` (falsos positivos kv y base64 no se
+  redactan; secretos reales siguen redactados).
+- **Embudo forzado de redacción en state.json (#209)**: `writeStateUnlocked` (vía
+  `saveState`/`updateState`) aplica `redactStateSecrets()`: un deep-clone del estado
+  con `redactSecrets()` sobre **toda cadena**, valores y claves, sin importar la forma
+  (string, array u objeto anidado) — cubre `notes`, `inventory.notes`,
+  `issue_failures[*].error`, `seeds[*].text`, títulos de tasks/issues y las claves de
+  `issue_failures` — sin mutar el estado en memoria; el objeto devuelto es la copia
+  redactada, de modo que el broadcast/SSE no muestra lo que en disco está redactado.
+  Todos los writers (gh.mjs `addNote`, `inv.notes`, `logAndAdd`; service.mjs
+  `sync_project`) pasan por el embudo sin necesitar redactar por su cuenta. Nuevo test
+  de matriz `runner/test/secret-funnel.test.mjs` (8 formatos: GitHub, Google,
+  Anthropic, npm, JWT, Slack, AWS, PEM) que verifica que ninguno aparece en claro en
+  `events.log` ni en `state.json`, y que `updateState` no muta el estado en memoria.
+- **Redacción de secretos antes de persistir seeds y notes (#189)**: `redactSecrets()`
+  (centralizado en `runner/lib/state.mjs`, #157) se aplica ahora también al `notes` de
+  tareas fallidas (`sf-run.mjs`) y a la idea del comando `idea` (`sf.mjs cmdIdea`) antes
+  de `saveState`/`logEvent`, de modo que ningún secreto queda en claro en
+  `.software-factory/state.json` ni en `events.log`. Tests de regresión e2e de idea y
+  de notes con token.
+- **events.log sin secretos (#119)**: auditoría de todos los puntos de escritura
+  (único embudo `logEvent()` en `runner/lib/state.mjs`); `gh.mjs` y `service.mjs` no
+  loggean y el runner no maneja tokens (auth gestionada por el `gh` CLI). Nueva
+  redacción `redactSecrets()` aplicada en `logEvent` y antes de truncar la idea en
+  `sf.mjs` (tokens GitHub clásico/fine-grained, Slack, AWS, Google, Anthropic, npm,
+  JWT, Bearer, pares clave-valor genéricos como `api_key=`/`password=`, y bloques PEM
+  completos incl. truncados), con delimitadores de lookbehind para tokens pegados a
+  separadores; test en `runner/test/logging-redaction.test.mjs` y documentación en
+  `docs/logging.md` (incl. exposición residual conocida en `state.json`).
+
+- **Ampliación de patrones de redacción (#190)**: `redactSecrets()` cubre ahora pares
+  clave=valor con prefijos (`x_password=`, `db_secret:`, `API_KEY=`) — valores entre
+  comillas siempre, sin comillas si tienen 6+ chars — y blobs base64 largos (64+ chars
+  con `+`, `/` o `=`; heurística, no decodifica). Nuevo `docs/logging.md` con la
+  matriz de patrones, los límites de detección y mitigaciones. Tests kv multilínea y
+  falsos positivos en `regressions.test.mjs`.
+
+- **Huecos de cobertura de secretos (#225)**: matriz empírica de 31 casos sobre
+  `redactSecrets()` detectó y corrigió huecos: (1) prefijos de proveedor fuera del
+  listado clásico — Stripe `sk_live_/rk_*/pk_*`, GitLab `glpat-`, HuggingFace `hf_`,
+  PyPI `pypi-`, Slack app-level `xapp-`, Linear `lin_api_`, SendGrid `SG.`, Vault
+  `hvs.`; (2) firma Azure SAS `sig=…`; (3) cabecera `Authorization: Basic <b64>`
+  (conserva el nombre del header); (4) credenciales en DSNs de conexión
+  (`scheme://user:password@host`, postgres/mysql/redis/`DATABASE_URL`; scheme y host
+  sobreviven, password mínimo 4 chars, user vacío permitido); (5) kv JSON con comillas
+  dobles (`{"password": "…"` — la clave admite comilla de cierre opcional) y claves
+  pegadas `apisecret=`/`api_secret=` (alternancia `api[-_]?secret`); (6) blobs base64
+  cuyo único char distintivo es `/` — el narrowing de #210 los dejaba fuera; patrón
+  complementario que excluye contexto URL en el borde izquierdo. Huecos justificados
+  documentados en `docs/logging.md`: block scalars YAML, hashes hex puros, passwords
+  DSN <4 chars. Nueva matriz de regresión de 31 casos en
+  `runner/test/credential-leak.test.mjs` (controles preexistentes + huecos de #225 +
+  passthroughs deliberados).
+
+### Tests
+
+- **Aserción de timing determinista en `--timeout` (#382)**: el test de
+  `sf-run --timeout 1` deja de medir wall-clock desde el spawn (flake bajo carga:
+  el arranque de node + init del estado puede tardar >5 s) y verifica la señal
+  determinista — exit 124 y el mensaje `timeout de 1s excedido` de `bail()` en
+  stderr — más muerte del árbol del harness con polling acotado (deadline 10 s,
+  paso 100 ms) en lugar de una única espera fija de 300 ms.
+
+- **Concurrencia y caché de la evidencia de entrega (#331)**: `runner/test/pool.test.mjs` fija
+  el contrato de `mapPool` (orden preservado, tope de concurrencia alcanzado y nunca superado,
+  lista vacía, límite inválido, propagación de errores). En `delivery.test.mjs`: el TTL
+  reutiliza la evidencia fresca sin llamar a `gh` (1 llamada para 2 objetivos, `skipped=1`),
+  `maxAgeMs=0` relee siempre, y 10 objetivos se procesan en paralelo acotado (pico ≤ límite).
+
+- **Regresión de escala del grafo y del reparto del dock (#321)**: `graph.test.mjs` fija que
+  500 issues en una ola producen un `viewBox` acotado (<2000 px) con varias filas y que las
+  olas pequeñas conservan sus coordenadas; `colsForWidth` se comprueba con la fórmula real de
+  ancho (no desperdicia columna, respeta `maxCols`, tolera `NaN`). `ui-gaps.test.mjs` verifica
+  que una pestaña del dock oculta `#views` y expande el panel, y que al volver a una vista
+  principal el panel deja de pintarse (antes: caja vacía).
+
+- **Candado de paridad del layout ui.mjs ↔ graph.mjs (#341)**: la eliminación de
+  duplicación de R3/#105 (ui.mjs importa `runner/lib/graph.mjs` y re-exporta la
+  derivación en vez de espejarla) queda fijada en `ui-gaps.test.mjs`: un candado de
+  fuente falla si ui.mjs redefine `graphLayout`/`deriveBoard`/`mergeOrder`/
+  `issueColumn`/`colsForWidth`/`rebuildGraph`, y un test de paridad comprueba que
+  ambas rutas producen tablero, layout y nº de columnas idénticos para el mismo
+  fixture (incluido `NaN` en anchos).
 
 - **Cobertura desktop Tauri ampliada (#120)**: nuevos `desktop/test/sidecar-paths.test.mjs`
   (DEFAULT_SERVER existe y resuelve al runner standalone, DEFAULT_PORT, boundaries de

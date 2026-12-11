@@ -174,6 +174,80 @@ test("#132: import_issues fusiona con cambios concurrentes (updateState, no save
   );
 });
 
+test("import_issues adopta un Project existente del repo si el run no tiene", async (t) => {
+  const repoDir = await makeRepo(t, { repo: "o/r" });
+  const runGh = async (args) => {
+    if (args[0] === "issue")
+      return JSON.stringify([
+        {
+          number: 7,
+          title: "Siete",
+          url: "https://github.com/o/r/issues/7",
+          labels: [{ name: "epic" }],
+          author: { login: "o" },
+        },
+      ]);
+    if (args[0] === "api" && args[1] === "graphql")
+      return JSON.stringify({
+        data: {
+          repository: {
+            projectsV2: {
+              nodes: [
+                {
+                  id: "PVT_42",
+                  number: 42,
+                  title: "Roadmap",
+                  url: "https://github.com/users/o/projects/42",
+                  owner: { login: "o" },
+                },
+              ],
+            },
+          },
+        },
+      });
+    throw new Error(`args inesperadas: ${args.join(" ")}`);
+  };
+  const service = createFactoryService({ defaultRepo: () => repoDir, runGh, onPlay: () => false });
+  const out = await service.applyAction(repoDir, "import_issues");
+  assert.equal(out.imported, 1);
+  assert.equal(out.epics, 1);
+  assert.deepEqual(out.project, { adopted: { number: 42, title: "Roadmap" } });
+  const final = await loadState(repoDir);
+  assert.equal(final.project_id, "42");
+  assert.equal(final.project_pvt_id, "PVT_42");
+  assert.equal(final.project_url, "https://github.com/users/o/projects/42");
+  assert.equal(final.project_owner, "o");
+  assert.equal(final.issues[0].type, "epic");
+  assert.deepEqual(final.issues[0].labels, ["epic"]);
+});
+
+test("import_issues informa Projects múltiples sin adoptar ninguno", async (t) => {
+  const repoDir = await makeRepo(t, { repo: "o/r" });
+  const runGh = async (args) => {
+    if (args[0] === "issue") return JSON.stringify([]);
+    if (args[0] === "api" && args[1] === "graphql")
+      return JSON.stringify({
+        data: {
+          repository: {
+            projectsV2: {
+              nodes: [
+                { id: "PVT_1", number: 1, title: "Roadmap", url: "u1", owner: { login: "o" } },
+                { id: "PVT_2", number: 2, title: "Tasks", url: "u2", owner: { login: "o" } },
+              ],
+            },
+          },
+        },
+      });
+    throw new Error(`args inesperadas: ${args.join(" ")}`);
+  };
+  const service = createFactoryService({ defaultRepo: () => repoDir, runGh, onPlay: () => false });
+  const out = await service.applyAction(repoDir, "import_issues");
+  assert.equal(out.imported, 0);
+  assert.equal(out.project.available.length, 2);
+  const final = await loadState(repoDir);
+  assert.ok(!final.project_id, "no se adopta nada con ambigüedad");
+});
+
 test("#132: create_project solo escribe los campos del Project sobre el estado actual", async (t) => {
   const repoDir = await makeRepo(t, {
     repo: "o/r",
