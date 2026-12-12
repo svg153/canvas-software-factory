@@ -50,7 +50,7 @@ import { validateTaskPrMapping, closingKeywordWarning } from "./lib/mapping.mjs"
 import { syncMainCheckout, isCommitInBase } from "./lib/git.mjs";
 import { claimableIssues, blockedIssues } from "./lib/graph.mjs";
 import { collectRoundProjections, collectProjectionReview, parseProjectionIds } from "./lib/projections.mjs";
-import { architectureEnabled, architecturePaths, prepareArchitecture, architectureGate, reviewArchitecture } from "./lib/architecture.mjs";
+import { architectureEnabled, architecturePaths, prepareArchitecture, architectureGate, reviewArchitecture, architectureBinding, architectureTaskMatches, verifyBoundIssue, validateArchitecturePr } from "./lib/architecture.mjs";
 import { refreshDeliveryEvidence, isNonCodeIssue } from "./lib/delivery.mjs";
 import {
   readPrReadiness,
@@ -120,6 +120,8 @@ function need(state) {
 // PRs del round actual que aún no tienen work order de feedback (#33).
 // Loop guard: un solo pase por PR y round; si state.prs está vacío, no se emite nada.
 function pendingPrs(state) {
+  // Signed single-PR pilot: no autonomous feedback edits before review.
+  if (architectureEnabled(state)) return [];
   // Los work orders de feedback se crean vía emitTasks, que propaga la meta al
   // nivel superior de la task (t.pr + t.source_task). cmdPr solo usa t.meta.pr,
   // así que la tarea implement original no confunde al loop guard.
@@ -167,13 +169,15 @@ const phasePlan = {
         .filter((t) => t.phase === "implement" && t.round === s.round)
         .map((t) => Number(t.issue?.number ?? t.meta?.issue?.number)),
     );
+    const bound=architectureEnabled(s)?architectureBinding(s):null;
     const work = claimableIssues(s)
+      .filter(i=>!architectureEnabled(s)||Number(i.number)===bound?.issue)
       .filter((i) => !inRound.has(Number(i.number)))
       .slice(0, slots)
       .map((i) => ({
         title: `Implementar #${i.number} ${flattenIssueText(i.title)}`,
         prompt: (st, t) => implementPrompt(st, t, i),
-        meta: { issue: i },
+        meta: { issue: i, ...(bound?{architecture_digest:bound.digest}:{}) },
       }));
     // #33: un work order de feedback por PR abierto del round sin pase previo.
     for (const pr of pendingPrs(s)) {
@@ -202,6 +206,7 @@ async function emitTasks(state, { dryRun = false } = {}) {
   if (!dryRun && state.phase === "review" && architectureEnabled(state)) {
     state.architecture_review = await reviewArchitecture(state);
   }
+  if (!dryRun && state.phase==="implement" && architectureEnabled(state)) await verifyBoundIssue(state);
   const plan = phasePlan[state.phase]?.(state) || [];
   for (const entry of plan) {
     const t = newTask(state, state.phase, entry.title);
@@ -666,6 +671,10 @@ async function cmdNext() {
     }
   }
   const open = openTasks(state);
+  if (state.phase==="implement" && architectureEnabled(state)) {
+    if (open.some(t=>!architectureTaskMatches(state,t))) throw Error("Unbound implementation work order");
+    if (!dry && open.length) await verifyBoundIssue(state);
+  }
   const failedNow = failedTasks(state).map((f) => ({ id: f.id, title: f.title }));
   const base = { dry_run: dry, ...(advancePreview ? { advance: advancePreview } : {}) };
   // #178: previsualización del orden roadmap en simulación (no muta nada).
@@ -762,7 +771,7 @@ async function advance(state, { dryRun = isDryRun(), noIntake = false } = {}) {
     issues: [],
   };
   if (work.status === "done") return preview; // fábrica terminada: no avanza ni crea rondas extra
-  let approvedDraftRaw;
+  let approvedDraftRaw, architectureDigest;
   if (["grill", "issues"].includes(work.phase) && architectureEnabled(work)) {
     const gate = await architectureGate(work,{includeDraft:work.phase==="issues"});
     if (gate?.status !== "signed") {
@@ -770,15 +779,22 @@ async function advance(state, { dryRun = isDryRun(), noIntake = false } = {}) {
       return preview;
     }
     approvedDraftRaw=gate.draftRaw;
+    architectureDigest=gate.digest;
   }
   if (work.phase === "issues") {
     const created = await createIssuesFromDraft(work, {
       approvedDraftRaw,
+      architectureDigest,
       dryRun,
       persistState: dryRun ? async () => {} : () => saveState(work.repo_path, work),
     });
     preview.issues = created;
     preview.failures = created.failures;
+    if (architectureEnabled(work) && (created.length!==1 || created.failures?.length)) {
+      preview.blocked={reason:"architecture_issue_unbound"};
+      return preview;
+    }
+    if (architectureEnabled(work) && !dryRun) await verifyBoundIssue(work);
     if (!dryRun) await logEvent(work.repo_path, `issues phase: ${created.length} issues`);
     // #27: con fallos transitorios pendientes de reintento la fase NO avanza; se
     // reintenta en la proxima pasada. Los fallos ya descartados (deterministas o
@@ -796,6 +812,16 @@ async function advance(state, { dryRun = isDryRun(), noIntake = false } = {}) {
       await saveState(work.repo_path, work);
       return preview;
     }
+  }
+  if (work.phase==="implement" && architectureEnabled(work)) {
+    const b=architectureBinding(work);
+    const prs=(work.prs||[]).filter(p=>p.round===work.round);
+    const task=prs.length===1 && work.tasks.find(t=>t.id===prs[0].task_id);
+    if (!b || !task || !architectureTaskMatches(work,task) || task.status!=="done" || prs[0].architecture_digest!==b.digest) {
+      preview.blocked={reason:"architecture_delivery_required"};
+      return preview;
+    }
+    if (!dryRun) await validateArchitecturePr(work,task,prs[0].number);
   }
   if (work.phase === "review") {
     if (work.round >= work.max_rounds) {
@@ -982,8 +1008,13 @@ async function cmdPr() {
   } else {
     url = state.repo ? `https://github.com/${state.repo}/pull/${number}` : "";
   }
+  let architectureRegistration;
+  if (architectureEnabled(state)) {
+    if (state.phase!=="implement" || url!=="https://github.com/"+state.repo+"/pull/"+number) throw Error("Architecture PR must be registered during implementation in the target repository");
+    architectureRegistration=await validateArchitecturePr(state,t,number);
+  }
   state.prs = state.prs || [];
-  const entry = { number, url, round: state.round, task_id: taskId, recorded_at: nowIso() };
+  const entry = { number, url, round: state.round, task_id: taskId, recorded_at: nowIso(), ...(architectureRegistration?{architecture_digest:architectureRegistration.digest}: {}) };
   const existing = state.prs.find((p) => Number(p.number) === number);
   // #266: persistir los campos reales del PR (head y status open/merged/closed).
   // Best-effort como la validación de mapeo (#324): sin gh o sin PR legible el
@@ -1125,17 +1156,21 @@ async function cmdIssues() {
   const dry = isDryRun();
   // Simulación aislada: el clon nunca se persiste ni genera eventos.
   const state = dry ? structuredClone(state0) : state0;
-  let approvedDraftRaw;
+  let approvedDraftRaw, architectureDigest;
   if (architectureEnabled(state)) {
     const gate = await architectureGate(state,{includeDraft:true});
     if (state.phase !== "issues" || gate?.status !== "signed") throw Error("Architecture mode requires a signed contract and issues phase");
     approvedDraftRaw=gate.draftRaw;
+    architectureDigest=gate.digest;
   }
   const created = await createIssuesFromDraft(state, {
     approvedDraftRaw,
+    architectureDigest,
     dryRun: dry,
     persistState: () => (dry ? Promise.resolve() : saveState(state.repo_path, state)),
   });
+  if (architectureEnabled(state) && (created.length!==1 || created.failures?.length)) throw Error("Architecture issue unbound");
+  if (architectureEnabled(state) && !dry) await verifyBoundIssue(state);
   if (!dry) {
     await logEvent(repoPath, `issues manual: ${created.length}`);
     await saveState(repoPath, state);
