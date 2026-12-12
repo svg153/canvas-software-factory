@@ -138,8 +138,8 @@ test("issue creation preview consumes signed draft bytes, not a second file read
   await writeFile(p.draft,JSON.stringify({issues:[{title:"Unapproved replacement"}]}));
   const result=await createIssuesFromDraft(state,{dryRun:true,approvedDraftRaw:gate.draftRaw});
   assert.equal(result.length,1);
-  assert.ok(state.issues.some(i=>i.title==="Implement review"));
-  assert.ok(!state.issues.some(i=>i.title==="Unapproved replacement"));
+  assert.equal(result[0].title,"Implement review");
+  assert.equal(state.issues.length,0); // dry-run must not mutate state
   assert.equal((await architectureGate(state,{keyPath})).status,"blocked");
 });
 test("incomplete extraction, absent input and plan mutation during review cannot match",async t=>{
