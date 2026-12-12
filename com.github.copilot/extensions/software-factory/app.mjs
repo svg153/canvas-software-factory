@@ -1,4 +1,4 @@
-import { createInitPayload, renderGithub, renderState, routeWithRepo } from "/ui.mjs";
+import { createInitPayload, renderGithub, renderState, routeWithRepo, renderArchitectureInspection } from "/ui.mjs";
 
 const params = new URLSearchParams(location.search);
 let repo = params.get("repo") || "";
@@ -11,6 +11,8 @@ let loadSeq = 0;
 let repoSeq = 0;
 let lastState = null;
 let lastGithub = null;
+let lastArchitecture = null;
+let renderedArchitecture;
 const LOG_CAP = 200;
 const STORE_PREFIX = "sf.";
 // Vistas principales (Pipeline/Ideas) + paneles del dock. selectTab conmuta todos.
@@ -59,6 +61,13 @@ function renderAll() {
   const focusKey = focusKeyOf(document.activeElement);
   try {
     renderState(lastState, document, closedNumbers(lastState));
+    const mode = document.getElementById("architectureMode");
+    if (mode) mode.textContent = lastState?.architecture_required === true ? "Modo dirigido por arquitectura · round " + Number(lastState.round) : "Modo opcional (puede estar habilitado también por el controlador).";
+    if (lastArchitecture && (!lastState || lastArchitecture.round !== lastState.round || lastArchitecture.phase !== lastState.phase)) lastArchitecture = null;
+    if (renderedArchitecture !== lastArchitecture) {
+      renderArchitectureInspection(lastArchitecture, document);
+      renderedArchitecture = lastArchitecture;
+    }
     clearRenderError();
   } catch (error) {
     showRenderError(error);
@@ -544,6 +553,14 @@ document.getElementById("ideaBtn").onclick = async () => {
 };
 
 document.getElementById("intakeBtn").onclick = () => action("run_intake");
+document.getElementById("architectureInspect").onclick = async () => {
+  const requested = repo;
+  const seq = loadSeq;
+  const result = await action("architecture_inspect", {}, document.getElementById("architectureInspect"));
+  if (requested !== repo || seq !== loadSeq || result?.error) return;
+  lastArchitecture = result?.inspection || null;
+  renderAll();
+};
 
 function showRepoPath(text) {
   const repoPathEl = document.getElementById("repopath");
@@ -589,6 +606,7 @@ function scheduleSseReconnect() {
 
 async function loadRepo() {
   const seq = ++loadSeq;
+  lastArchitecture = null;
   if (events) events.close?.();
   events = null;
   const state = await (

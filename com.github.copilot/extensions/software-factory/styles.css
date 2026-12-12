@@ -1177,3 +1177,6 @@ input:focus {
 .conv-ok { background: color-mix(in srgb, var(--c-tertiary) 20%, transparent); }
 .conv-warn { background: color-mix(in srgb, var(--c-secondary) 20%, transparent); }
 .conv-live { background: color-mix(in srgb, var(--c-primary) 18%, transparent); }
+.architecture-preview { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 20rem; overflow: auto; }
+#architectureInspection .conv-where { overflow-wrap: anywhere; }
+#architectureInspection details { margin-top: 0.75rem; }

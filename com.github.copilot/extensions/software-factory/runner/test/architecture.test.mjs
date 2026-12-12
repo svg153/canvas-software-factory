@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
-import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
+import { createIssuesFromDraft } from "../lib/gh.mjs";
 import { defaultState, paths, saveState } from "../lib/state.mjs";
-import { architecturePaths, prepareArchitecture, architectureGate, reviewArchitecture, compareTopology } from "../lib/architecture.mjs";
+import { architecturePaths, prepareArchitecture, architectureGate, reviewArchitecture, compareTopology, inspectArchitecture } from "../lib/architecture.mjs";
 const base="a".repeat(40),head="b".repeat(40);
 const graph={protocolVersion:0,schema:"dag/v0",presence:"present",entities:[{id:"job:build",kind:"job"},{id:"job:test",kind:"job"}],relationships:[{id:"link",kind:"precedes",from:"job:build",to:"job:test"}]};
 const changed={...graph,entities:[...graph.entities,{id:"job:review",kind:"job"}],relationships:[...graph.relationships,{id:"extra",kind:"precedes",from:"job:test",to:"job:review"}]};
@@ -90,4 +91,81 @@ test("failed Grill and multiple issues cannot be sealed",async t=>{
   state.tasks[0].status="done";
   await writeFile(p.draft,JSON.stringify({issues:[{title:"One"},{title:"Two"}]}));
   await assert.rejects(()=>prepareArchitecture(state,{run}),/Single executable/);
+});
+
+test("read-only inspection shows exact contract, target delta, signature and changed inputs",async t=>{
+  const {state,p,files,keyPath,approve}=await setup(t);
+  const options={keyPath,run};
+  assert.equal((await inspectArchitecture(state,options)).status,"unavailable");
+  const sealed=await prepareArchitecture(state,{run});
+  let view=await inspectArchitecture(state,options);
+  assert.equal(view.status,"awaiting-signature");
+  assert.equal(view.gate,"blocked");
+  assert.equal(view.digest,sealed.digest);
+  assert.equal(view.delta.count,2);
+  assert.equal(view.target.entityCount,3);
+  assert.equal(view.baseline.entityCount,2);
+  await approve();
+  view=await inspectArchitecture(state,options);
+  assert.equal(view.status,"signature-valid");
+  assert.equal(view.gate,"signed");
+  assert.equal(view.planMatches,true);
+  assert.equal(JSON.stringify(view).includes(keyPath),false);
+  assert.equal(JSON.stringify(view).includes(files.signature),false);
+  await writeFile(p.plan,"changed");
+  view=await inspectArchitecture(state,options);
+  assert.equal(view.status,"inputs-changed");
+  assert.equal(view.gate,"blocked");
+  assert.equal(view.planMatches,false);
+  assert.equal((await inspectArchitecture(null,options)).status,"disabled");
+});
+test("inspection rejects symlinked contract without reading target",async t=>{
+  if(process.platform==="win32") return t.skip("symlink privilege not guaranteed");
+  const {state,p,files,keyPath}=await setup(t);
+  await symlink(p.plan,files.contract);
+  const view=await inspectArchitecture(state,{keyPath,run});
+  assert.equal(view.status,"unavailable");
+  assert.equal(view.digest,undefined);
+});
+
+test("issue creation preview consumes signed draft bytes, not a second file read",async t=>{
+  const {state,p,keyPath,approve}=await setup(t);
+  await prepareArchitecture(state,{run});
+  await approve();
+  const gate=await architectureGate(state,{keyPath,includeDraft:true});
+  assert.equal(gate.status,"signed");
+  assert.equal((await architectureGate(state,{keyPath})).draftRaw,undefined);
+  await writeFile(p.draft,JSON.stringify({issues:[{title:"Unapproved replacement"}]}));
+  const result=await createIssuesFromDraft(state,{dryRun:true,approvedDraftRaw:gate.draftRaw});
+  assert.equal(result.length,1);
+  assert.equal(result[0].title,"Implement review");
+  assert.equal(state.issues.length,0); // dry-run must not mutate state
+  assert.equal((await architectureGate(state,{keyPath})).status,"blocked");
+});
+test("incomplete extraction, absent input and plan mutation during review cannot match",async t=>{
+  const {state,p,keyPath,approve}=await setup(t);
+  await prepareArchitecture(state,{run});
+  await approve();
+  const options={keyPath,run,runGh:async()=>JSON.stringify(pr)};
+  const missing=async (bin,args)=>args[0]==="show"&&args[1]===head?JSON.stringify(doc(head,{...graph,presence:"absent"})):run(bin,args);
+  const partial=async (bin,args)=>args[0]==="show"&&args[1]===head?JSON.stringify(doc(head,{...changed,missingInputs:["source"]})):run(bin,args);
+  const unavailable=async (bin,args)=>{if(args[0]==="show")throw Error("CLI unavailable");return run(bin,args);};
+  for(const candidate of [missing,partial,unavailable]) assert.equal((await reviewArchitecture(state,{...options,run:candidate})).status,"incomplete");
+  const mutation=async (bin,args)=>{
+    if(args[0]==="show"&&args[1]===head) await writeFile(p.plan,"changed during extraction");
+    return run(bin,args);
+  };
+  assert.equal((await reviewArchitecture(state,{...options,run:mutation})).status,"incomplete");
+});
+test("snapshot cannot show a valid gate when plan changes during extraction",async t=>{
+  const {state,p,keyPath,approve}=await setup(t);
+  await prepareArchitecture(state,{run});
+  await approve();
+  const mutation=async (bin,args)=>{
+    if(args[0]==="show") await writeFile(p.plan,"changed during extraction");
+    return run(bin,args);
+  };
+  const view=await inspectArchitecture(state,{keyPath,run:mutation});
+  assert.equal(view.status,"inputs-changed");
+  assert.equal(view.gate,"blocked");
 });

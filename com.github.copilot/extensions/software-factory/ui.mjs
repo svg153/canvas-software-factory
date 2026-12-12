@@ -1420,3 +1420,58 @@ function renderOrderView(state, doc) {
   );
   host.appendChild(train);
 }
+
+
+// The inspection is an explicit read-only snapshot, not an approval button.
+// Use textContent even for IDs/plan/draft supplied by untrusted repository files.
+export function renderArchitectureInspection(inspection, doc = document) {
+  const host=doc.getElementById("architectureInspection");
+  if (!host) return;
+  host.replaceChildren();
+  if (!inspection) { appendEmpty(host,"Pulsa «Inspeccionar contrato» para leer y verificar los archivos actuales.",doc);return; }
+  const line=(parent,value,cls="conv-where")=>{
+    const el=doc.createElement("div");el.className=cls;el.textContent=String(value);parent.appendChild(el);return el;
+  };
+  if (!inspection.enabled) {appendEmpty(host,"Modo arquitectónico desactivado.",doc);return;}
+  const labels={"unavailable":"Contrato no disponible","awaiting-signature":"Pendiente de firma válida","signature-valid":"Firma verificada","inputs-changed":"Entradas modificadas"};
+  line(host,labels[inspection.status]||"Estado desconocido","conv-head");
+  line(host,"Instantánea de lectura: vuelve a inspeccionar antes de firmar o tras un cambio.");
+  if (!inspection.digest) return;
+  line(host,"SHA-256 del contrato: "+inspection.digest);
+  line(host,"Base: "+inspection.base+" · Proyección: "+inspection.projection);
+  if (inspection.gate) line(host,"Gate de fase: "+(inspection.gate==="signed"?"permite avanzar":"bloqueado"));
+  line(host,"Plan: "+(inspection.planMatches?"hash coincide":"hash distinto"));
+  line(host,"Borrador: "+(inspection.draftMatches?"hash coincide":"distinto / no disponible (puede evolucionar tras Issues)"));
+  const grid=doc.createElement("div");grid.className="grid";
+  const graph=(title,g)=>{
+    const col=doc.createElement("div");col.className="conv-latest";
+    line(col,title,"conv-head");
+    if (!g) {line(col,"Extracción no disponible");grid.appendChild(col);return;}
+    line(col,g.entityCount+" componentes · "+g.relationshipCount+" relaciones");
+    for (const e of g.entities||[]) line(col,e.kind+" · "+e.id);
+    for (const r of g.relationships||[]) line(col,r.from+" → "+r.to+" ("+r.kind+")");
+    if(g.entityCount>(g.entities||[]).length||g.relationshipCount>(g.relationships||[]).length)line(col,"Vista parcial; consulta el contrato completo.");
+    grid.appendChild(col);
+  };
+  graph("Arquitectura actual",inspection.baseline);
+  graph("Arquitectura objetivo",inspection.target);
+  host.appendChild(grid);
+  if(inspection.delta){
+    line(host,"Cambios esperados: "+inspection.delta.count,"conv-head");
+    for(const c of inspection.delta.changes||[])line(host,c.status+" · "+c.collection+" · "+c.id);
+    if(inspection.delta.count>(inspection.delta.changes||[]).length)line(host,"Lista parcial.");
+  }
+  for(const [title,preview,truncated] of [["Plan",inspection.planPreview,inspection.planTruncated],["Borrador de issue",inspection.draftPreview,inspection.draftTruncated]]){
+    if(typeof preview!=="string")continue;
+    const details=doc.createElement("details"),summary=doc.createElement("summary"),pre=doc.createElement("pre");
+    summary.textContent=title+" (vista redactada"+(truncated?", parcial":"")+")";
+    pre.textContent=preview;pre.className="architecture-preview";
+    details.appendChild(summary);details.appendChild(pre);host.appendChild(details);
+  }
+  if(inspection.review){
+    line(host,"Última revisión registrada: "+inspection.review.status+" · SHA "+(inspection.review.head||"no verificado"),"conv-head");
+    line(host,"No se ha comprobado si la PR sigue en ese SHA. No equivale a aprobación.");
+  }
+  for(const l of inspection.limitations||[])line(host,l);
+  line(host,"Firma externa: verifica los archivos originales y su digest en el entorno de confianza. La vista no firma ni modifica el contrato.");
+}

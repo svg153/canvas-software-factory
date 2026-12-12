@@ -1,11 +1,12 @@
 // Optional, signed structural intent for one PR per round. The signer and trusted
 // controller environment are external to the agent. This is not a same-UID sandbox.
 import { createHash, createPublicKey, verify } from "node:crypto";
-import { readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { open, realpath, lstat, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
 import { isAbsolute, relative, join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { paths } from "./state.mjs";
+import { paths, redactSecrets } from "./state.mjs";
 import { gh } from "./gh.mjs";
 
 const exec = promisify(execFile);
@@ -27,7 +28,7 @@ const text = (value) => typeof value === "string" && value.length > 0 && value.l
 const fail = (message) => { throw new Error(message); };
 const sortById = (a,b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 
-export const architectureEnabled = (state) => state.architecture_required === true || process.env.SF_ARCHITECTURE_REQUIRED === "1";
+export const architectureEnabled = (state) => state?.architecture_required === true || process.env.SF_ARCHITECTURE_REQUIRED === "1";
 
 export function architecturePaths(state) {
   if (!Number.isSafeInteger(state.round) || state.round < 1) fail("Invalid architecture round");
@@ -37,11 +38,33 @@ export function architecturePaths(state) {
 }
 
 async function boundedRead(file, max = LIMIT) {
-  const info = await stat(file);
-  if (!info.isFile() || info.size < 1 || info.size > max) fail("Invalid architecture input size");
-  const bytes = await readFile(file);
-  if (!bytes.length || bytes.length > max) fail("Invalid architecture input size");
-  return bytes;
+  const info = await lstat(file);
+  if (info.isSymbolicLink() || !info.isFile() || info.size < 1 || info.size > max) fail("Invalid architecture input size");
+  const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
+  try {
+    const current = await handle.stat();
+    if (!current.isFile() || current.size < 1 || current.size > max || current.ino !== info.ino || current.dev !== info.dev) fail("Architecture input changed");
+    const buffer = Buffer.alloc(max+1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const {bytesRead} = await handle.read(buffer,offset,buffer.length-offset,null);
+      if (!bytesRead) break;
+      offset += bytesRead;
+    }
+    if (!offset || offset > max) fail("Invalid architecture input size");
+    return buffer.subarray(0,offset);
+  } finally { await handle.close(); }
+}
+
+async function assertStateDirectory(state) {
+  const root=await realpath(state.repo_path);
+  const directory=paths(state.repo_path).root;
+  if (await realpath(directory)!==join(root,".software-factory")) fail("Unsafe state directory");
+}
+
+function validateDraft(bytes) {
+  const draft = JSON.parse(bytes);
+  if (!Array.isArray(draft.issues) || draft.issues.length !== 1 || !["task",undefined].includes(draft.issues[0]?.type) || !text(draft.issues[0]?.title)) fail("Single executable issue required in architecture mode");
 }
 
 // Deliberately only graph topology, not attributes, runtime behavior or completeness.
@@ -119,6 +142,7 @@ export async function prepareArchitecture(state,{run=command}={}) {
   if (!architectureEnabled(state) || state.phase !== "grill") fail("Enable architecture mode and finish Grill first");
   const grill = (state.tasks || []).filter(t => t.round === state.round && t.phase === "grill");
   if (!grill.length || grill.some(t => t.status !== "done")) fail("Grill must complete successfully before sealing");
+  await assertStateDirectory(state);
   const files = architecturePaths(state);
   const p = paths(state.repo_path);
   const request = JSON.parse(await boundedRead(files.target));
@@ -129,8 +153,7 @@ export async function prepareArchitecture(state,{run=command}={}) {
   if (target.schema !== baseline.graph.schema) fail("Target schema differs from baseline");
   const planBytes = await boundedRead(p.plan);
   const draftBytes = await boundedRead(p.draft);
-  const draft = JSON.parse(draftBytes);
-  if (!Array.isArray(draft.issues) || draft.issues.length !== 1 || !["task",undefined].includes(draft.issues[0]?.type) || !text(draft.issues[0]?.title)) fail("Single executable issue required in architecture mode");
+  validateDraft(draftBytes);
   const contract = checkContract({
     format:"sf-architecture-contract/v1", repo:state.repo, round:state.round, base:request.base,
     cli:"0.4.0", scope:"single-pr-topology", projection:request.projection,
@@ -155,17 +178,22 @@ async function trustedKey(state, keyPath) {
 }
 
 export async function readApprovedArchitecture(state,{keyPath=process.env.SF_ARCHITECTURE_PUBLIC_KEY,checkInputs=false}={}) {
+  await assertStateDirectory(state);
   const files = architecturePaths(state);
   const bytes = await boundedRead(files.contract);
   const signature = await boundedRead(files.signature,64);
   const key = await trustedKey(state,keyPath);
   if (signature.length !== 64 || !verify(null,bytes,key,signature)) fail("Architecture signature invalid");
   const contract = checkContract(JSON.parse(bytes),state);
+  let draftRaw;
   if (checkInputs) {
     const p = paths(state.repo_path);
-    if (sha(await boundedRead(p.plan)) !== contract.planDigest || sha(await boundedRead(p.draft)) !== contract.draftDigest) fail("Plan or issue draft changed after signature");
+    const planBytes=await boundedRead(p.plan), draftBytes=await boundedRead(p.draft);
+    if (sha(planBytes) !== contract.planDigest || sha(draftBytes) !== contract.draftDigest) fail("Plan or issue draft changed after signature");
+    validateDraft(draftBytes);
+    draftRaw=draftBytes.toString("utf8");
   }
-  return { contract, digest:sha(bytes) };
+  return { contract, digest:sha(bytes), ...(checkInputs?{draftRaw}:{}) };
 }
 
 export async function architectureGate(state, options={}) {
@@ -174,7 +202,7 @@ export async function architectureGate(state, options={}) {
     const approved = await readApprovedArchitecture(state,{...options,checkInputs:true});
     const grill = (state.tasks || []).filter(t => t.round === state.round && t.phase === "grill");
     if (!grill.length || grill.some(t => t.status !== "done")) fail("Grill incomplete");
-    return { status:"signed", digest:approved.digest };
+    return { status:"signed", digest:approved.digest, ...(options.includeDraft?{draftRaw:approved.draftRaw}:{}) };
   } catch {
     return { status:"blocked", reason:"architecture_contract_required" };
   }
@@ -201,7 +229,74 @@ export async function reviewArchitecture(state,{keyPath=process.env.SF_ARCHITECT
     const built=await extractAt(state,c.projection,result.head,c.base,run);
     if (built.definitionDigest!==c.definitionDigest) return {...result,reason:"definition provenance changed"};
     const latest=await read();
-    if (latest.base?.sha!==c.base || latest.head?.sha!==result.head) return {...result,reason:"PR changed during review"};
+    if (latest.base?.repo?.full_name!==c.repo || latest.base?.sha!==c.base || latest.head?.sha!==result.head) return {...result,reason:"PR changed during review"};
+    const confirmed=await readApprovedArchitecture(state,{keyPath});
+    if (confirmed.digest!==digest || sha(await boundedRead(paths(state.repo_path).plan))!==c.planDigest) return {...result,reason:"contract or plan changed during review"};
     return {...result,...compareTopology(c.target,built.graph),builtDigest:built.extractionDigest,limitations:built.limitations};
   } catch { return {...result,reason:"signed contract or exact extraction unavailable"}; }
+}
+
+
+export async function inspectArchitecture(state,{keyPath=process.env.SF_ARCHITECTURE_PUBLIC_KEY,run=command}={}) {
+  if (!state || !architectureEnabled(state)) return {enabled:false,status:"disabled"};
+  const result={enabled:true,round:state.round,phase:state.phase,status:"unavailable",advisoryOnly:true};
+  try {
+    await assertStateDirectory(state);
+    const files=architecturePaths(state);
+    const bytes=await boundedRead(files.contract);
+    const c=checkContract(JSON.parse(bytes),state);
+    result.digest=sha(bytes);
+    result.base=c.base;
+    result.projection=c.projection;
+    const p=paths(state.repo_path);
+    // Inspect exact bytes; redact presentation only. The operator must compare
+    // the digest with the original payload in the trusted signing context.
+    const plan=await boundedRead(p.plan);
+    result.planMatches=sha(plan)===c.planDigest;
+    result.planPreview=redactSecrets(plan.toString("utf8")).slice(0,12000);
+    result.planTruncated=plan.length>12000;
+    try {
+      const draft=await boundedRead(p.draft);
+      result.draftMatches=sha(draft)===c.draftDigest;
+      result.draftPreview=redactSecrets(draft.toString("utf8")).slice(0,12000);
+      result.draftTruncated=draft.length>12000;
+    } catch { result.draftMatches=false; }
+    result.status="awaiting-signature";
+    try {
+      const approved=await readApprovedArchitecture(state,{keyPath});
+      if (approved.digest!==result.digest) fail("Contract changed during inspection");
+      result.status=result.planMatches && (!["grill","issues"].includes(state.phase)||result.draftMatches) ? "signature-valid" : "inputs-changed";
+    } catch { /* Missing or invalid signature is never approval. */ }
+    if (!result.planMatches || (["grill","issues"].includes(state.phase)&&!result.draftMatches)) result.status="inputs-changed";
+    if (["grill","issues"].includes(state.phase)) {
+      const gate=await architectureGate(state,{keyPath});
+      result.gate=gate?.status==="signed" && gate.digest===result.digest && result.status==="signature-valid"?"signed":"blocked";
+    }
+    const clean=(g)=>({
+      entities:g.entities.slice(0,50).map(e=>({id:redactSecrets(e.id),kind:redactSecrets(e.kind)})),
+      relationships:g.relationships.slice(0,100).map(e=>({id:redactSecrets(e.id),kind:redactSecrets(e.kind),from:redactSecrets(e.from),to:redactSecrets(e.to)})),
+      entityCount:g.entities.length,relationshipCount:g.relationships.length
+    });
+    result.target=clean(topology(c.target));
+    try {
+      const actual=await extractAt(state,c.projection,c.base,c.base,run);
+      if (actual.definitionDigest!==c.definitionDigest||actual.extractionDigest!==c.baselineDigest) fail("Baseline mismatch");
+      result.baseline=clean(actual.graph);
+      const delta=compareTopology(actual.graph,c.target);
+      result.delta={count:delta.count,changes:delta.changes.map(e=>({...e,id:redactSecrets(e.id)}))};
+      result.limitations=actual.limitations;
+    } catch { result.baselineUnavailable=true; }
+    // Recheck after potentially slow extraction; the view is still a snapshot.
+    if (sha(await boundedRead(files.contract))!==result.digest || sha(await boundedRead(p.plan))!==sha(plan)) return {enabled:true,round:state.round,phase:state.phase,status:"inputs-changed",gate:"blocked",advisoryOnly:true};
+    if (["grill","issues"].includes(state.phase)) {
+      const finalGate=await architectureGate(state,{keyPath});
+      if (result.gate==="signed" && (finalGate?.status!=="signed" || finalGate.digest!==result.digest)) {result.gate="blocked";result.status="inputs-changed";}
+    }
+    // Never label a stale review as the result of this contract.
+    const r=state.architecture_review;
+    if (r?.round===state.round && r.contractDigest===result.digest && result.status==="signature-valid" && ["topology-match","deviation","incomplete"].includes(r.status)) {
+      result.review={status:r.status,count:Number.isSafeInteger(r.count)?r.count:null,head:SHA.test(r.head||"")?r.head:null,pr:Number.isSafeInteger(r.pr)&&r.pr>0?r.pr:null};
+    }
+    return result;
+  } catch {return {...result,status:"unavailable"};}
 }

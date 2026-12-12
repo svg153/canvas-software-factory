@@ -688,10 +688,11 @@ function ledgerInput(it) {
 // calculan las olas de implementación con rebuildGraph (vease graph.mjs).
 export async function createIssuesFromDraft(
   state,
-  { dryRun = false, persistState = async () => {}, runGh = gh } = {},
+  { dryRun = false, persistState = async () => {}, runGh = gh, approvedDraftRaw } = {},
 ) {
   const p = state.repo_path;
-  const draftRaw = await readFile(`${p}/.software-factory/issues-draft.json`, "utf8").catch(
+  // Architecture mode supplies the exact verified bytes; do not reopen the mutable file.
+  const draftRaw = approvedDraftRaw ?? await readFile(`${p}/.software-factory/issues-draft.json`, "utf8").catch(
     () => '{"issues":[]}',
   );
   const draft = JSON.parse(draftRaw);
