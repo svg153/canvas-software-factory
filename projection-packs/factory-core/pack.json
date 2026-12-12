@@ -1,0 +1,34 @@
+{
+  "schema": "projection-pack/v1",
+  "packId": "factory-core",
+  "version": "0.1.0",
+  "compatibleCli": "projections 0.4.0",
+  "profiles": ["factory-core"],
+  "trustClass": "trusted-definition",
+  "license": "MIT",
+  "provenance": {
+    "repository": "svg153/canvas-software-factory",
+    "path": "projection-packs/factory-core/pack.json"
+  },
+  "projections": [
+    { "id": "factory-pipeline", "definition": ".github/projections/factory-pipeline.json" },
+    { "id": "agent-topology", "definition": ".github/projections/agent-topology.json" }
+  ],
+  "files": [
+    {
+      "target": ".github/projections/factory-pipeline.json",
+      "source": ".github/projections/factory-pipeline.json",
+      "sha256": "c909ca3bfbfb7dde02f11a44b252cd4089e39dc9f03a057db1211bd1dda9d309"
+    },
+    {
+      "target": ".github/projections/agent-topology.json",
+      "source": ".github/projections/agent-topology.json",
+      "sha256": "f5fa8c67690552343ac56a954836ed5eb61475d897382d64183de81bd80cf072"
+    },
+    {
+      "target": ".github/projections/factory-model/extract.mjs",
+      "source": ".github/projections/factory-model/extract.mjs",
+      "sha256": "3662902f52aceeaf6f6e5e462bc431c8f966974fd9ccd68f3df7afdf8abac39c"
+    }
+  ]
+}
