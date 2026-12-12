@@ -243,3 +243,20 @@ test("signed pilot does not adopt an existing issue or add dependencies",async t
     await assert.rejects(()=>prepareArchitecture(state,{run}),/fresh independent task/);
   }
 });
+
+test("real next dry-run selects approved issue instead of older unrelated backlog",async t=>{
+  const {state,keyPath,approve}=await setup(t);
+  await prepareArchitecture(state,{run});
+  await approve();
+  const gate=await architectureGate(state,{keyPath,includeDraft:true});
+  state.architecture_binding={repo:state.repo,round:state.round,digest:gate.digest,issue:20};
+  state.phase="implement";
+  state.prs=[];
+  state.issues=[{number:1,title:"Unrelated old work",type:"task"},{number:20,title:"Implement review",type:"task"}];
+  await saveState(state.repo_path,state);
+  const cli=new URL("../sf.mjs",import.meta.url);
+  const output=JSON.parse(execFileSync(process.execPath,[decodeURIComponent(cli.pathname),"next",state.repo_path,"--dry-run","--no-intake"],{encoding:"utf8",env:{...process.env,SF_ARCHITECTURE_PUBLIC_KEY:keyPath}}));
+  assert.equal(output.tasks.length,1);
+  assert.match(output.tasks[0].title,/#20\b/);
+  assert.doesNotMatch(output.tasks[0].title,/#1\b/);
+});
