@@ -17,6 +17,19 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- **Dry-run harness y decisión go/no-go de Projections (#364)**: nueva herramienta
+  `tools/projections-dry-run.mjs` que produce un artefacto de evidencia estructural
+  acotado (`projections-dry-run/v1`, advisory-only, ≤1 MB) para UN PR real, con modo
+  stub determinista offline y modo live; exit 0 solo con evidencia concluyente y
+  exit 3 ante evidencia incompleta (proveedor ausente, documento malformado,
+  timeout, head obsoleto) para que nunca se lea como «clear». `projections.mjs`
+  añade ventana de ejecución acotable (`clampTimeoutMs`, 1–150 s, por defecto 25 s) y
+  clasifica timeouts como incomplete explícitos. Docs:
+  `docs/projections-go-no-go.md` (decisión GO advisory / NO-GO gating con medición
+  overhead/cobertura contra el PR real #438) y sección «Remaining work» de
+  `docs/projections-pilot.md` actualizada con los hijos #414–#421/#365. Tests:
+  `runner/test/issue-364.test.mjs` (fixtures deterministas, proveedor ausente,
+  timeout, stale head, dedupe, sin `--trust`/instalaciones, gate opt-in intacto).
 - **Docs: cachés de CI documentadas (#402)**: nueva subsección «CI caches» en
   `docs/troubleshooting.md` (Tests and CI) verificada contra los workflows
   reales: qué se cachea hoy (npm raíz vía `cache: npm` en setup-node en
