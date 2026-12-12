@@ -18,9 +18,17 @@ The Actions pilot runs with no secrets and read-only contents on same-repository
 
 ## Remaining work
 
-- #364: normalized adapter and cache keyed by immutable revision/version/definition digest; integrate Discover, Plan/Grill and Review in existing work orders/audit ledger; compare MCP vs cached JSON, historical PR coverage and resource use.
-- #365: native enforce rules and exception policy, actual gate/privilege extraction, additive versioned pack install/upgrade/conflict detection, cross-repository demo and Linux/Windows checks.
-- Prove meaningful historical positive/negative cases. The synthetic expected deviation is a test of the comparison mechanism, not a benchmark.
+Split into child issues (kept open as future extensions of the base layer):
+
+- #414: Canvas native viewer for comparison documents.
+- #415: Evidence artifact lifecycle (retention, cleanup, size bounds).
+- #416: Discover, Plan/Grill integration in work orders.
+- #417: Versioned pack distribution via sf-install (install/upgrade/conflict detection).
+- #418: MCP vs cached JSON comparison, historical PR coverage and resource use benchmark.
+- #419: Benchmark corpus of meaningful historical positive/negative cases (synthetic expected deviations only test the comparison mechanism, not a benchmark).
+- #421: Upstream drafts/feedback for gaps found during pilots.
+- #365: Custom projection packs, native enforce rules and exception policy.
+- Decision record and one-real-PR dry-run harness: delivered with #364 (see `docs/projections-go-no-go.md` and `tools/projections-dry-run.mjs`).
 - Release SHA digest taken from the AcademyVerso pilot PR #218; verify against upstream release metadata before production rollout. No claims of CLI test success until a run is green.
 
 No new LLM calls. No mandatory check, no auto-merge.

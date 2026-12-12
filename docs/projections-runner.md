@@ -20,6 +20,7 @@ Default disabled. Maximum three PRs in a round and three projection IDs; no dry-
 
 ## Next steps
 
+- Deterministic dry-run harness and go/no-go decision record: delivered in #364 (`tools/projections-dry-run.mjs`, `docs/projections-go-no-go.md`).
 - Integrate Discover sweeps, approved planned extraction and cache provenance; support public CI artifacts bound to revision/definition with a dedicated adapter.
 - Add a Canvas native viewer launch or safe static PNG preview rather than serving downloaded HTML from the Canvas origin.
 - Verify representative historical PRs and custom projections in isolated trusted context.

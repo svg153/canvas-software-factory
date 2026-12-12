@@ -17,7 +17,7 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
-- **`sf resume`: manifiesto de continuación (#347)**: nuevo comando determinista y de
+ **`sf resume`: manifiesto de continuación (#347)**: nuevo comando determinista y de
   solo lectura que emite el estado durable del round en una sola pantalla: round/fase,
   issues abiertas agrupadas por eje de auditoría (`audit:<eje>`), cobertura y huecos del
   ledger, presupuesto de hallazgos, PRs abiertos y siguiente work order. `--json` devuelve
@@ -25,7 +25,20 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
   ya cubiertos para NO re-auditarlos tras un handoff. El canvas expone el botón
   «Copiar continuación» (acción `resume`) que copia ese texto al portapapeles.
 
-- **Docs: cachés de CI documentadas (#402)**: nueva subsección «CI caches» en
+- **Dry-run harness y decisión go/no-go de Projections (#364)**: nueva herramienta
+  `tools/projections-dry-run.mjs` que produce un artefacto de evidencia estructural
+  acotado (`projections-dry-run/v1`, advisory-only, ≤1 MB) para UN PR real, con modo
+  stub determinista offline y modo live; exit 0 solo con evidencia concluyente y
+  exit 3 ante evidencia incompleta (proveedor ausente, documento malformado,
+  timeout, head obsoleto) para que nunca se lea como «clear». `projections.mjs`
+  añade ventana de ejecución acotable (`clampTimeoutMs`, 1–150 s, por defecto 25 s) y
+  clasifica timeouts como incomplete explícitos. Docs:
+  `docs/projections-go-no-go.md` (decisión GO advisory / NO-GO gating con medición
+  overhead/cobertura contra el PR real #438) y sección «Remaining work» de
+  `docs/projections-pilot.md` actualizada con los hijos #414–#421/#365. Tests:
+  `runner/test/issue-364.test.mjs` (fixtures deterministas, proveedor ausente,
+  timeout, stale head, dedupe, sin `--trust`/instalaciones, gate opt-in intacto).
+ **Docs: cachés de CI documentadas (#402)**: nueva subsección «CI caches» en
   `docs/troubleshooting.md` (Tests and CI) verificada contra los workflows
   reales: qué se cachea hoy (npm raíz vía `cache: npm` en setup-node en
   `validate.yml`/`release.yml`; navegadores Playwright vía `actions/cache@v4`
@@ -378,6 +391,15 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
   igual, títulos acabados en `clave=valor` y migración de registros legacy).
 
 ### Security
+
+- **Retiro del fallback `?token=` deprecado en `GET /events` (#395)**: tras el
+  periodo de gracia, `/events` ya no acepta el token de instancia en la query
+  string (riesgo: token en historial/logs/Referer). `GET /events?token=<valido>`
+  responde `401` `sf_csrf_token_invalido`; la vía recomendada sigue siendo
+  `POST /events-ticket` + `?ticket=`, y el header `x-sf-token` para el resto de
+  rutas. Test de regresión actualizado para afirmar el 401
+  (`regressions.test.mjs`); docs (`docs/api.md`, `docs/troubleshooting.md`)
+  actualizados.
 
 - **CSP del canvas sin `style-src 'unsafe-inline'` (#386)**: se elimina la última
   excepción de `'unsafe-inline'` documentada en #188/#375. El HTML servido por el
