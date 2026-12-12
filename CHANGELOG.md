@@ -17,6 +17,31 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- **Projections: ciclo de vida del artefacto y publicación reviewer-first (#415)**:
+  nueva librería pura `runner/lib/projection-lifecycle.mjs` (sin red/CLI/DOM) con
+  `evaluateArtifactLifecycle` (evidencia ligada a par SHA inmutable; estados
+  explícitos `current`/`stale-head`/`stale-base`/`expired`/`missing-binding`/
+  `unverified`, nunca un falso "clear"), `planStickyCommentUpdate` (un único
+  comentario sticky por PR con marcador, actualizado in situ, jamás toca comentarios
+  ajenos), `planManagedDescriptionUpdate` (sección gestionada acotada en la
+  descripción del PR que solo reemplaza su propio bloque de marcadores y conserva el
+  texto humano), `planIssueArtifact` (plan de Issue Artifacts nativos versionados y
+  compactos: enlaces https+github.com validados, binding SHA, caducidad; nunca bytes
+  HTML crudos ni la UI no documentada de PRs) y `planPreviewApply` (plan de borrado
+  revisado derivado solo de candidatos del inventario #422; sin confirmación explícita
+  es solo documento de revisión; la eliminación de refs no garantiza borrado físico).
+  `tools/projections-preview-inventory.mjs` añade `--apply-plan [--confirm]` (sigue
+  sin borrar nada). Evaluación `gh pr comment --attach`: solo listas credenciales de
+  usuario (OAuth/PAT clásico), sin soporte de installation tokens (cli/cli#14309); se
+  rechaza introducir PAT en CI y la publicación se mantiene external-link-only.
+  Docs: `docs/projections-review-artifacts.md` con la sección de lifecycle
+  implementada. Tests: `runner/test/issue-415.test.mjs` (stale/expired/race, binding
+  ausente, sticky comment crear/actualizar, sección gestionada acotada, issue artifact
+  versionado sin contenido ejecutable, apply plan con salvaguardas, paginación y
+  límites). Extensión futura: el paso de borrado real (requiere `contents: write` y
+  autorización humana explícita) y la validación de límites de tamaño/integridad de
+  Issue Artifacts.
+
 - **Projection packs factory-owned con instalador aditivo opt-in (#365)**: nuevo
   catálogo versionado `projection-packs/factory-core/pack.json` (esquema
   `projection-pack/v1`: packId, versión semver, CLI compatible, IDs de las dos

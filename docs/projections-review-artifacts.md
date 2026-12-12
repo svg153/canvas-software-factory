@@ -52,7 +52,66 @@ The Canvas extension now surfaces published dry-run evidence in the single
   https://github.com/githubnext/projections#876) — must be validated before any
   in-origin rendering; until then delivery stays external-link-only.
 
-## Lifecycle proposal (not implemented)
+## Artifact lifecycle and reviewer-first publication (#415 — implemented)
+
+The lifecycle proposal below is implemented as deterministic, pure planning
+code (`runner/lib/projection-lifecycle.mjs`, no network/CLI/DOM); nothing in it
+deletes, comments or uploads by itself — every function returns a plan that a
+human or an explicitly authorized caller must execute.
+
+1. **Retention and stale states.** Actions HTML/ZIP keep the 30-day retention;
+   `evaluateArtifactLifecycle` binds published evidence to an immutable base/head
+   SHA pair and reports `current`, `stale-head` (head moved after publication),
+   `stale-base`, `expired`, `missing-binding` or `unverified`. Every non-current
+   state is explicitly `stale: true` — stale, expired or missing evidence never
+   passes as a false clear (same semantics as the #364 exit code). For open PRs
+   with expired evidence, regenerate against the exact current revisions; links
+   always include the SHA pair and expiry guidance.
+2. **One sticky comment.** `planStickyCommentUpdate` plans exactly one bot
+   comment per PR: if a comment by the same author already carries the
+   `<!-- projections-evidence -->` marker it updates it in place; only when none
+   exists does it plan creation. Comments without the marker (including human
+   comments) are never modified or deleted, and the body is size-bounded.
+3. **Bounded managed description section.** `planManagedDescriptionUpdate`
+   optionally maintains a managed block inside the PR description delimited by
+   `<!-- projections-managed:start/end -->` markers: it replaces only the text
+   between its own markers (append when absent) and preserves all human text
+   byte-for-byte. The section is bounded (8,000 chars) and cannot smuggle
+   markers.
+4. **Preview ref cleanup.** The read-only inventory (#422,
+   `tools/projections-preview-inventory.mjs`) classifies refs under the strict
+   owned prefix `refs/heads/projections-preview/pr-N` against the protected
+   allowlist (`.github/projections-preview-protected.json`), open PRs, close age
+   and malformed refs. `--apply-plan` derives a reviewed deletion plan from
+   candidate records only (`planPreviewApply`): without `--confirm` it stays a
+   review document, SHAs and PR state must be re-verified at apply time (a race
+   invalidates the record), and branch removal is never a guarantee of physical
+   Git object deletion. The actual deletion step (requiring `contents: write`
+   and explicit human authorization) is deliberately NOT implemented — a future
+   extension. No HTML is ever added to preview refs or to git.
+5. **`gh pr comment --attach` evaluation (conclusion: keep external links).**
+   `gh pr comment --attach` lists only user OAuth/classic PAT credential
+   sources; installation tokens (GITHUB_TOKEN in Actions) are not supported for
+   attach (cli/cli#14309). Introducing a PAT into CI was rejected. Publication
+   therefore stays external-link-only to Actions artifacts, and deleting a
+   comment does not necessarily remove uploaded files either way.
+6. **Native Issue Artifacts.** `planIssueArtifact` plans durable, versioned
+   artifacts that prefer approved plans or compact links (named
+   `projections-evidence-pr-<N>-v<timestamp>.md`) with strict https+github.com
+   evidence URLs, SHA binding and expiry. Raw HTML bytes are never republished
+   through Issue Artifacts (the #413 read-back showed embedded bytes diverge
+   from the canonical artifact) and the undocumented PR artifact UI is never
+   relied upon. Size/integrity limits of the native endpoint remain to be
+   validated before wider adoption.
+7. **Hosted viewer.** If single HTML browser preview is inadequate, evaluate an
+   authenticated isolated hosted viewer (upstream hosted-url contract) with a
+   30-day TTL. No new hosting or publication for private repository evidence
+   without an access-control review.
+
+Reuse is planned for future upstream consumers, not as a bespoke permanent
+publisher.
+
+### Original lifecycle proposal (kept for history)
 
 1. Keep Actions single HTML and evidence ZIP for 30 days; use GitHub's retention controls, no permanent build artifacts in main. For open PRs with expired evidence, regenerate against exact current revisions. Link includes SHA pair and expiry guidance.
 2. Keep one bot comment per PR. Update its links when a new current head is analyzed; do not treat stale screenshots as current evidence.
