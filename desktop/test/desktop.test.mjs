@@ -26,10 +26,9 @@ test("tauri.conf.json: CSP explícita, fonts self-hosted, sin orígenes remotos 
   assert.equal(typeof csp, "string", "csp no debe ser null");
   assert.match(csp, /default-src 'self'/);
   assert.doesNotMatch(csp, /script-src[^;]*'unsafe-inline'/);
-  // style-src conserva 'unsafe-inline': el canvas served por el sidecar usa
-  // atributos style="" inline y el CSP de Tauri se aplica a las páginas servidas
-  // por el protocolo tauri (mismo HTML potencialmente empaquetado).
-  assert.match(csp, /style-src 'self' 'unsafe-inline'/);
+  // #386: style-src sin 'unsafe-inline': el HTML del canvas no usa atributos
+  // style="" inline ni bloques <style>; los estilos viven en styles.css/fonts.css.
+  assert.doesNotMatch(csp, /style-src[^;]*'unsafe-inline'/);
   assert.match(csp, /font-src 'self'/);
   assert.match(csp, /connect-src 'self' ipc: http:\/\/ipc\.localhost/);
   assert.match(csp, /object-src 'none'/);

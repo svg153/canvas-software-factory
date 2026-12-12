@@ -176,9 +176,9 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
   `desktop/test/desktop.test.mjs`.
 
 - **Comentario rancio del tally en `cmdSyncDeps` (#384)**: el comentario en `runner/sf.mjs`
-  afirmaba que los fallos caen bajo la key ``error`` (singular), pero el tally de
-  ``lib/dependencies.mjs`` inicializa ``errors`` (plural). Comentario corregido para
-  reflejar el campo real; la logica ``(t.error || 0) + (t.errors || 0)`` no cambia.
+  afirmaba que los fallos caen bajo la key `error` (singular), pero el tally de
+  `lib/dependencies.mjs` inicializa `errors` (plural). Comentario corregido para
+  reflejar el campo real; la logica `(t.error || 0) + (t.errors || 0)` no cambia.
 
 - **Pestañas sin semántica ARIA (#325)**: `#tabs` y `#docktabs` declaraban `role="tablist"`
   pero sus botones no eran `role="tab"`: un lector de pantalla anunciaba «pestañas» sin
@@ -323,6 +323,14 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
   igual, títulos acabados en `clave=valor` y migración de registros legacy).
 
 ### Security
+
+- **CSP del canvas sin `style-src 'unsafe-inline'` (#386)**: se elimina la última
+  excepción de `'unsafe-inline'` documentada en #188/#375. El HTML servido por el
+  canvas (`index.html`) ya no tiene atributos `style=""` ni bloques `<style>`
+  (todos los estilos viven en `styles.css`/`fonts.css`), así que `style-src` pasa a
+  `'self'` tanto en la CSP servida por `runner/lib/http.mjs` como en la CSP de
+  `desktop/src-tauri/tauri.conf.json`. Regresión vigilada en `regressions.test.mjs`
+  (index.html real sin `style=`/`<style>`) y `desktop.test.mjs`.
 
 - **Backup de `sf migrate` con permisos 0600**: era la única escritura de estado sin
   modo restringido; ahora usa `mode: 0o600` + `chmod` (no-op en Windows, documentado),
@@ -618,6 +626,7 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 ## v0.1.0
 
 - Initial release: canvas extension, runner and skill.
+
 # Changelog
 
 <!--
@@ -1290,6 +1299,7 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 ## v0.1.0
 
 - Initial release: canvas extension, runner and skill.
+
 # Changelog
 
 <!--
@@ -1888,6 +1898,7 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 ## v0.1.0
 
 - Initial release: canvas extension, runner and skill.
+
 # Changelog
 
 <!--

@@ -50,15 +50,18 @@ const SECURITY_HEADERS = {
 };
 
 // #188: CSP con nonce por request en script-src (ya no 'unsafe-inline').
-// style-src conserva 'unsafe-inline' JUSTIFICADO por escrito: index.html usa
-// atributos inline style="" (2 ocurrencias); moverlos a styles.css es trabajo
-// de una issue aparte. frame-ancestors restringido a 'self' (antes *): el
-// canvas no debe poder incrustarse en otros orígenes.
+// #386: style-src ya no lleva 'unsafe-inline' — el HTML del canvas no tiene
+// atributos style="" inline ni bloques <style>; todos los estilos viven en
+// styles.css/fonts.css (servidos por el runner, cubiertos por 'self'). La
+// regresión se vigila en runner/test (index.html real sin atributos style ni
+// bloques <style>).
+// frame-ancestors restringido a 'self' (antes *): el canvas no debe poder
+// incrustarse en otros orígenes.
 // #375: fuentes self-hosted — fuera fonts.googleapis.com/fonts.gstatic.com;
 // font-src queda 'self' (fonts.css + assets/fonts/*.woff2 servidos por el runner).
 // El canvas ya no hace ninguna petición a la red externa.
 const buildCsp = (nonce) =>
-  `default-src 'self'; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'`;
+  `default-src 'self'; script-src 'self' 'nonce-${nonce}'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'`;
 
 // #188: asigna el nonce del request a los scripts inline (sin src). Los
 // externos (src=...) quedan cubiertos por 'self'; los que ya traen nonce
@@ -197,7 +200,9 @@ export function createFactoryServer({
         if (!tokenOk(req.headers[ACTION_TOKEN_HEADER]))
           return deny(res, 401, "sf_csrf_token_invalido");
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-        res.end(JSON.stringify({ ticket: issueEventTicket(), expires_in: eventTicketTtlMs / 1000 }));
+        res.end(
+          JSON.stringify({ ticket: issueEventTicket(), expires_in: eventTicketTtlMs / 1000 }),
+        );
         return;
       }
       const needsToken = statePaths.has(path);

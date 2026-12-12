@@ -1184,8 +1184,9 @@ test("loopback server validates Host/Origin, caps bodies and hides paths", async
 });
 
 // #188: CSP con nonce por request, sin 'unsafe-inline' en script-src y
-// frame-ancestors restringido a 'self'.
-test("CSP: per-request nonce for inline scripts, frame-ancestors 'self', documented style exception", async (t) => {
+// frame-ancestors restringido a 'self'. #386: style-src también sin
+// 'unsafe-inline' (el canvas no usa estilos inline en su HTML servido).
+test("CSP: per-request nonce for inline scripts, frame-ancestors 'self', style-src sin unsafe-inline", async (t) => {
   const tempDir = await mkdtemp(join(tmpdir(), "sf-csp-"));
   t.after(() => rm(tempDir, { recursive: true, force: true }));
   await writeFile(
@@ -1211,8 +1212,9 @@ test("CSP: per-request nonce for inline scripts, frame-ancestors 'self', documen
   // script-src sin 'unsafe-inline'; solo 'self' + nonce.
   assert.match(csp1, /script-src 'self' 'nonce-[^']+'/);
   assert.doesNotMatch(csp1, /script-src[^;]*'unsafe-inline'/);
-  // style-src conserva 'unsafe-inline' JUSTIFICADO: index.html usa atributos style="".
-  assert.match(csp1, /style-src 'self' 'unsafe-inline'/);
+  // #386: style-src sin 'unsafe-inline' — ya no hay excepción de estilos inline.
+  assert.doesNotMatch(csp1, /style-src[^;]*'unsafe-inline'/);
+  assert.match(csp1, /style-src 'self';/);
   // #375: fuentes self-hosted — la CSP no admite orígenes remotos de fonts/styles.
   assert.doesNotMatch(csp1, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
   assert.match(csp1, /font-src 'self';/);
@@ -1274,6 +1276,10 @@ test("CSP: per-request nonce for inline scripts, frame-ancestors 'self', documen
   );
   // #375: index.html real self-hostea las fuentes (sin <link> a Google Fonts).
   assert.doesNotMatch(realHtml, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
+  // #386: index.html real sin estilos inline (style="..." o bloques <style>),
+  // para que style-src 'self' sin 'unsafe-inline' no rompa el render del canvas.
+  assert.doesNotMatch(realHtml, /\sstyle\s*=/i, "index.html real no debe tener atributos style=");
+  assert.doesNotMatch(realHtml, /<style\b/i, "index.html real no debe tener bloques <style>");
 });
 
 // #375: fuentes self-hosted servidas por el runner: /fonts.css + woff2 bajo
