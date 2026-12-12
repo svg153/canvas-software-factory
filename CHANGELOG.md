@@ -17,6 +17,31 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- **Benchmark reproducible de architecture-review y corpus de evidencia (#419)**:
+  nueva suite pública de fixtures deterministas en `experiments/architecture-benchmark/`
+  (`corpus.mjs` + `run.mjs` + `demo.mjs`): corpus Git de 10 commits (`c0`–`c9`) con
+  identidad y fechas fijas que hacen reproducibles todos los SHAs entre máquinas;
+  9 categorías de fixture (adición/eliminación de job de workflow, arista de
+  dependencia, ciclo de dependencias, cambio de schema, refactor puro, bug solo de
+  lógica de negocio, drift de arquitectura, diagrama engañoso) más el registro de
+  evidencia de capturas UI que apunta al pipeline Chromium offline de
+  structural-review-lab (nunca imágenes fabricadas). Analizadores deterministas
+  (jobs/aristas/ciclos de workflow, diff de dependencias, grafo de módulos y
+  hallazgos directionales `claimed-*`/`undeclared-*` separando arquitectura
+  declarada vs inferida y herramientas especializadas vs amplias) con verdicts
+  por registro y falsos positivos/negativos reportados individualmente, jamás
+  agregados en un score. `ground-truth.json` versionado con SHAs y salidas
+  esperadas; `run.mjs` reconstruye el corpus, verifica reproducibilidad
+  fail-closed y escribe `artifacts/architecture-benchmark/evidence-manifest.json`
+  (coste cero: solo node+git, sin red ni LLM; tokens solo si se miden).
+  `tools-catalog.json` fija versiones y licencias verificadas read-only vía
+  gh api el 2026-12-12 (Projections CLI 0.4.0 digest-pinned, Archify PR Action
+  v0.3.2 MIT, PR Lens v0.15.0 MIT, ArchiLens v0.19.1 licencia NOASSERTION pendiente
+  de resolver, action-dependency-diff v1.7.1 MIT); las herramientas de terceros
+  quedan `not-run` y diferidas al piloto público sobre las mismas revisiones.
+  Workflow `architecture-benchmark.yml` (artifact 30 días) y test
+  `runner/test/issue-419.test.mjs` que verifica SHAs, ground truth y analizadores.
+
 - **Projections: ciclo de vida del artefacto y publicación reviewer-first (#415)**:
   nueva librería pura `runner/lib/projection-lifecycle.mjs` (sin red/CLI/DOM) con
   `evaluateArtifactLifecycle` (evidencia ligada a par SHA inmutable; estados
