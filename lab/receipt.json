@@ -1,0 +1,90 @@
+{
+  "format": "architecture-demo-receipt/v1",
+  "planRev": "d7e44a12afc625395b1143948bcd64075eb726af",
+  "head": "fea067babdfb9d56f12dfb9c550440ebfb5a4a94",
+  "planStatus": "proposed-for-demo",
+  "frozenDigests": {
+    "experiments/architecture-driven-lab/intent.json": "09ac256d58ad1858c70dca84b0cb310fdb8d50a53017d4f17d8bc526115da39f",
+    "experiments/architecture-driven-lab/acceptance.test.mjs": "2974eb47326d64e632d6cbfb1d23bf69443085bebc0ed2dfa3c3244b4dc8db54",
+    "experiments/architecture-driven-lab/extract.mjs": "53414b2695baa6f32be159a6ed4223f61e02187bf269850b09801f0d9a062b0c",
+    "experiments/architecture-driven-lab/native-extractor.mjs": "371edf8cd079537f651438641641755cdbbe78cfcab9cab1cfdbf948e798918d"
+  },
+  "toolingCorrections": {
+    "rule": {
+      "before": "76f050e7926cdcf1d7a2ebd4db9d801774021f67bb781aeb2bd774241ce00a9b",
+      "after": "36f91e1551f518e645dada8114487f1efceacf3650624ace14961918f7797bfa"
+    },
+    "reason": "Native CLI rejected execution.scope glob and never rule lacking reach. Repaired directory scope and explicit direct reach; intent and acceptance unchanged. Verifier amended after implementation to record corrections.",
+    "definition": {
+      "before": "ead9e10866c615128b82c1fb5c893c8e77c632c4d45f066654cdf773adc8f26c",
+      "after": "29c59a4c8183eaeefcdb9ba131da4352d8a57c4876bdf7a331a5dd62f8795f08"
+    },
+    "verifier": {
+      "before": "c841215eb36f2b3e3f47f7ac437a53e327f468b01ad2842dbc7ccdf5fe23b874",
+      "after": "53b9f2e4994b452daa3da3fb1e717e07d4b04b2bd30a639f7959d6ab081e6bdc"
+    }
+  },
+  "version": "0.4.0",
+  "expected": [
+    {
+      "id": "module:pricing-policy",
+      "status": "added"
+    },
+    {
+      "id": "import:pricing-policy:tax",
+      "status": "added"
+    },
+    {
+      "id": "import:quote:pricing-policy",
+      "status": "added"
+    },
+    {
+      "id": "import:quote:tax",
+      "status": "removed"
+    }
+  ],
+  "actual": [],
+  "delivered": [
+    {
+      "id": "module:pricing-policy",
+      "status": "added"
+    },
+    {
+      "id": "import:pricing-policy:tax",
+      "status": "added"
+    },
+    {
+      "id": "import:quote:pricing-policy",
+      "status": "added"
+    },
+    {
+      "id": "import:quote:tax",
+      "status": "removed"
+    }
+  ],
+  "driftChanges": [
+    {
+      "id": "import:quote:tax",
+      "status": "added"
+    }
+  ],
+  "logicChanges": [],
+  "tests": {
+    "baseline": "expected-fail",
+    "built": "pass",
+    "drift": "pass",
+    "logic": "expected-fail"
+  },
+  "rules": {
+    "built": "no violation",
+    "drift": "violation",
+    "logic": "no violation"
+  },
+  "stalePlan": "rejected",
+  "limitations": [
+    "Constrained static import grammar, not runtime proof",
+    "Plan is proposed, not independently human-approved",
+    "Assistant-authored implementation, not autonomous Canvas execution",
+    "Rules advisory, no merge authority"
+  ]
+}

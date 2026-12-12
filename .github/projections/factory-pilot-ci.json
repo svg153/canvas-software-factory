@@ -1,9 +1,0 @@
-{
-  "id": "factory-pilot-ci",
-  "title": "Projections evidence pipeline",
-  "extractor": "github-actions-jobs",
-  "inputs": {
-    "workflowPath": ".github/workflows/projections-pilot.yml"
-  },
-  "renderer": "github-actions"
-}

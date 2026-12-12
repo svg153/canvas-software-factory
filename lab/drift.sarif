@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "runs": [
+    {
+      "invocations": [
+        {
+          "executionSuccessful": true
+        }
+      ],
+      "results": [
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": ".github/projections/lab-pricing-architecture.rules.yaml",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 4
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "`quote` imports `tax`: the rule's `from` never reaches the rule's `to` (quote-never-imports-tax-directly)."
+          },
+          "partialFingerprints": {
+            "primaryLocationLineHash": "b642f093ac3b92a27113a2e735c01437"
+          },
+          "ruleId": "lab-pricing-architecture/quote-never-imports-tax-directly",
+          "ruleIndex": 0
+        }
+      ],
+      "tool": {
+        "driver": {
+          "informationUri": "https://github.com/githubnext/projections",
+          "name": "Projections",
+          "rules": [
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://github.com/githubnext/projections/blob/main/docs/guides/structural-verification.md",
+              "id": "lab-pricing-architecture/quote-never-imports-tax-directly",
+              "properties": {
+                "problem.severity": "warning"
+              },
+              "shortDescription": {
+                "text": "Quote must delegate tax to the pricing policy."
+              }
+            }
+          ],
+          "version": "0.4.0"
+        }
+      }
+    }
+  ],
+  "version": "2.1.0"
+}

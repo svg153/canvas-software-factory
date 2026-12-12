@@ -1,0 +1,25 @@
+{
+  "protocolVersion": 0,
+  "schema": "graph/v0",
+  "presence": "present",
+  "entities": [
+    {
+      "id": "module:quote",
+      "kind": "module",
+      "label": "quote"
+    },
+    {
+      "id": "module:tax",
+      "kind": "module",
+      "label": "tax"
+    }
+  ],
+  "relationships": [
+    {
+      "id": "import:quote:tax",
+      "kind": "imports",
+      "from": "module:quote",
+      "to": "module:tax"
+    }
+  ]
+}

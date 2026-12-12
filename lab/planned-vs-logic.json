@@ -1,0 +1,205 @@
+{
+  "after": {
+    "digest": "36e72d8bbf2380f7d161497272e1806a9aaf932d63cab66aa4f27293e81737e1",
+    "extraction": {
+      "entities": [
+        {
+          "data": {},
+          "id": "module:pricing-policy",
+          "kind": "module",
+          "label": "pricing-policy"
+        },
+        {
+          "data": {},
+          "id": "module:quote",
+          "kind": "module",
+          "label": "quote"
+        },
+        {
+          "data": {},
+          "id": "module:tax",
+          "kind": "module",
+          "label": "tax"
+        }
+      ],
+      "presence": "present",
+      "protocolVersion": 0,
+      "relationships": [
+        {
+          "data": {},
+          "from": "module:pricing-policy",
+          "id": "import:pricing-policy:tax",
+          "kind": "imports",
+          "to": "module:tax"
+        },
+        {
+          "data": {},
+          "from": "module:quote",
+          "id": "import:quote:pricing-policy",
+          "kind": "imports",
+          "to": "module:pricing-policy"
+        }
+      ],
+      "schema": "graph/v0"
+    },
+    "format": "projections.extraction",
+    "projection": {
+      "id": "lab-pricing-architecture",
+      "renderer": "graph",
+      "title": "Pricing fixture imports"
+    },
+    "provenance": {
+      "definition": {
+        "execution": {
+          "determinism": "pure",
+          "scope": [
+            "experiments/architecture-driven-lab/src"
+          ]
+        },
+        "extractor": {
+          "access": "files",
+          "command": [
+            "node",
+            "experiments/architecture-driven-lab/native-extractor.mjs"
+          ],
+          "sources": [
+            "experiments/architecture-driven-lab/native-extractor.mjs",
+            "experiments/architecture-driven-lab/extract.mjs"
+          ]
+        },
+        "id": "lab-pricing-architecture",
+        "renderer": "graph",
+        "title": "Pricing fixture imports"
+      },
+      "definitionDigest": "sha256:1e46faa1446ba8f6b488b21a6fb1704c801bad38feb792e110c648a0cc449563",
+      "extractor": {
+        "id": "executable",
+        "version": "unversioned"
+      },
+      "limitations": [
+        "Supplied as extractor output in /home/runner/work/canvas-software-factory/canvas-software-factory/artifacts/architecture-driven-lab/logic.json; no extractor ran, so the revision names only the definition's."
+      ],
+      "reproducibility": "unknown",
+      "revision": {
+        "commit": "fea067babdfb9d56f12dfb9c550440ebfb5a4a94",
+        "dirty": false,
+        "kind": "working-tree",
+        "ref": "working-tree"
+      },
+      "toolchain": {
+        "projections": "0.4.0"
+      }
+    },
+    "version": 0
+  },
+  "before": {
+    "digest": "36e72d8bbf2380f7d161497272e1806a9aaf932d63cab66aa4f27293e81737e1",
+    "extraction": {
+      "entities": [
+        {
+          "data": {},
+          "id": "module:pricing-policy",
+          "kind": "module",
+          "label": "pricing-policy"
+        },
+        {
+          "data": {},
+          "id": "module:quote",
+          "kind": "module",
+          "label": "quote"
+        },
+        {
+          "data": {},
+          "id": "module:tax",
+          "kind": "module",
+          "label": "tax"
+        }
+      ],
+      "presence": "present",
+      "protocolVersion": 0,
+      "relationships": [
+        {
+          "data": {},
+          "from": "module:pricing-policy",
+          "id": "import:pricing-policy:tax",
+          "kind": "imports",
+          "to": "module:tax"
+        },
+        {
+          "data": {},
+          "from": "module:quote",
+          "id": "import:quote:pricing-policy",
+          "kind": "imports",
+          "to": "module:pricing-policy"
+        }
+      ],
+      "schema": "graph/v0"
+    },
+    "format": "projections.extraction",
+    "projection": {
+      "id": "lab-pricing-architecture",
+      "renderer": "graph",
+      "title": "Pricing fixture imports"
+    },
+    "provenance": {
+      "definition": {
+        "execution": {
+          "determinism": "pure",
+          "scope": [
+            "experiments/architecture-driven-lab/src"
+          ]
+        },
+        "extractor": {
+          "access": "files",
+          "command": [
+            "node",
+            "experiments/architecture-driven-lab/native-extractor.mjs"
+          ],
+          "sources": [
+            "experiments/architecture-driven-lab/native-extractor.mjs",
+            "experiments/architecture-driven-lab/extract.mjs"
+          ]
+        },
+        "id": "lab-pricing-architecture",
+        "renderer": "graph",
+        "title": "Pricing fixture imports"
+      },
+      "definitionDigest": "sha256:1e46faa1446ba8f6b488b21a6fb1704c801bad38feb792e110c648a0cc449563",
+      "extractor": {
+        "id": "executable",
+        "version": "unversioned"
+      },
+      "limitations": [
+        "Supplied as extractor output in /home/runner/work/canvas-software-factory/canvas-software-factory/artifacts/architecture-driven-lab/target.json; no extractor ran, so the revision names only the definition's."
+      ],
+      "reproducibility": "unknown",
+      "revision": {
+        "commit": "fea067babdfb9d56f12dfb9c550440ebfb5a4a94",
+        "dirty": false,
+        "kind": "working-tree",
+        "ref": "working-tree"
+      },
+      "toolchain": {
+        "projections": "0.4.0"
+      }
+    },
+    "version": 0
+  },
+  "comparator": {
+    "digest": "sha256:82c6e4373c1751054c65ac37476c8388643c62d19055a796b68cb3b4fa63c5e5",
+    "id": "default"
+  },
+  "comparison": {
+    "changes": [],
+    "order": {
+      "reverse": "mirror"
+    },
+    "protocolVersion": 0,
+    "steps": []
+  },
+  "format": "projections.comparison",
+  "notices": [
+    "Compared saved extractions: before is /home/runner/work/canvas-software-factory/canvas-software-factory/artifacts/architecture-driven-lab/target.json (extractor output), after is /home/runner/work/canvas-software-factory/canvas-software-factory/artifacts/architecture-driven-lab/logic.json (extractor output)."
+  ],
+  "version": 0
+}
