@@ -688,7 +688,7 @@ function ledgerInput(it) {
 // calculan las olas de implementación con rebuildGraph (vease graph.mjs).
 export async function createIssuesFromDraft(
   state,
-  { dryRun = false, persistState = async () => {}, runGh = gh, approvedDraftRaw } = {},
+  { dryRun = false, persistState = async () => {}, runGh = gh, approvedDraftRaw, architectureDigest } = {},
 ) {
   const p = state.repo_path;
   // Architecture mode supplies the exact verified bytes; do not reopen the mutable file.
@@ -730,6 +730,19 @@ export async function createIssuesFromDraft(
         note: String(e?.message || e).slice(0, 120),
       };
     }
+  }
+  // Contract mode: only a fresh task, never adopt by title or number. A pending
+  // create receipt means the remote outcome is uncertain; require reconciliation.
+  if (architectureDigest) {
+    if (!/^[a-f0-9]{64}$/.test(architectureDigest) || !approvedDraftRaw || draft.issues?.length!==1) throw Error("Invalid architecture materialization");
+    const prior=state.architecture_binding;
+    if (prior?.round===state.round) {
+      if (prior.digest!==architectureDigest || !Number.isSafeInteger(prior.issue)) throw Error("Architecture issue creation requires operator reconciliation");
+      const done=[{number:prior.issue,url:"https://github.com/"+state.repo+"/issues/"+prior.issue,title:draft.issues[0].title,reused:true}];
+      done.failures=[];
+      return done;
+    }
+    if (state.issues.some(i=>sameIssue(i,draft.issues[0]))) throw Error("Architecture draft conflicts with existing issue");
   }
   const normalized = normalizeDraftItems(draft.issues || []);
   const { ordered, problems } = orderForMaterialization(normalized);
@@ -946,7 +959,7 @@ export async function createIssuesFromDraft(
       "--title",
       it.title,
       "--body",
-      it.body || "",
+      architectureDigest ? (it.body||"")+"\n\n<!-- sf-architecture-contract:"+architectureDigest+" -->" : it.body || "",
       ...labels,
       ...(nativeType ? ["--type", nativeType] : []),
     ];
@@ -999,11 +1012,15 @@ export async function createIssuesFromDraft(
     let url;
     let number;
     try {
+      if (architectureDigest) {
+        state.architecture_binding={repo:state.repo,round:state.round,digest:architectureDigest,issue:null};
+        await persistState();
+      }
       url = await runGh(args);
       // Validar la salida ANTES de guardar: sin URL utilizable no se persiste nada.
       const match = /^https?:\/\/\S+\/issues\/(\d+)\/?$/i.exec(url);
       number = match ? Number(match[1]) : NaN;
-      if (!Number.isFinite(number)) {
+      if (!Number.isFinite(number) || (architectureDigest && url!=="https://github.com/"+state.repo+"/issues/"+number)) {
         throw new Error(
           `salida de gh issue create no utilizable para "${it.title}": ${JSON.stringify(String(url).slice(0, 200))}`,
         );
@@ -1039,6 +1056,7 @@ export async function createIssuesFromDraft(
       parent_id: rec.parentId ?? undefined,
       depends_on: Array.isArray(it.depends_on) ? it.depends_on.map(String) : [],
     });
+    if (architectureDigest) state.architecture_binding={repo:state.repo,round:state.round,digest:architectureDigest,issue:number};
     if (probe) recordLedgerFinding(probe, number);
     await persistState();
     await logAndAdd(state, url, runGh);
