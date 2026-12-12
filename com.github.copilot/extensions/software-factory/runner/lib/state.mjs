@@ -15,6 +15,7 @@ import { dirname, join } from "node:path";
 import { normTitle } from "./graph.mjs";
 import { CURRENT_SCHEMA } from "./state-migration.mjs";
 import { emptyAudit } from "./audit.mjs";
+import { applyNotesPolicy } from "./notes-policy.mjs";
 
 export const SF_DIR = ".software-factory";
 export const PHASES = ["discover", "plan", "grill", "issues", "implement", "review"];
@@ -270,12 +271,19 @@ function redactStateSecrets(state) {
 
 async function writeStateUnlocked(repoPath, state) {
   state.updated_at = nowIso();
+  // #362: notes acotadas en disco — dedupe de project-add + rotación que
+  // preserva notas de bloqueo. Se aplica solo a la copia que se escribe; el
+  // estado en memoria del caller no se muta (coherente con redactStateSecrets).
+  const toWrite =
+    typeof state.notes === "string" && state.notes.length > 0
+      ? { ...state, notes: applyNotesPolicy(state.notes).notes }
+      : state;
   // Embudo forzado: toda escritura a state.json pasa por redactStateSecrets.
   // El valor devuelto es también la copia redactada, de modo que el
   // broadcast/SSE de service.mjs no muestra en memoria lo que en disco está
   // redactado. La redacción previa de cmdIdea (sf.mjs) sigue siendo
   // necesaria: redacta antes del truncate a 80 chars.
-  const safe = redactStateSecrets(state);
+  const safe = redactStateSecrets(toWrite);
   await atomicWrite(paths(repoPath).state, JSON.stringify(safe, null, 2));
   return safe;
 }

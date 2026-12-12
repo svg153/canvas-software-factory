@@ -17,6 +17,14 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- **Política de `state.notes` del runner (#362)**: nuevo `runner/lib/notes-policy.mjs`
+  con dedupe de entradas `project add failed for #N: ...` idénticas (los reintentos
+  del bucle ya no inflan las notas), rotación acotada a las 120 líneas más recientes
+  preservando SIEMPRE las notas de bloqueo (`bloqueada/blocked/blocker`), y limpieza
+  bajo demanda. La política se aplica al escribir `state.json` (`writeStateUnlocked`,
+  sin mutar el estado en memoria del caller) y en `logAndAdd` no se vuelve a anotar
+  una entrada project-add ya presente. Nuevo comando `sf notes <repo> [--clean]`
+  para inspeccionar y limpiar notas. Tests: `runner/test/notes-policy.test.mjs` (10).
 - **Secret scanning bloqueante en CI (#338)**: `tools/check-secrets-diff.mjs` escanea
   las líneas añadidas del diff del PR usando los `SECRET_PATTERNS` de
   `runner/lib/state.mjs` (`redactSecrets`, fuente única de patrones) y hace fallar el

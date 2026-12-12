@@ -66,6 +66,7 @@ import {
   CURRENT_SCHEMA,
 } from "./lib/state-migration.mjs";
 import { startGuardError } from "./lib/actions.mjs";
+import { cleanResolvedNotes } from "./lib/notes-policy.mjs";
 import {
   AUDIT_AXES,
   SEVERITIES,
@@ -1311,6 +1312,31 @@ async function cmdClaims() {
   console.log(JSON.stringify({ ok: true, claims }, null, 2));
 }
 
+// #362: `notes <repo>` muestra state.notes; `--clean` aplica la política
+// (dedupe project-add + rotación con techo, preservando bloqueos) y persiste
+// si algo cambió. Comando de mantenimiento, no forma parte del bucle.
+async function cmdNotes() {
+  const state = await loadState(repoPath);
+  const notes = state.notes || "";
+  if (flags("clean") === undefined) {
+    console.log(notes);
+    return;
+  }
+  const result = cleanResolvedNotes(notes);
+  if (result.changed) {
+    state.notes = result.notes;
+    await saveState(repoPath, state);
+    await logEvent(repoPath, `notes cleaned: deduped ${result.deduped}, removed ${result.removed}`);
+  }
+  console.log(
+    JSON.stringify(
+      { ok: true, changed: result.changed, deduped: result.deduped, removed: result.removed, notes: result.notes },
+      null,
+      2,
+    ),
+  );
+}
+
 async function cmdPrs() {
   const state = need(await loadState(repoPath));
   const slug = repoSlug(state);
@@ -1591,6 +1617,8 @@ async function main() {
       return cmdRelease();
     case "claims":
       return cmdClaims();
+    case "notes":
+      return cmdNotes();
     case "advance": {
       const s = need(await loadState(repoPath));
       const preview = await advance(s, {
@@ -1657,6 +1685,9 @@ Comandos:
   renew <repo> <key> --attempt TOKEN [--ttl SECONDS]  (renueva el TTL del claim)
   release <repo> <key> --attempt TOKEN  (libera el claim; lo libera tambien el shutdown)
   claims <repo>  (lista todos los claims activos; comando de solo lectura)
+  notes <repo> [--clean]  (#362: muestra state.notes; --clean aplica la política
+      de notas — dedupe de project-add idénticas + rotación al límite con
+      preservación de notas de bloqueo — y persiste solo si algo cambió)
   migrate <repo> [--dry|--dry-run] [--yes]
       (migra el estado al esquema vigente; --dry imprime el plan, sin --yes no escribe,
       con --yes guarda backup 0600 y aplica. Idempotente y no destructivo)
