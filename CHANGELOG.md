@@ -17,6 +17,14 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- **`sf resume`: manifiesto de continuación (#347)**: nuevo comando determinista y de
+  solo lectura que emite el estado durable del round en una sola pantalla: round/fase,
+  issues abiertas agrupadas por eje de auditoría (`audit:<eje>`), cobertura y huecos del
+  ledger, presupuesto de hallazgos, PRs abiertos y siguiente work order. `--json` devuelve
+  el manifiesto; sin flag, un prompt de continuación listo para pegar que marca los ejes
+  ya cubiertos para NO re-auditarlos tras un handoff. El canvas expone el botón
+  «Copiar continuación» (acción `resume`) que copia ese texto al portapapeles.
+
 - **Docs: cachés de CI documentadas (#402)**: nueva subsección «CI caches» en
   `docs/troubleshooting.md` (Tests and CI) verificada contra los workflows
   reales: qué se cachea hoy (npm raíz vía `cache: npm` en setup-node en

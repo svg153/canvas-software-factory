@@ -581,6 +581,20 @@ document.getElementById("ideaBtn").onclick = async () => {
 };
 
 document.getElementById("intakeBtn").onclick = () => action("run_intake");
+// #347: "Copiar continuación" — manifiesto determinista listo para pegar como
+// bootstrap de una sesión nueva tras un handoff (solo lectura, sin mutar estado).
+document.getElementById("resumeBtn").onclick = async () => {
+  const result = await action("resume");
+  const text = result?.text;
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    log("Manifiesto de continuación copiado al portapapeles: pégalo como bootstrap del /goal de la sesión que retome el repo.");
+  } catch {
+    // Portapapeles bloqueado (permisos/contexto no seguro): muestra el manifiesto en el log.
+    log(text);
+  }
+};
 document.getElementById("architectureInspect").onclick = async () => {
   const requested = repo;
   const seq = loadSeq;

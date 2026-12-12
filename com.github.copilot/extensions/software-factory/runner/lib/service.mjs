@@ -20,6 +20,7 @@ import {
 import { deriveBoard } from "./graph.mjs";
 import { updateState, sameIssue } from "./state.mjs";
 import { inspectArchitecture } from "./architecture.mjs";
+import { resumeManifest, resumeBootstrapPrompt } from "./prompts.mjs";
 
 const RUNNER_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const RUNNER = join(RUNNER_DIR, "sf.mjs");
@@ -409,6 +410,17 @@ export function createFactoryService({
         skipped: out.skipped?.length || 0,
         columns: board.columns.map((c) => ({ key: c.key, count: c.cards.length })),
       };
+    }
+    if (actionName === "resume") {
+      // #347: "Copiar continuación" — manifiesto determinista y de solo lectura:
+      // no llama a gh ni escribe estado; `text` es el bootstrap pegable.
+      const state = await readState(repoDir);
+      if (!state)
+        throw new ActionError(
+          "sf_no_state",
+          "No hay estado en el repo: ejecuta primero init (o la ingesta) para poder generar el manifiesto de continuación",
+        );
+      return { status: "resume", manifest: resumeManifest(state), text: resumeBootstrapPrompt(state) };
     }
     throw new ActionError("sf_unknown_action", `Acción desconocida: ${actionName}`);
   }
