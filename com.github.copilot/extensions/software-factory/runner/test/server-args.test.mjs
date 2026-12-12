@@ -17,3 +17,15 @@ test("parseServerArgs rechaza flags sin valor con mensaje de uso", () => {
   }
   assert.throws(() => parseServerArgs(["--port", "nope"]), /--port inválido/);
 });
+
+// #396: el TTL de tickets de /events es configurable para el e2e (acortarlo
+// nunca alargarlo): entero positivo en ms, ausente => default del servidor.
+test("parseServerArgs acepta --ticket-ttl-ms y rechaza valores inválidos", () => {
+  assert.equal(parseServerArgs(["--port", "0", "--ticket-ttl-ms", "1500"]).ticketTtlMs, 1500);
+  assert.equal(parseServerArgs([]).ticketTtlMs, undefined);
+  assert.throws(() => parseServerArgs(["--ticket-ttl-ms"]), /falta valor para --/);
+  assert.throws(() => parseServerArgs(["--ticket-ttl-ms", "nope"]), /--ticket-ttl-ms inválido/);
+  assert.throws(() => parseServerArgs(["--ticket-ttl-ms", "1.5"]), /--ticket-ttl-ms inválido/);
+  assert.throws(() => parseServerArgs(["--ticket-ttl-ms", "0"]), /--ticket-ttl-ms inválido/);
+  assert.throws(() => parseServerArgs(["--ticket-ttl-ms", "-5"]), /--ticket-ttl-ms inválido/);
+});
