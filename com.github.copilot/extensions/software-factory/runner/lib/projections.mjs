@@ -52,14 +52,20 @@ export function normalizeComparison(doc, id) {
   };
 }
 
-async function defaultRun(binary, args, cwd) {
+async function defaultRun(binary, args, cwd, timeoutMs = 25_000) {
   const { stdout } = await exec(binary, args, {
-    cwd, timeout: 25_000, maxBuffer: 4 * 1024 * 1024, windowsHide: true,
+    cwd, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, windowsHide: true,
   });
   return stdout.trim();
 }
 
-export async function collectProjectionReview({ repoPath, repo, pr, ids, runGh = gh, run = defaultRun }) {
+// Bounded execution window: never unbounded scans, never silently extended (#364).
+export function clampTimeoutMs(timeoutMs) {
+  return Number.isSafeInteger(timeoutMs) && timeoutMs >= 1000 ? Math.min(timeoutMs, 150_000) : 25_000;
+}
+
+export async function collectProjectionReview({ repoPath, repo, pr, ids, timeoutMs, runGh = gh, run }) {
+  const runCmd = run || ((bin, args, cwd) => defaultRun(bin, args, cwd, clampTimeoutMs(timeoutMs)));
   if (!SLUG.test(repo) || !Number.isSafeInteger(pr) || pr < 1) throw Error("Invalid repository or PR");
   ids = parseProjectionIds(ids.join(","));
   const result = { provider: "githubnext/projections", pr, repo, url: "https://github.com/" + repo + "/pull/" + pr, status: "incomplete", projections: [] };
@@ -76,19 +82,23 @@ export async function collectProjectionReview({ repoPath, repo, pr, ids, runGh =
   let binary = "";
   for (const candidate of ["projections", "gh-projections"]) {
     try {
-      const version = await run(candidate, ["--version"], repoPath);
+      const version = await runCmd(candidate, ["--version"], repoPath);
       if (version === "projections 0.4.0") { binary = candidate; result.version = "0.4.0"; break; }
     } catch { /* optional CLI unavailable */ }
   }
   if (!binary) return { ...result, reason: "pinned Projections 0.4.0 not installed" };
   try {
-    for (const sha of [result.base, result.head]) await run("git", ["cat-file", "-e", sha + "^{commit}"], repoPath);
+    for (const sha of [result.base, result.head]) await runCmd("git", ["cat-file", "-e", sha + "^{commit}"], repoPath);
   } catch { return { ...result, reason: "exact Git revisions not available locally" }; }
   for (const id of ids) {
     try {
-      const output = await run(binary, ["compare", result.base + ".." + result.head, "-p", id, "--json", "--no-cache"], repoPath);
+      const output = await runCmd(binary, ["compare", result.base + ".." + result.head, "-p", id, "--json", "--no-cache"], repoPath);
       result.projections.push(normalizeComparison(JSON.parse(output), id));
-    } catch { result.projections.push({ id, status: "incomplete", reason: "comparison failed or requires trust" }); }
+    } catch (err) {
+      // A timeout is explicit incomplete evidence, never a silent pass (#364).
+      const timedOut = !!(err && (err.killed === true || err.signal === "SIGTERM" || /timed out/i.test(String(err.message))));
+      result.projections.push({ id, status: "incomplete", reason: timedOut ? "projection comparison timed out" : "comparison failed or requires trust" });
+    }
   }
   try {
     const latest = await readPr();
