@@ -245,7 +245,7 @@ export function parseWorkflowJobs(text) {
       continue;
     }
     if (!inJobs) continue;
-    const jobMatch = line.match(/^  ([A-Za-z0-9_-]+):\s*$/);
+    const jobMatch = line.match(/^ {2}([A-Za-z0-9_-]+):\s*$/);
     if (jobMatch) {
       current = jobMatch[1];
       jobs[current] = { needs: [] };
@@ -567,7 +567,10 @@ export function checkRecord(record) {
 // Deterministic subset of a record used for ground-truth comparison. Timing
 // and byte-size measurements vary per run and are deliberately excluded.
 export function deterministicRecord(record) {
-  const { elapsedMs, outputBytes, verdict, ...rest } = record;
+  const rest = { ...record };
+  delete rest.elapsedMs;
+  delete rest.outputBytes;
+  delete rest.verdict;
   return rest;
 }
 
