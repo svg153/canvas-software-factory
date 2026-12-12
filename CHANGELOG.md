@@ -17,8 +17,15 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- **Docs: cachés de CI documentadas (#402)**: nueva subsección «CI caches» en
+  `docs/troubleshooting.md` (Tests and CI) verificada contra los workflows
+  reales: qué se cachea hoy (npm raíz vía `cache: npm` en setup-node en
+  `validate.yml`/`release.yml`; navegadores Playwright vía `actions/cache@v4`
+  en `validate.yml`), cómo se ve un cache-hit/miss en los logs de cada acción,
+  por qué los forks y ramas no comparten cachés (scoping por repo+rama) y pasos
+  para forzar regeneración (expiración a 7 días, bump de key, purga desde
+  Actions → Caches, limpieza local npm/Playwright).
 - **Docs: ticket SSE para `/events` (#393)**: `docs/api.md` documenta `POST /events-ticket` (request, response y TTL de 15 min) y el parametro `?ticket=` para la ruta `GET /events` (fallback `?token=` marcado como deprecado); `docs/troubleshooting.md` describe el flujo de ticket y senala el fallback `?token=` como deprecado. Verificado contra `runner/lib/http.mjs` (#381).
-
 - **Guard de convergencia y presupuesto decreciente de hallazgos (#349)**: `advance`
   expone `converged`/`reason`/`budget_remaining` en toda su salida y para la fábrica
   (`status: done`) cuando el round en curso no aporta hallazgos materiales (P1/P2)
