@@ -17,6 +17,14 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- **Docs: cachés de CI documentadas (#402)**: nueva subsección «CI caches» en
+  `docs/troubleshooting.md` (Tests and CI) verificada contra los workflows
+  reales: qué se cachea hoy (npm raíz vía `cache: npm` en setup-node en
+  `validate.yml`/`release.yml`; navegadores Playwright vía `actions/cache@v4`
+  en `validate.yml`), cómo se ve un cache-hit/miss en los logs de cada acción,
+  por qué los forks y ramas no comparten cachés (scoping por repo+rama) y pasos
+  para forzar regeneración (expiración a 7 días, bump de key, purga desde
+  Actions → Caches, limpieza local npm/Playwright).
 - **Guard de convergencia y presupuesto decreciente de hallazgos (#349)**: `advance`
   expone `converged`/`reason`/`budget_remaining` en toda su salida y para la fábrica
   (`status: done`) cuando el round en curso no aporta hallazgos materiales (P1/P2)
