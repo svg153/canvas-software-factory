@@ -176,6 +176,20 @@ const factoryCanvas = createCanvas({
       },
     },
     {
+      name: "resume",
+      description:
+        '"Copiar continuación" (#347): manifiesto determinista y de solo lectura para retomar el repo tras un handoff — round/fase, issues abiertas por eje, cobertura y huecos del ledger, presupuesto restante y siguiente work order. `text` es el bootstrap listo para pegar en una sesión nueva; no re-audita los ejes ya cubiertos.',
+      inputSchema: {
+        type: "object",
+        properties: {
+          repo: { type: "string" },
+        },
+      },
+      handler({ input }) {
+        return applyAction(repoFrom(input), "resume");
+      },
+    },
+    {
       name: "github_status",
       description: "#90: lista issues y PRs abiertos del repo en GitHub (solo lectura).",
       handler({ input }) {

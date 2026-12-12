@@ -191,7 +191,9 @@ Prohibido crear issues duplicadas por redacción: compara archivo:línea, no el 
 - **F3 (implementado)**: contrato de auditoría por eje en `runner/lib/contracts.mjs`
   (secciones base + sección del eje + evidencia `archivo:línea`); `complete` lo exige en
   tareas `discover`/`review` o con eje declarado (#348).
-- **F4**: sin implementar; sigue como issue del epic (#347).
+- **F4 (implementado)**: `sf resume` emite el manifiesto de continuación determinista
+  (`runner/lib/prompts.mjs` → `resumeManifest`/`resumeBootstrapPrompt`); el canvas
+  ofrece «Copiar continuación» (acción `resume`, #347).
 
 ## 8. Descartado
 

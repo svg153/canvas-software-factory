@@ -17,6 +17,14 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+ **`sf resume`: manifiesto de continuación (#347)**: nuevo comando determinista y de
+  solo lectura que emite el estado durable del round en una sola pantalla: round/fase,
+  issues abiertas agrupadas por eje de auditoría (`audit:<eje>`), cobertura y huecos del
+  ledger, presupuesto de hallazgos, PRs abiertos y siguiente work order. `--json` devuelve
+  el manifiesto; sin flag, un prompt de continuación listo para pegar que marca los ejes
+  ya cubiertos para NO re-auditarlos tras un handoff. El canvas expone el botón
+  «Copiar continuación» (acción `resume`) que copia ese texto al portapapeles.
+
 - **Dry-run harness y decisión go/no-go de Projections (#364)**: nueva herramienta
   `tools/projections-dry-run.mjs` que produce un artefacto de evidencia estructural
   acotado (`projections-dry-run/v1`, advisory-only, ≤1 MB) para UN PR real, con modo
@@ -30,7 +38,7 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
   `docs/projections-pilot.md` actualizada con los hijos #414–#421/#365. Tests:
   `runner/test/issue-364.test.mjs` (fixtures deterministas, proveedor ausente,
   timeout, stale head, dedupe, sin `--trust`/instalaciones, gate opt-in intacto).
-- **Docs: cachés de CI documentadas (#402)**: nueva subsección «CI caches» en
+ **Docs: cachés de CI documentadas (#402)**: nueva subsección «CI caches» en
   `docs/troubleshooting.md` (Tests and CI) verificada contra los workflows
   reales: qué se cachea hoy (npm raíz vía `cache: npm` en setup-node en
   `validate.yml`/`release.yml`; navegadores Playwright vía `actions/cache@v4`

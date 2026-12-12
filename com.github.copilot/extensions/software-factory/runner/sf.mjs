@@ -31,6 +31,8 @@ import {
   feedbackPrompt,
   reviewPrompt,
   flattenIssueText,
+  resumeManifest,
+  resumeBootstrapPrompt,
 } from "./lib/prompts.mjs";
 import {
   createIssuesFromDraft,
@@ -109,7 +111,7 @@ const deliveryTtlMs = () => {
 // La simulación SOLO existe donde está implementada (clon aislado). init/start/
 // pause/complete/status no la implementan: deben rechazar la bandera en vez de
 // ignorarla en silencio y mutar el estado igualmente.
-const DRY_COMMANDS = new Set(["next", "advance", "issues", "claim", "claims", "prs", "migrate"]);
+const DRY_COMMANDS = new Set(["next", "advance", "issues", "claim", "claims", "prs", "migrate", "resume"]);
 
 function need(state) {
   if (!state) {
@@ -1655,6 +1657,18 @@ async function cmdArchitecture() {
   throw Error("architecture: enable | prepare | status | review");
 }
 
+// Manifiesto de continuación (#347): determinista y de solo lectura (no escribe
+// estado, no llama a gh). `--json` devuelve el manifiesto; por defecto el texto
+// listo para pegar como bootstrap de una sesión nueva.
+async function cmdResume() {
+  const state = need(await loadState(repoPath));
+  if (flags("json")) {
+    console.log(JSON.stringify(resumeManifest(state), null, 2));
+    return;
+  }
+  console.log(resumeBootstrapPrompt(state));
+}
+
 async function main() {
   // Rechazo explícito ANTES de cualquier escritura: un comando sin previsualización
   // real no puede fingir que simula (antes start/pause/init/complete ignoraban la
@@ -1681,6 +1695,8 @@ async function main() {
       return cmdIntake();
     case "status":
       return cmdStatus();
+    case "resume":
+      return cmdResume();
     case "audit":
       return cmdAudit();
     case "projections":
@@ -1754,6 +1770,12 @@ Comandos:
   start|pause|status|next <repo>
       (next/advance refrescan el inventory automaticamente al entrar en cada fase (#267);
        --no-intake omite ese refresh para ejecuciones manuales)
+  resume <repo> [--json]
+      (manifiesto de continuación determinista y de solo lectura (#347): round/fase,
+      issues abiertas por eje, cobertura y huecos del ledger, presupuesto restante y
+      siguiente work order. --json devuelve el manifiesto; por defecto el texto listo
+      para pegar como bootstrap de una sesion nueva tras un handoff. No re-audita los
+      ejes ya cubiertos por el ledger y no escribe estado ni llama a gh)
   serve <repo> [--port N] [--allow-repo <ruta>]  (panel web standalone, alias de runner/server.mjs)
   complete <repo> <taskId> [--fail|--force] [--attempt TOKEN] [--claim-key KEY]
       (done exige informe no vacio en result_file; --force es la alternativa explicita.
