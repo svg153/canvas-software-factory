@@ -53,8 +53,9 @@ State endpoints require the CSRF token: `GET /token` (no auth), then send
 For `GET /events` (SSE, which cannot send headers), first call
 `POST /events-ticket` with `x-sf-token: <token>`; it returns a short-lived
 (15 min) ticket, then open the stream as `GET /events?ticket=<ticket>`.
-The old `?token=<token>` fallback on `GET /events` is **deprecated** — it keeps
-the token in browser history and local logs, and the canvas no longer uses it.
+The old `?token=<token>` fallback on `GET /events` has been **removed** (#395):
+it kept the token in browser history and local logs. `GET /events?token=...`
+now returns `401`; use `POST /events-ticket` + `?ticket=` instead.
 An invalid `?ticket=` returns `401` `sf_csrf_token_invalido` without falling
 back to the token.
 

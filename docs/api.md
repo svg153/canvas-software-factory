@@ -95,8 +95,9 @@ Header: x-sf-token: <token>
   When `?ticket=` is present it is the only credential accepted — an invalid ticket
   does not fall back to the token.
 - Tickets only open `/events` (read-only); they do not depend on a specific repo.
-- The legacy `?token=` fallback on `GET /events` is **deprecated** (kept only for
-  old clients; the canvas no longer uses it).
+- The legacy `?token=` fallback on `GET /events` has been **removed** (#395):
+  `GET /events?token=<valid>` returns `401` `sf_csrf_token_invalido`. Use
+  `POST /events-ticket` + `?ticket=` (or the `x-sf-token` header).
 
 ### Endpoints
 
@@ -106,7 +107,7 @@ Header: x-sf-token: <token>
 | `/board`  | GET    | Kanban columns derived from state (`graph.mjs` is the canonical source).             |
 | `/graph`  | GET    | Dependency graph laid out wave-by-wave (Kahn layering with cycle breaking).          |
 | `/order`  | GET    | Recommended merge order derived from the dependency graph.                           |
-| `/events` | GET    | Server-Sent Events stream of state changes (ticket via `?ticket=`; legacy `?token=` deprecated). |
+| `/events` | GET    | Server-Sent Events stream of state changes (ticket via `?ticket=`; legacy `?token=` removed → `401`). |
 | `/events-ticket` | POST | Exchanges the CSRF token (`x-sf-token`) for a short-lived (15 min) ticket that authorizes `GET /events?ticket=`. |
 | `/action` | POST   | Executes a factory action; body is JSON `{ "actionName": "...", "input": { ... } }`. |
 

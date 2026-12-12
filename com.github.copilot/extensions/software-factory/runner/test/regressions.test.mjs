@@ -151,8 +151,21 @@ test("uses one selected repository for state, SSE, and action routes", async (t)
   });
   assert.equal((await stateResponse.json()).repo, canonicalRepo);
 
-  const eventsResponse = await fetch(
+  // #395: el fallback deprecado ?token= de /events fue retirado: un token válido
+  // en la query string ahora responde 401.
+  const legacyToken = await fetch(
     `${baseUrl}${routeWithRepo("/events", selectedRepo)}&token=${tk}`,
+  );
+  assert.equal(legacyToken.status, 401);
+  await legacyToken.text();
+
+  const ticketResponse = await fetch(`${baseUrl}/events-ticket`, {
+    method: "POST",
+    headers: { "x-sf-token": await actionTokenFrom(server) },
+  });
+  const { ticket } = await ticketResponse.json();
+  const eventsResponse = await fetch(
+    `${baseUrl}${routeWithRepo("/events", selectedRepo)}&ticket=${ticket}`,
   );
   const reader = eventsResponse.body.getReader();
   const firstEvent = await reader.read();
