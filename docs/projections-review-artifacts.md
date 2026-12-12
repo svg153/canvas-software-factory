@@ -17,6 +17,41 @@ In this pilot the exact base/head pair is compared by CLI, not the merge commit 
 - [Read-back diagnostic](https://github.com/svg153/canvas-software-factory/actions/runs/48671465416): issue and PR return identical HTML of 4,931,501 bytes and SHA-256 d54e91eb90784e54136cb11360673ff9092ede12bb0237215bffa727dd3a8413. Neither matches original byte-for-byte; newline normalization does not explain the difference. Cause not isolated; do not treat issue/PR embedded HTML as canonical evidence or claim the viewer works.
 - Temporary probe workflow removed from this PR. No persistent issues:write permission introduced. The two test artifacts remain for inspection; no automatic deletion or further creation.
 
+## Canvas evidence panel (#414)
+
+The Canvas extension now surfaces published dry-run evidence in the single
+"Revisión estructural · Projections" section instead of a second surface:
+
+- `runner/lib/projection-evidence.mjs` (new, pure — no network/DOM/CLI) validates
+  evidence URLs (https + `github.com` host only, no credentials, bounded length),
+  computes freshness against a 48-hour expiring window (`current` / `expiring` /
+  `expired` / `unknown`), and parses untrusted dry-run artifacts: schema version,
+  40-hex base/head SHA binding, size bounds (≤1 MB), evidence URLs normalized. It
+  never fabricates missing data — missing URLs are reported as gaps.
+- `tools/projections-dry-run.mjs` accepts `--artifact-url`, `--png-url` and
+  `--expires-at`; when provided, the artifact gains an additive `evidence` block
+  (`htmlArtifactUrl`, `pngFallbackUrl`, `expiresAt`, `freshness`,
+  `binding {base, head}`, `delivery: "external-link-only"`). Exit-code semantics
+  from #364 are unchanged (3 = incomplete, never clear).
+- The UI renders each review's evidence as **external links only**
+  (`target="_blank" rel="noopener noreferrer"`), with expiry warnings
+  (`CADUCADA`/expiring). `renderEvidenceArtifact(text)` renders a loaded JSON
+  artifact with PR number, comparison status, SHA binding, coverage, counts,
+  expiry and a security note. The downloaded HTML is never embedded, framed, or
+  executed under the Canvas origin — this satisfies the Canvas CSP
+  (`style-src 'self'`, no inline content) and the issue's safety requirement.
+
+### Not verified autonomously (future extensions)
+
+- Headless verification of the real 0.4.0 native HTML in light/dark themes,
+  change/all scope and offline mode (requires a browser environment and the real
+  multi-MB artifact from a green pilot run).
+- Runner+CLI end-to-end against a public fixture with stale/missing/expired and
+  no-change scenarios, keyboard/mobile a11y passes, and real screenshots.
+- Sandboxed isolated viewer (upstream hosted-url contract,
+  https://github.com/githubnext/projections#876) — must be validated before any
+  in-origin rendering; until then delivery stays external-link-only.
+
 ## Lifecycle proposal (not implemented)
 
 1. Keep Actions single HTML and evidence ZIP for 30 days; use GitHub's retention controls, no permanent build artifacts in main. For open PRs with expired evidence, regenerate against exact current revisions. Link includes SHA pair and expiry guidance.

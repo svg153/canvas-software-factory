@@ -70,10 +70,10 @@ No es un fallo del modelo: es la consecuencia de tres decisiones de diseño.
 | Dedupe de títulos          | ✅ `gh.mjs:690`, `sf.mjs:712` | No detecta el mismo defecto redactado distinto   |
 | Veredicto review SÍ/NO     | ✅ `prompts.mjs:297`          | Es texto libre; nadie lo evalúa                  |
 | Evidencia de merge         | ✅ (#174)                     | Solo verifica entrega, no cobertura de auditoría |
-| Ledger de auditoría        | ❌                            | No existe                                        |
-| Presupuesto de hallazgos   | ❌                            | No existe                                        |
-| DoD por eje evaluable      | ❌                            | ADR-0002 dejó el fixture como follow-up          |
-| Manifiesto de continuación | ❌                            | Cada handoff reinicia intención y auditoría      |
+| Ledger de auditoría        | ✅ (#350, PR #366)            | Cubierto: `state.audit` + dedupe por huella      |
+| Presupuesto de hallazgos   | ✅ (#349, PR #433)            | Cubierto: presupuesto decreciente + guard        |
+| DoD por eje evaluable      | ✅ (#348, PR #363)            | Cubierto: contrato determinista por eje          |
+| Manifiesto de continuación | ✅ (#347, PR #441)            | Cubierto: `sf resume` determinista               |
 
 ## 5. Propuestas
 
@@ -185,9 +185,14 @@ Prohibido crear issues duplicadas por redacción: compara archivo:línea, no el 
   hallazgo `fixed` que reaparece (`regressed`) re-emite issue y vuelve a `known`; la
   deduplicación por título es solo el fallback cuando el ítem no trae metadatos de
   auditoría válidos. `sf status` expone el resumen del ledger (`auditSummary`).
-- **F2 (superficie)**: presupuesto decreciente (12, 6, 3, 2…) y señal de convergencia
-  calculados en `runner/lib/audit.mjs`; el canvas los pinta en el panel **Convergencia**.
-  El corte automático de la fase `issues` por presupuesto sigue pendiente (#349).
+- **F2 (completa, 2026-12-12)**: presupuesto decreciente (12, 6, 3, 2…) y señal de
+  convergencia calculados en `runner/lib/audit.mjs`; el canvas los pinta en el panel
+  **Convergencia**. El guard de convergencia (#349, PR #433) cierra la fase: `advance`
+  expone `converged`/`reason`/`budget_remaining`, la fábrica pasa a `status: "done"`
+  con motivo registrado cuando el round no aporta hallazgos materiales (P1/P2) nuevos,
+  `createIssuesFromDraft` respeta el tope del round y re-auditar un eje cubierto exige
+  `--force-audit --reason` (queda rastro en `events.log`). Tests:
+  `runner/test/convergence-guard-349.test.mjs`.
 - **F3 (implementado)**: contrato de auditoría por eje en `runner/lib/contracts.mjs`
   (secciones base + sección del eje + evidencia `archivo:línea`); `complete` lo exige en
   tareas `discover`/`review` o con eje declarado (#348).
@@ -200,3 +205,31 @@ Prohibido crear issues duplicadas por redacción: compara archivo:línea, no el 
 - Añadir un critic LLM al bucle: introduce coste, no determinismo y una superficie de
   inyección (misma conclusión que ADR-0002).
 - Bajar `max_rounds` a 1: oculta el problema (el owner reemite el prompt), no lo resuelve.
+
+## 9. Cierre del epic #352 (2026-12-12)
+
+Las cuatro sub-issues del epic están entregadas y cerradas, y el grafo de dependencias
+respetó el orden (#350 ledger primero; #349 después; #348 y #347 en paralelo una vez
+existía el ledger):
+
+| Sub-issue | Entregable | PR | Estado |
+| --------- | ---------- | -- | ------ |
+| #350 | Ledger de auditoría con dedupe por huella (`state.audit`, `sf audit record\|show\|update`, dedupe en `createIssuesFromDraft`) | #366 | CLOSED 2026-12-11 |
+| #349 | Guard de convergencia: parada por convergencia en `advance` con `converged`/`reason`, presupuesto decreciente por round, `--force-audit --reason` | #433 | CLOSED 2026-12-12 |
+| #348 | Contrato de auditoría determinista por eje (`runner/lib/contracts.mjs`, exigido en `complete`) | #363 | CLOSED 2026-12-11 |
+| #347 | `sf resume`: manifiesto de continuación determinista (`resumeManifest`) + acción «Copiar continuación» del canvas | #441 | CLOSED 2026-12-12 |
+
+Criterios de aceptación del epic → evidencia:
+
+- [x] **Las cuatro sub-issues aparecen enlazadas y con su estado reflejado**: las cuatro
+  están enlazadas como sub-issues nativas de #352 (verificable vía
+  `GET /issues/352/sub_issues`) y todas en estado CLOSED.
+- [x] **#349 no se implementa antes que #350**: #350 se mergeó el 2026-12-11 (PR #366) y
+  #349 el 2026-12-12 (PR #433); el guard consume el ledger `state.audit` de #350.
+- [x] **Un round de la fábrica converge con motivo registrado (no solo por `max_rounds`)**:
+  el guard de #349 corta `advance` con `converged: true`, `reason: no_new_material_findings`
+  y `status: "done"` cuando el round no aporta P1/P2 nuevos, con rastro del motivo en
+  `events.log`. Evidencia de test:
+  `runner/test/convergence-guard-349.test.mjs` (parada del advance con motivo,
+  `--force-audit`/`--reason` exit 2, `sf status` expone `converged`/`reason`/
+  `budget_remaining`) y `runner/test/audit.test.mjs` (señal de convergencia del ledger).

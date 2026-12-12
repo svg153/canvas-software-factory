@@ -44,6 +44,7 @@ export function createFactoryService({
   playMessage,
   allowHosts,
   runGh,
+  eventTicketTtlMs,
 } = {}) {
   const subscribers = new Map();
   const watchers = new Map();
@@ -430,6 +431,7 @@ export function createFactoryService({
     defaultRepo,
     resolveRepo,
     allowHosts,
+    eventTicketTtlMs,
     readState,
     ensureWatch,
     applyAction,

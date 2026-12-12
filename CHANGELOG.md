@@ -45,6 +45,24 @@ ledger, presupuesto de hallazgos, PRs abiertos y siguiente work order. `--json` 
 el manifiesto; sin flag, un prompt de continuación listo para pegar que marca los ejes
 ya cubiertos para NO re-auditarlos tras un handoff. El canvas expone el botón
 «Copiar continuación» (acción `resume`) que copia ese texto al portapapeles.
+- **Panel de evidencia de Projections en Canvas (#414)**: la sección
+  «Revisión estructural · Projections» ahora muestra evidencia dry-run publicada
+  por CI como **enlaces externos** validados (`target="_blank"
+  rel="noopener noreferrer"`) — URL del artefacto HTML interactivo (un clic), PNG
+  de respaldo, estado de comparación, cobertura, y aviso de caducidad
+  (`CADUCADA`/expirando en una ventana de 48 h). Nueva lib pura
+  `runner/lib/projection-evidence.mjs` (validación de URLs https+github.com,
+  frescura, y parseo defensivo de artefactos no confiables con binding SHA
+  base/head de 40 hex y tope de 1 MB) y flags `--artifact-url/--png-url/--expires-at`
+  en `tools/projections-dry-run.mjs` que emiten un bloque `evidence` aditivo con
+  `delivery: "external-link-only"`. El HTML descargado nunca se incrusta ni se
+  ejecuta bajo el origen de Canvas (compatible con la CSP del repo); el visor
+  aislado sandboxed queda como extensión futura ligada a
+  githubnext/projections#876. El panel también permite cargar un artefacto JSON
+  dry-run desde disco para inspección. Tests: `runner/test/issue-414.test.mjs`
+  (12 casos: rechazo de URLs inseguras, límites de frescura, parseo de
+  artefactos, binding SHA en dry-run y render seguro).
+
 
 - **Dry-run harness y decisión go/no-go de Projections (#364)**: nueva herramienta
   `tools/projections-dry-run.mjs` que produce un artefacto de evidencia estructural
@@ -179,6 +197,13 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
   versiones de `apm.yml`; mantenerlas sincronizadas a mano al liberar.
 
 ### Changed
+
+- **Docs: cierre del epic #352 (convergencia de auditorías)**: `docs/audit-convergence.md`
+  marca los criterios del epic como cubiertos con referencia a los PRs ya mergeados
+  (#366 ledger #350, #433 guard de convergencia #349, #363 contrato por eje #348,
+  #441 `sf resume` #347), actualiza la sección «Estado de implementación» (F2 completa)
+  y añade una sección de cierre con el mapeo criterio→evidencia (sub-issues enlazadas,
+  orden #350→#349, parada por convergencia con motivo en `advance`). Sin cambios de código.
 
 - **Subset de `material-symbols-outlined` (~4 MB → ~20 KB) (#387)**: el woff2 variable del canvas solo necesitaba los 24 glifos (ligaturas) usados por `index.html`. Se regeneró el subset con `fontTools` (Subsetter sobre los codepoints de entrada + inyección de la tabla GSUB/`liga` mínima), conservando nombre de archivo, firma `wOF2`, ejes variables (`wght`/`FILL`/`GRAD`/`opsz`) y el serving con `Content-Type: font/woff2` del runner. Verificado: los 24 iconos renderizan como glifos reales en el navegador con el subset. Al añadir un icono nuevo hay que regenerar el subset (ver comentario en `fonts.css`).
 
@@ -518,6 +543,17 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
   passthroughs deliberados).
 
 ### Tests
+
+- **E2E del flujo de tickets de `/events` (#396)**: nuevo
+  `runner/test/events-ticket-e2e.test.mjs` que levanta el servidor real
+  (`node server.mjs` como proceso hijo) y cubre el ciclo completo de tickets:
+  emisión sin token → 401, emisión con `x-sf-token` → ticket, consumo SSE con
+  ticket válido → 200 + estado inicial, ticket inválido → 401 (sin fallback al
+  `?token=` retirado en #395) y ticket expirado → 401. Para probar la
+  expiración sin esperar 15 min, `server.mjs` y `parseServerArgs` aceptan
+  `--ticket-ttl-ms <ms>` (entero positivo, solo para acortar; default intacto)
+  cableado a `createFactoryService`/`createFactoryServer`. Sin credenciales
+  reales de GitHub.
 
 - **Concurrencia y caché de la evidencia de entrega (#331)**: `runner/test/pool.test.mjs` fija
   el contrato de `mapPool` (orden preservado, tope de concurrencia alcanzado y nunca superado,

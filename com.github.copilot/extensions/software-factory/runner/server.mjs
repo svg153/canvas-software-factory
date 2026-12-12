@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Servidor standalone del panel (sin Copilot App ni @github/copilot-sdk).
-// Uso: node server.mjs [--repo <ruta>] [--port N] [--allow-repo <ruta>]... [--allow-host <host>]...
+// Uso: node server.mjs [--repo <ruta>] [--port N] [--allow-repo <ruta>]... [--allow-host <host>]... [--ticket-ttl-ms N]
 import { realpathSync } from "node:fs";
 import { resolve, relative, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +11,8 @@ export const STANDALONE_PLAY_HINT =
 
 export function parseServerArgs(argv) {
   const out = { repo: process.cwd(), port: 0, allow: [], allowHosts: [] };
+  // #396: TTL de los tickets de /events configurable para pruebas e2e (default
+  // 15 min en createFactoryServer; solo acortar para tests, nunca alargar).
   // Auditoría: un flag sin valor (`--repo` al final) producía resolve(undefined)
   // y un TypeError sin mensaje de uso. Se valida explícitamente.
   const takeValue = (flag, index) => {
@@ -25,9 +27,13 @@ export function parseServerArgs(argv) {
     else if (argv[i] === "--port") out.port = Number(takeValue("--port", i++));
     else if (argv[i] === "--allow-repo") out.allow.push(takeValue("--allow-repo", i++));
     else if (argv[i] === "--allow-host") out.allowHosts.push(takeValue("--allow-host", i++));
+    else if (argv[i] === "--ticket-ttl-ms")
+      out.ticketTtlMs = Number(takeValue("--ticket-ttl-ms", i++));
   }
   if (!Number.isInteger(out.port) || out.port < 0 || out.port > 65535)
     throw new Error("--port inválido");
+  if (out.ticketTtlMs !== undefined && (!Number.isInteger(out.ticketTtlMs) || out.ticketTtlMs <= 0))
+    throw new Error("--ticket-ttl-ms inválido (entero positivo en ms)");
   out.repo = resolve(out.repo);
   out.allow = [out.repo, ...out.allow.map((p) => resolve(p))];
   return out;
@@ -42,7 +48,7 @@ function realOrSelf(p) {
 }
 
 export async function startStandalone(argv) {
-  const { repo, port, allow, allowHosts } = parseServerArgs(argv);
+  const { repo, port, allow, allowHosts, ticketTtlMs } = parseServerArgs(argv);
   const inside = (root, p) => {
     const rel = relative(root, p);
     return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
@@ -51,6 +57,7 @@ export async function startStandalone(argv) {
     defaultRepo: () => repo,
     playMessage: STANDALONE_PLAY_HINT,
     allowHosts,
+    eventTicketTtlMs: ticketTtlMs,
     resolveRepo(requested) {
       // Sin ?repo= se usa el repo por defecto (mismo contrato que createRepoAllowlist:
       // resolve("") -> defaultRepo); con ?repo= se valida contra la allowlist.

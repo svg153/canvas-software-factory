@@ -168,6 +168,15 @@
     <section class="panel convergence-card" aria-label="Revisión estructural Projections">
       <h2 class="panel-h">Revisión estructural · Projections</h2>
       <div id="projectionsEvidence"><div class="empty">Opcional; todavía sin evidencia.</div></div>
+      <!-- #414: panel reviewer-first de evidencia. El artefacto JSON se analiza
+           localmente; el HTML interactivo solo se abre como enlace externo
+           (nunca se ejecuta bajo el origen de Canvas). Sin estilos inline (CSP). -->
+      <div class="conv-latest">
+        <button id="evidenceLoad" class="btn" type="button">Cargar artefacto dry-run JSON</button>
+        <input type="file" id="evidenceFile" accept=".json,application/json" hidden />
+        <p class="empty">Análisis local de un artefacto projections-dry-run/v1: SHA bindeados, estado, cobertura y caducidad.</p>
+      </div>
+      <div id="evidenceArtifact" aria-live="polite"></div>
     </section>
     <section class="panel convergence-card" aria-label="Contrato arquitectónico">
       <h2 class="panel-h">Architecture Contract · Plan / Review</h2>
