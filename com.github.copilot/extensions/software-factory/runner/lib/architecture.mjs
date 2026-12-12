@@ -64,7 +64,14 @@ async function assertStateDirectory(state) {
 
 function validateDraft(bytes) {
   const draft = JSON.parse(bytes);
-  if (!Array.isArray(draft.issues) || draft.issues.length !== 1 || !["task",undefined].includes(draft.issues[0]?.type) || !text(draft.issues[0]?.title)) fail("Single executable issue required in architecture mode");
+  const item=draft.issues?.[0];
+  if (!Array.isArray(draft.issues) || draft.issues.length !== 1 || !["task",undefined].includes(item?.type) || !text(item?.title)) fail("Single executable issue required in architecture mode");
+  // Pilot is fresh work only; no adoption, hierarchy, dependencies or audit-ledger
+  // substitution. Only signed title/body are materialized by the existing helper.
+  if (Object.keys(item).some(k=>!["id","title","body","labels","type"].includes(k)) ||
+      (item.body!==undefined && (typeof item.body!=="string" || item.body.includes("sf-architecture-contract:"))) ||
+      (item.labels!==undefined && (!Array.isArray(item.labels) || item.labels.some(l=>!text(l))))) fail("Architecture draft must describe one fresh independent task");
+  return item;
 }
 
 // Deliberately only graph topology, not attributes, runtime behavior or completeness.
@@ -208,6 +215,47 @@ export async function architectureGate(state, options={}) {
   }
 }
 
+// Scheduling/registration witness, not a cryptographic signature on state.json.
+// The trusted controller must own state and its credentials.
+export function architectureBinding(state) {
+  const b=state.architecture_binding;
+  return b?.round===state.round && b.repo===state.repo && DIGEST.test(b.digest||"") &&
+    Number.isSafeInteger(b.issue) && b.issue>0 ? b : null;
+}
+export function architectureIssueBody(item,digest) {
+  return (item.body||"")+"\n\n<!-- sf-architecture-contract:"+digest+" -->";
+}
+export function architectureTaskMatches(state,task) {
+  const b=architectureBinding(state);
+  return !!b && task?.phase==="implement" && task.round===state.round &&
+    Number(task.issue?.number??task.meta?.issue?.number)===b.issue &&
+    task.architecture_digest===b.digest && !task.source_task && !task.pr;
+}
+export async function verifyBoundIssue(state,{keyPath=process.env.SF_ARCHITECTURE_PUBLIC_KEY,runGh=gh,requireOpen=true}={}) {
+  const b=architectureBinding(state);
+  const a=await readApprovedArchitecture(state,{keyPath,checkInputs:true});
+  if (!b || b.digest!==a.digest) fail("Missing contract-bound issue");
+  const item=validateDraft(a.draftRaw);
+  const issue=JSON.parse(await runGh(["api","repos/"+state.repo+"/issues/"+b.issue]));
+  if (issue.number!==b.issue || issue.pull_request || issue.html_url!=="https://github.com/"+state.repo+"/issues/"+b.issue ||
+      (requireOpen && issue.state!=="open") || issue.title!==item.title || issue.body!==architectureIssueBody(item,a.digest)) fail("Issue does not match signed task");
+  return {binding:b,approved:a};
+}
+export async function validateArchitecturePr(state,task,number,{keyPath=process.env.SF_ARCHITECTURE_PUBLIC_KEY,runGh=gh}={}) {
+  if (!architectureTaskMatches(state,task) || !Number.isSafeInteger(number) || number<1) fail("PR task is not bound to this contract");
+  const {binding:b,approved:a}=await verifyBoundIssue(state,{keyPath,runGh});
+  const prior=(state.prs||[]).filter(p=>p.round===state.round);
+  if (prior.some(p=>p.number!==number || p.task_id!==task.id || p.architecture_digest!==b.digest)) fail("Only one bound PR is allowed");
+  const pr=JSON.parse(await runGh(["api","repos/"+state.repo+"/pulls/"+number]));
+  if (pr.number!==number || pr.state!=="open" || pr.base?.repo?.full_name!==state.repo || pr.base.sha!==a.contract.base ||
+      pr.head?.repo?.full_name!==state.repo || pr.head.ref!=="task/issue-"+b.issue || !SHA.test(pr.head.sha||"")) fail("PR does not match signed base or task branch");
+  // Require exact one closing reference via the existing GitHub CLI field.
+  const refs=JSON.parse(await runGh(["pr","view",String(number),"--repo",state.repo,"--json","closingIssuesReferences"])).closingIssuesReferences;
+  if (!Array.isArray(refs) || refs.length!==1 || refs[0].number!==b.issue ||
+      refs[0].url!=="https://github.com/"+state.repo+"/issues/"+b.issue) fail("PR must close only the approved issue");
+  return {number,head:pr.head.sha,digest:b.digest};
+}
+
 export async function reviewArchitecture(state,{keyPath=process.env.SF_ARCHITECTURE_PUBLIC_KEY,run=command,runGh=gh}={}) {
   const result = { round:state.round, advisoryOnly:true, scope:"single-pr-topology", status:"incomplete" };
   try {
@@ -216,21 +264,32 @@ export async function reviewArchitecture(state,{keyPath=process.env.SF_ARCHITECT
     if (sha(await boundedRead(paths(state.repo_path).plan)) !== c.planDigest) return {...result,reason:"plan changed after approval"};
     result.projection=c.projection;
     result.base=c.base;
-    const prs=[...new Set((state.prs || []).filter(p=>p.round===state.round).map(p=>p.number))];
+    const b=architectureBinding(state);
+    if (!b || b.digest!==digest) return {...result,reason:"missing contract-bound issue"};
+    const {binding}=await verifyBoundIssue(state,{keyPath,runGh});
+    const records=(state.prs || []).filter(p=>p.round===state.round);
+    const task=records.length===1 && state.tasks.find(t=>t.id===records[0].task_id);
+    if (!task || !architectureTaskMatches(state,task) || records[0].architecture_digest!==binding.digest) return {...result,reason:"PR not bound to approved task"};
+    const prs=[...new Set(records.map(p=>p.number))];
     if (prs.length!==1 || !Number.isSafeInteger(prs[0]) || prs[0]<1) return {...result,reason:"exactly one recorded PR required"};
     const pr=prs[0];
+    const registered=await validateArchitecturePr(state,task,pr,{keyPath,runGh});
     result.pr=pr;
+    result.issue=b.issue;
     const read=async()=>JSON.parse(await runGh(["api","repos/"+c.repo+"/pulls/"+pr]));
     const meta=await read();
     if (meta.base?.repo?.full_name!==c.repo || meta.base.sha!==c.base || !SHA.test(meta.head?.sha || "")) return {...result,reason:"PR base or head not bound to contract"};
     result.head=meta.head.sha;
+    if (result.head!==registered.head) return {...result,reason:"PR changed before extraction"};
     const baseline=await extractAt(state,c.projection,c.base,c.base,run);
     if (baseline.definitionDigest!==c.definitionDigest || baseline.extractionDigest!==c.baselineDigest) return {...result,reason:"baseline provenance changed"};
     const built=await extractAt(state,c.projection,result.head,c.base,run);
     if (built.definitionDigest!==c.definitionDigest) return {...result,reason:"definition provenance changed"};
     const latest=await read();
     if (latest.base?.repo?.full_name!==c.repo || latest.base?.sha!==c.base || latest.head?.sha!==result.head) return {...result,reason:"PR changed during review"};
-    const confirmed=await readApprovedArchitecture(state,{keyPath});
+    const final=await validateArchitecturePr(state,task,pr,{keyPath,runGh});
+    if (final.head!==result.head) return {...result,reason:"PR changed during review"};
+    const confirmed=await readApprovedArchitecture(state,{keyPath,checkInputs:true});
     if (confirmed.digest!==digest || sha(await boundedRead(paths(state.repo_path).plan))!==c.planDigest) return {...result,reason:"contract or plan changed during review"};
     return {...result,...compareTopology(c.target,built.graph),builtDigest:built.extractionDigest,limitations:built.limitations};
   } catch { return {...result,reason:"signed contract or exact extraction unavailable"}; }
