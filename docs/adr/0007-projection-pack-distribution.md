@@ -90,3 +90,18 @@ queda registrada en #417 como extensión futura, sin bloquear este contrato.
   fail-closed; la validación en un segundo repo real (pilot externo) y el
   `projections enforce` nativo quedan como seguimientos explícitos (#365,
   sección «Extensiones futuras» de `docs/projection-packs.md`).
+
+## Actualización (#417)
+
+La extensión registrada como futura se implementó: `tools/sf-install.mjs`
+distribuye el pack sobre el mismo contrato `projection-pack/v1`
+(`--repo DIR` + `--projection-pack` / `--projection-pack-rollback`, opcional
+`--pack-dir`, dry-run aditivo sin escrituras), y el instalador del pack añadió
+`update` in situ (reemplaza ficheros del pack no modificados por el usuario;
+conflictos y ficheros eliminados del pack se conservan). El manifiesto
+`factory-core` sube a 0.2.0 con superficies declarativas opcionales:
+`projections[].renderer` (fallback nativo `graph`; renderer custom solo es
+metadato, nunca código), `rules[]` pinnadas por checksum en `files[]`,
+`portable: true` y `coverage: "declared-only"`. Sigue vigente la decisión de
+esta ADR (copia aditiva versionada): sin registry remoto, sin descargar ni
+ejecutar contenido, sin fork upstream y sin otorgar trust.

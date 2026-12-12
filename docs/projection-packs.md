@@ -19,8 +19,11 @@ la capa base de evidencia (definitions, extractor estático, harness dry-run) vi
 | `provenance` / `license` | Repositorio de origen y licencia                                                                        |
 | `projections`            | IDs de projections y ruta de su definition                                                              |
 | `files[]`                | `target` (ruta en `.github/projections/`), `source` (ruta en el repo factory) y `sha256` sobre bytes LF |
+| `portable` / `coverage`  | Declaraciones opcionales (#417): el pack es portable entre repos y su cobertura es `declared-only` (solo modela lo declarado, sin inferir runtime) |
+| `projections[].renderer` | Renderer opcional por projection (#417); la ausencia —o `graph`— es el fallback nativo integrado. Es metadato declarativo, nunca código |
+| `rules`                  | Reglas declaradas opcionales (#417); cada `file` debe vivir bajo `.github/projections/` y estar pinnado por checksum en `files[]` |
 
-El pack shipped (`factory-core@0.1.0`) entrega las dos projections P0:
+El pack shipped (`factory-core@0.2.0`) entrega las dos projections P0:
 
 - **factory-pipeline**: orden de fases declarado (`state.mjs` → `PHASES`), con IDs
   estables `phase:<name>` y relaciones `declared-order`. Observa la estructura
@@ -31,7 +34,10 @@ El pack shipped (`factory-core@0.1.0`) entrega las dos projections P0:
 
 Ambas usan el extractor estático compartido `.github/projections/factory-model/extract.mjs`
 (parsea el source como texto/datos: nunca lo importa ni ejecuta), renderer
-`graph/v0` integrado y `execution.determinism: pure`.
+`graph/v0` integrado (fallback nativo; renderer custom opcional y solo
+declarativo) y `execution.determinism: pure`. Desde 0.2.0 el pack también
+incluye `factory-pipeline.rules.yaml` (regla advisory `implement-requires-declared-review`),
+declarada en `rules[]` y pinnada por checksum en `files[]` (4 ficheros en total).
 
 ## Instalación, actualización y rollback
 
@@ -47,11 +53,17 @@ node tools/projection-pack.mjs plan --target /ruta/al/repo-destino
 # Instalar (atómico, aditivo, idempotente; JSON con --json)
 node tools/projection-pack.mjs install --target /ruta/al/repo-destino
 
+# Actualizar in situ a una nueva versión del pack: reemplaza los ficheros del
+# pack que el usuario NO ha modificado; los conflictos y los ficheros eliminados
+# del pack sobreviven (retained) y solo los borra un rollback explícito
+node tools/projection-pack.mjs update --target /ruta/al/repo-destino
+
 # Revertir: borra solo ficheros del pack no modificados por el usuario + el marcador
 node tools/projection-pack.mjs rollback --target /ruta/al/repo-destino
 ```
 
-Garantías verificadas por tests (`runner/test/issue-365.test.mjs`):
+Garantías verificadas por tests (`runner/test/issue-365.test.mjs`,
+`runner/test/issue-417.test.mjs`):
 
 - **Aditivo, nunca sobrescribe**: un fichero del usuario que difiere del pack se
   reporta como `conflict` y queda intacto.
@@ -70,6 +82,38 @@ Tras instalar, el descubrimiento nativo del CLI lee las definitions sin cambios
 upstream: `projections show -p factory-pipeline --trust` /
 `projections compare base..head -p <id> --json` dentro del repo destino (el trust
 lo decide el operador del repo destino; nunca lo otorga el instalador).
+
+## Distribución vía sf-install (#417)
+
+El instalador canónico del plugin (`tools/sf-install.mjs`) distribuye el pack
+sobre el mismo contrato `projection-pack/v1`, sin fork upstream y sin red:
+
+```sh
+# Plan aditivo del pack en un repo destino (no escribe nada)
+node tools/sf-install.mjs --repo /ruta/al/repo-destino --projection-pack --dry-run
+
+# Instalar/actualizar el pack en el repo destino (conflictos: no fatales)
+node tools/sf-install.mjs --repo /ruta/al/repo-destino --projection-pack
+
+# Revertir: ficheros del pack no modificados por el usuario + marcador
+node tools/sf-install.mjs --repo /ruta/al/repo-destino --projection-pack-rollback
+
+# Pack alternativo revisado (mismo esquema projection-pack/v1)
+node tools/sf-install.mjs --repo /ruta/al/repo-destino --projection-pack --pack-dir /ruta/mi-pack
+```
+
+Garantías (#417):
+
+- Las operaciones de pack funcionan **sin `--harness`** y pueden combinarse con
+  él en una misma ejecución (primero runner+skill, después el pack al repo).
+- Solo se distribuyen **packs locales revisados** (`--pack-dir`, por defecto
+  `projection-packs/factory-core`): sin descarga remota, sin ejecutar contenido
+  del pack y sin tocar el trust del repo destino.
+- `--dry-run` imprime el plan y no escribe nada; el rollback borra únicamente
+  ficheros cuyo checksum coincide con el del pack (las ediciones del usuario
+  sobreviven).
+- Validación fail-closed idéntica a `tools/projection-pack.mjs` (mismo código,
+  misma superficie opcional `renderer`/`rules`/`portable`/`coverage`).
 
 ## Autoría de packs de terceros
 
@@ -101,10 +145,10 @@ contenido factory-específico (`state.mjs`, `harnesses.mjs`) queda fuera. Seguim
   requiere el CLI pinneado y fixtures verificados en primera mano; no se inventan
   flags ni DSL propios. Los fixtures P0 (fase eliminada, gate bypass, expansión de
   permisos, presupuesto ausente) se modelarán cuando el CLI verificado lo permita.
-- **Empaquetado vía sf-install** (#417): posible superficie de instalación del
-  pack desde el instalador del plugin, sobre el mismo contrato `projection-pack/v1`.
-- **Renderer custom (SDK React/TS)**: solo si se mide mejora de review; el
-  renderer `graph` integrado es el por defecto y el fallback compatible.
+- **Renderer custom (SDK React/TS)**: el manifiesto ya puede declarar `renderer`
+  por projection como metadato opcional (#417); un renderer custom real solo se
+  añadiría si se mide mejora de review —el renderer `graph` integrado es el
+  por defecto y el fallback compatible.
 - **Perfiles adicionales** (`agentic-workflows`, `skills`, `governance`): los
   candidatos P1 de #365 (skills-dependency-graph, governance-projection,
   spec-to-implementation, factory-run-topology) seguirán su propio ciclo

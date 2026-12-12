@@ -37,6 +37,26 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
   > determinista, instalación idempotente, conflicto con fichero de usuario,
   > rollback selectivo, packs maliciosos rechazados, detección de fase cambiada y
   > arista de harness privilegiada, fallo explícito ante source no parseable).
+- **Distribución de projection packs vía sf-install (#417)**: el instalador
+  canónico `tools/sf-install.mjs` acepta `--repo DIR` con `--projection-pack` /
+  `--projection-pack-rollback` y `--pack-dir DIR` para distribuir el pack
+  `factory-core` (sube a 0.2.0) sobre el mismo contrato `projection-pack/v1`:
+  dry-run aditivo que no escribe nada, instalación fail-closed offline (sin red,
+  sin ejecutar contenido del pack, sin fork upstream y sin otorgar trust) y
+  rollback que solo borra ficheros del pack no modificados por el usuario; las
+  operaciones de pack funcionan sin `--harness` y combinables con él. Nuevo
+  comando `update` in situ en `tools/projection-pack.mjs` (reemplaza ficheros
+  del pack no editados por el usuario de forma atómica, conserva conflictos y
+  ficheros eliminados del pack como `retained`; sin marcador degrada a install).
+  El manifiesto declara ahora `portable: true`, `coverage: "declared-only"`,
+  `renderer: "graph"` por projection (fallback nativo; renderer custom solo es
+  metadato opcional) y `rules[]` pinnadas por checksum — entra
+  `factory-pipeline.rules.yaml` en el pack (4 ficheros). Docs:
+  `docs/projection-packs.md` (sección de distribución sf-install) y addendum en
+  `docs/adr/0007`. Tests: `runner/test/issue-417.test.mjs` (fixture cross-repo,
+  update in situ con conflictos/retained, dry-run sin escrituras, distribución
+  end-to-end vía sf-install en Windows/Linux portable, superficies opcionales
+  fail-closed y garantía de sin-`child_process`/sin-red).
 
 **`sf resume`: manifiesto de continuación (#347)**: nuevo comando determinista y de
 solo lectura que emite el estado durable del round en una sola pantalla: round/fase,

@@ -97,7 +97,7 @@ test("plan is deterministic, sorted and proposes only additive actions", async (
     const first = await planInstall(repoRoot, packDir, target);
     const second = await planInstall(repoRoot, packDir, target);
     assert.deepEqual(first, second);
-    assert.equal(first.actions.length, 3);
+    assert.equal(first.actions.length, 4);
     assert.deepEqual(
       first.actions.map((a) => a.target),
       [...first.actions.map((a) => a.target)].sort(),
@@ -109,14 +109,14 @@ test("plan is deterministic, sorted and proposes only additive actions", async (
 test("install materializes files plus version marker and is idempotent", async () => {
   await withTarget(async (target) => {
     const result = await installPack(repoRoot, packDir, target);
-    assert.equal(result.installed, 3);
+    assert.equal(result.installed, 4);
     assert.equal(result.conflicts, 0);
     const marker = JSON.parse(
       await readFile(path.join(target, ".github", "projections", MARKER_NAME), "utf8"),
     );
     assert.equal(marker.packId, "factory-core");
-    assert.equal(marker.version, "0.1.0");
-    assert.equal(marker.files.length, 3);
+    assert.equal(marker.version, "0.2.0");
+    assert.equal(marker.files.length, 4);
     const definition = JSON.parse(
       await readFile(path.join(target, ".github", "projections", "factory-pipeline.json"), "utf8"),
     );
@@ -136,7 +136,7 @@ test("modified user file is a conflict and is never overwritten", async () => {
     await writeFile(file, userContent, "utf8");
     const result = await installPack(repoRoot, packDir, target);
     assert.equal(result.conflicts, 1);
-    assert.equal(result.installed, 2);
+    assert.equal(result.installed, 3);
     assert.equal(await readFile(file, "utf8"), userContent);
   });
 });
@@ -147,7 +147,7 @@ test("rollback removes only pack-owned unmodified files and the marker", async (
     const userFile = path.join(target, ".github", "projections", "agent-topology.json");
     await writeFile(userFile, '{"id":"agent-topology","edited":true}', "utf8");
     const result = await rollbackPack(target);
-    assert.equal(result.removed.length, 2);
+    assert.equal(result.removed.length, 3);
     assert.deepEqual(result.kept, [path.join(".github", "projections", "agent-topology.json")]);
     assert.equal(await readFile(userFile, "utf8"), '{"id":"agent-topology","edited":true}');
     await assert.rejects(readFile(path.join(target, ".github", "projections", MARKER_NAME)), {

@@ -2,11 +2,29 @@
 // Cross-platform Software Factory installer (runner + skill per harness). Node 20+, no deps.
 // Usage: sf-install.mjs --harness <copilot|claude|codex|opencode|generic> [--home DIR] [--dry-run] [--check]
 //   --check: read-only; reports DRIFT and 'STALE: <path>' for installed runner files no longer in the repo (exit 1).
+//
+// Projection-pack distribution (#417), on top of the projection-pack/v1
+// contract (docs/adr/0007, tools/projection-pack.mjs):
+//   sf-install.mjs --repo DIR [--projection-pack] [--projection-pack-rollback] [--pack-dir DIR] [--dry-run]
+//   --projection-pack: additive, fail-closed install/refresh of the pack into
+//     DIR/.github/projections (never overwrites; conflicts reported). Dry-run
+//     prints the plan and writes nothing. Only local, reviewed packs from
+//     --pack-dir (default projection-packs/factory-core) are distributable:
+//     no remote fetch, no pack execution, no trust changes.
+//   --projection-pack-rollback: removes pack-owned unmodified files + marker.
+// Harness installation is unchanged and remains opt-in via --harness; --repo
+// pack operations may run standalone (without --harness).
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
+import {
+  planInstall,
+  installPack,
+  planRollback,
+  rollbackPack,
+} from "./projection-pack.mjs";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const EXT = path.join(REPO, "com.github.copilot", "extensions", "software-factory");
@@ -52,16 +70,35 @@ export function targetsFor(harness, home) {
 }
 
 function parseArgs(argv) {
-  const o = { harness: null, home: null, check: false, dryRun: false };
+  const o = {
+    harness: null,
+    home: null,
+    check: false,
+    dryRun: false,
+    repo: null,
+    projectionPack: false,
+    projectionPackRollback: false,
+    packDir: null,
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--harness") o.harness = argv[++i];
     else if (a === "--home") o.home = argv[++i];
     else if (a === "--check") o.check = true;
     else if (a === "--dry-run") o.dryRun = true;
+    else if (a === "--repo") o.repo = argv[++i];
+    else if (a === "--projection-pack") o.projectionPack = true;
+    else if (a === "--projection-pack-rollback") o.projectionPackRollback = true;
+    else if (a === "--pack-dir") o.packDir = argv[++i];
     else throw new Error(`argumento desconocido: ${a}`);
   }
-  if (!o.harness) throw new Error("falta --harness <" + HARNESSES.join("|") + ">");
+  const packOnly = Boolean(o.repo) && (o.projectionPack || o.projectionPackRollback);
+  if (!o.harness && !packOnly)
+    throw new Error(
+      "falta --harness <" +
+        HARNESSES.join("|") +
+        "> (o --repo DIR con --projection-pack / --projection-pack-rollback)",
+    );
   return o;
 }
 
@@ -224,7 +261,48 @@ function check(plan, harness, home, log) {
   return 1;
 }
 
-function main() {
+// Projection-pack operations against a target repo (#417). Additive and
+// offline: delegates to the validated projection-pack/v1 installer; dry-run
+// and --check only print the plan. Pack conflicts are reported, not fatal.
+async function packOps(o, log) {
+  const repoDir = path.resolve(o.repo);
+  if (!fs.existsSync(repoDir) || !fs.statSync(repoDir).isDirectory())
+    throw new Error(`--repo no es un directorio: ${o.repo}`);
+  const packDir = o.packDir
+    ? path.resolve(o.packDir)
+    : path.join(REPO, "projection-packs", "factory-core");
+  if (o.projectionPackRollback) {
+    if (o.dryRun || o.check) {
+      const plan = await planRollback(repoDir);
+      log(
+        `[dry-run] projection-pack rollback ${plan.packId}@${plan.version}: borraría ${plan.willRemove.length} fichero(s), conservaría ${plan.kept.length}`,
+      );
+      plan.willRemove.forEach((t) => log(`  remove -> ${t}`));
+    } else {
+      const r = await rollbackPack(repoDir);
+      log(
+        `Rollback ${r.packId}@${r.version}: eliminados ${r.removed.length}, conservados ${r.kept.length} (ediciones del usuario intactas).`,
+      );
+    }
+  }
+  if (o.projectionPack) {
+    if (o.dryRun || o.check) {
+      const plan = await planInstall(REPO, packDir, repoDir);
+      log(`[dry-run] projection-pack ${plan.packId}@${plan.version} (CLI ${plan.compatibleCli}):`);
+      for (const a of plan.actions)
+        log(`  ${a.action} -> ${a.target}${a.reason ? " — " + a.reason : ""}`);
+      log("Dry-run: nada escrito en el pack.");
+    } else {
+      const r = await installPack(REPO, packDir, repoDir);
+      log(
+        `Pack ${r.packId}@${r.version} aplicado en ${repoDir}: ${r.installed} instalados, ${r.conflicts} conflictos (nunca sobrescritos).`,
+      );
+    }
+  }
+  return 0;
+}
+
+async function main() {
   const log = (m) => console.log(m);
   let o;
   try {
@@ -234,17 +312,22 @@ function main() {
     return 2;
   }
   try {
-    const plugin = validateSource();
-    const home = path.resolve(o.home || os.homedir());
-    const plan = buildPlan(o.harness, home, plugin.version);
-    if (o.check) return check(plan, o.harness, o.home ? home : null, log);
-    install(plan, o.dryRun, log);
-    log(
-      o.dryRun
-        ? "Dry-run: nada escrito."
-        : `Instalado ${o.harness} v${plugin.version}. Archivos ajenos se conservan.`,
-    );
-    return 0;
+    let exitCode = 0;
+    if (o.harness) {
+      const plugin = validateSource();
+      const home = path.resolve(o.home || os.homedir());
+      const plan = buildPlan(o.harness, home, plugin.version);
+      if (o.check) return check(plan, o.harness, o.home ? home : null, log);
+      install(plan, o.dryRun, log);
+      log(
+        o.dryRun
+          ? "Dry-run: nada escrito."
+          : `Instalado ${o.harness} v${plugin.version}. Archivos ajenos se conservan.`,
+      );
+    }
+    if (o.repo && (o.projectionPack || o.projectionPackRollback))
+      exitCode = await packOps(o, log);
+    return exitCode;
   } catch (e) {
     console.error(e.message);
     return 2;
@@ -252,4 +335,4 @@ function main() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))
-  process.exit(main());
+  main().then((code) => process.exit(code));
