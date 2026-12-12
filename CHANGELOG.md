@@ -203,6 +203,16 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
   precedente (`oldLine - 1`), atribuyéndolas a la sección correcta; cubierto
   por `tools/test/changelog-overlap.test.mjs`.
 
+- **Canvas mudo tras reiniciar el runner: el actionToken ya se refresca al recibir 401
+  (#392)**: el runner regenera el actionToken en cada arranque (`runner/lib/http.mjs`),
+  así que el token que el canvas pidió en el boot quedaba obsoleto: `/state`, `/action` y
+  `POST /events-ticket` respondían 401 y el panel no volvía a pedir el token (quedaba sin
+  eventos hasta recargar a mano). `app.mjs` centraliza las llamadas autenticadas en
+  `authFetch`: ante un 401 re-fetch de `/token` y un único reintento (misma política
+  acotada que el reconnect de `/events` de #381, sin bucles). Tests en
+  `runner/test/ui-gaps.test.mjs` (401 → refetch → retry en `/state` y `/action`, y
+  acotación del reintento).
+
 - **Placeholder `{{csp-nonce}}` inexistente en la CSP desktop (#385)**: el ADR-0003 y
   `tauri.conf.json` afirmaban que Tauri rellenaba `{{csp-nonce}}` por página en runtime;
   verificado contra la documentación oficial y el código de Tauri v2 que ese placeholder no

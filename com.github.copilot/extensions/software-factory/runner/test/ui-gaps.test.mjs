@@ -317,6 +317,104 @@ test("app.mjs: #381 ticket caído programa reconexión y CLOSED pide ticket nuev
   }
 });
 
+// #392: el runner regenera el actionToken en cada arranque; el token del canvas
+// queda obsoleto y las rutas autenticadas responden 401. Server simulado que
+// devuelve 401 la primera vez y token nuevo tras re-fetch de /token.
+test("app.mjs: #392 401 en /state → re-fetch /token → reintento con token nuevo (recuperación sin recarga)", async () => {
+  let tokenRequests = 0;
+  const stateTokens = [];
+  const { els, calls, sources } = await runApp({
+    search: "?repo=C%3A%5Cx",
+    fetchImpl: async (url, opts) => {
+      if (url === "/token") {
+        tokenRequests++;
+        return { ok: true, json: async () => ({ token: `tok${tokenRequests}` }) };
+      }
+      if (url.startsWith("/state")) {
+        stateTokens.push(opts.headers["x-sf-token"]);
+        if (stateTokens.length === 1)
+          return {
+            ok: false,
+            status: 401,
+            json: async () => ({ error: "sf_csrf_token_invalido" }),
+          };
+        return { ok: true, json: async () => ({ status: "running", phase: "plan" }) };
+      }
+      if (url === "/events-ticket")
+        return { ok: true, json: async () => ({ ticket: "tic", expires_in: 900 }) };
+      return { ok: true, json: async () => ({ status: "ok" }) };
+    },
+  });
+  // Boot pide tok1; /state con tok1 obtiene 401; authFetch pide tok2 y reintenta una vez.
+  assert.equal(tokenRequests, 2);
+  assert.deepEqual(stateTokens, ["tok1", "tok2"]);
+  assert.equal(els.status.textContent, "running");
+  assert.match(els.log.textContent, /token obsoleto/);
+  // Recuperación completa: ticket emitido con el token nuevo y EventSource recreado.
+  const ticketCall = calls.find((c) => c.url === "/events-ticket");
+  assert.equal(ticketCall.opts.headers["x-sf-token"], "tok2");
+  assert.equal(sources.length, 1);
+  assert.equal(sources[0].url, "/events?repo=C%3A%5Cx&ticket=tic");
+});
+
+test("app.mjs: #392 401 en /action → re-fetch /token → reintento exitoso", async () => {
+  let tokenRequests = 0;
+  const actionTokens = [];
+  const { els, calls } = await runApp({
+    fetchImpl: async (url, opts) => {
+      if (url === "/token") {
+        tokenRequests++;
+        return { ok: true, json: async () => ({ token: `tok${tokenRequests}` }) };
+      }
+      if (url.startsWith("/action")) {
+        actionTokens.push(opts.headers["x-sf-token"]);
+        if (actionTokens.length === 1)
+          return {
+            ok: false,
+            status: 401,
+            json: async () => ({ error: "sf_csrf_token_invalido" }),
+          };
+        return { ok: true, json: async () => ({ status: "ok" }) };
+      }
+      if (url === "/events-ticket")
+        return { ok: true, json: async () => ({ ticket: "tic", expires_in: 900 }) };
+      return { ok: true, json: async () => ({ status: "running", phase: "plan" }) };
+    },
+  });
+  await els.play.onclick();
+  assert.deepEqual(actionTokens, ["tok1", "tok2"]);
+  assert.equal(tokenRequests, 2);
+  assert.equal(calls.filter((c) => c.url.startsWith("/action")).length, 2);
+  assert.match(els.log.textContent, /✔ ok/);
+  assert.equal(els.play.disabled, false);
+});
+
+test("app.mjs: #392 el reintento es acotado: 401 persistente no dispara bucles", async () => {
+  let tokenRequests = 0;
+  let stateAttempts = 0;
+  const { els } = await runApp({
+    fetchImpl: async (url, opts) => {
+      if (url === "/token") {
+        tokenRequests++;
+        return { ok: true, json: async () => ({ token: `tok${tokenRequests}` }) };
+      }
+      if (url.startsWith("/state")) {
+        stateAttempts++;
+        return {
+          ok: false,
+          status: 401,
+          json: async () => ({ error: "sf_csrf_token_invalido" }),
+        };
+      }
+      return { ok: true, json: async () => ({ status: "ok" }) };
+    },
+  });
+  // Un solo reintento por llamada: /state original + reintento, y /token re-pedido una vez.
+  assert.equal(stateAttempts, 2);
+  assert.equal(tokenRequests, 2);
+  assert.match(els.log.textContent, /error: sf_csrf_token_invalido/);
+});
+
 test("app.mjs: status missing renderiza estado vacío", async () => {
   const { els } = await runApp({ state: { status: "missing" } });
   assert.equal(els.status.textContent, "sin estado");
