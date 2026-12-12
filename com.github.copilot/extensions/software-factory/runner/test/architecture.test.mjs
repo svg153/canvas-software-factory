@@ -7,13 +7,25 @@ import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { createIssuesFromDraft } from "../lib/gh.mjs";
 import { defaultState, paths, saveState } from "../lib/state.mjs";
-import { architecturePaths, prepareArchitecture, architectureGate, reviewArchitecture, compareTopology, inspectArchitecture } from "../lib/architecture.mjs";
+import { architecturePaths, prepareArchitecture, architectureGate, reviewArchitecture, compareTopology, inspectArchitecture, architectureIssueBody, architectureTaskMatches, validateArchitecturePr, verifyBoundIssue } from "../lib/architecture.mjs";
 const base="a".repeat(40),head="b".repeat(40);
 const graph={protocolVersion:0,schema:"dag/v0",presence:"present",entities:[{id:"job:build",kind:"job"},{id:"job:test",kind:"job"}],relationships:[{id:"link",kind:"precedes",from:"job:build",to:"job:test"}]};
 const changed={...graph,entities:[...graph.entities,{id:"job:review",kind:"job"}],relationships:[...graph.relationships,{id:"extra",kind:"precedes",from:"job:test",to:"job:review"}]};
 const doc=(revision,g=graph)=>({format:"projections.extraction",version:0,projection:{id:"ci"},extraction:g,digest:"c".repeat(64),provenance:{revision:{kind:"commit",commit:revision,dirty:false},definitionDigest:"sha256:"+"d".repeat(64),definition:{extractor:"github-actions-jobs"},limitations:[],execution:{fidelity:"exact"}}});
 const run=async (bin,args)=>bin==="git"?base:args[0]==="--version"?"projections 0.4.0":JSON.stringify(doc(args[1],args[1]===head?changed:graph));
-const pr={base:{repo:{full_name:"example/repo"},sha:base},head:{sha:head}};
+const pr={number:1,state:"open",base:{repo:{full_name:"example/repo"},sha:base},head:{sha:head,repo:{full_name:"example/repo"},ref:"task/issue-2"}};
+const issueUrl="https://github.com/example/repo/issues/2";
+async function bindFixture(state,keyPath) {
+  const gate=await architectureGate(state,{keyPath,includeDraft:true});
+  assert.equal(gate.status,"signed");
+  state.architecture_binding={repo:state.repo,round:state.round,digest:gate.digest,issue:2};
+  const task={id:"bound-implement",phase:"implement",round:state.round,issue:{number:2},architecture_digest:gate.digest,status:"done"};
+  state.tasks.push(task);
+  state.prs=[{number:1,round:state.round,task_id:task.id,architecture_digest:gate.digest}];
+  const issue={number:2,html_url:issueUrl,state:"open",title:"Implement review",body:architectureIssueBody(JSON.parse(gate.draftRaw).issues[0],gate.digest)};
+  const gh=async args=>JSON.stringify(args[0]==="pr"?{closingIssuesReferences:[{number:2,url:issueUrl}]}:args[1].includes("/issues/")?issue:pr);
+  return {task,issue,gh,gate};
+}
 async function setup(t) {
   const parent=await mkdtemp(join(tmpdir(),"sf-architecture-"));
   t.after(()=>rm(parent,{recursive:true,force:true}));
@@ -72,13 +84,14 @@ test("review binds exact PR revisions and detects topology deviation",async t=>{
   const {state,p,keyPath,approve}=await setup(t);
   await prepareArchitecture(state,{run});
   await approve();
-  const options={keyPath,run,runGh:async()=>JSON.stringify(pr)};
+  const {gh}=await bindFixture(state,keyPath);
+  const options={keyPath,run,runGh:gh};
   assert.equal((await reviewArchitecture(state,options)).status,"topology-match");
   const drift=async (bin,args)=>args[0]==="show"&&args[1]===head?JSON.stringify(doc(head,graph)):run(bin,args);
   const r=await reviewArchitecture(state,{...options,run:drift});
   assert.equal(r.status,"deviation");assert.equal(r.count,2);
   let reads=0;
-  const stale=await reviewArchitecture(state,{...options,runGh:async()=>JSON.stringify(++reads===1?pr:{...pr,head:{sha:"e".repeat(40)}})});
+  const stale=await reviewArchitecture(state,{...options,runGh:async args=>args[0]==="api"&&args[1].includes("/pulls/")?JSON.stringify(++reads<=2?pr:{...pr,head:{...pr.head,sha:"e".repeat(40)}}):gh(args)});
   assert.equal(stale.status,"incomplete");
   assert.match(stale.reason,/changed during review/);
   await writeFile(p.plan,"changed");
@@ -146,7 +159,8 @@ test("incomplete extraction, absent input and plan mutation during review cannot
   const {state,p,keyPath,approve}=await setup(t);
   await prepareArchitecture(state,{run});
   await approve();
-  const options={keyPath,run,runGh:async()=>JSON.stringify(pr)};
+  const {gh}=await bindFixture(state,keyPath);
+  const options={keyPath,run,runGh:gh};
   const missing=async (bin,args)=>args[0]==="show"&&args[1]===head?JSON.stringify(doc(head,{...graph,presence:"absent"})):run(bin,args);
   const partial=async (bin,args)=>args[0]==="show"&&args[1]===head?JSON.stringify(doc(head,{...changed,missingInputs:["source"]})):run(bin,args);
   const unavailable=async (bin,args)=>{if(args[0]==="show")throw Error("CLI unavailable");return run(bin,args);};
@@ -168,4 +182,64 @@ test("snapshot cannot show a valid gate when plan changes during extraction",asy
   const view=await inspectArchitecture(state,{keyPath,run:mutation});
   assert.equal(view.status,"inputs-changed");
   assert.equal(view.gate,"blocked");
+});
+
+test("contract-bound issue and PR reject unrelated task, changed body, wrong branch and extra closing references",async t=>{
+  const {state,keyPath,approve}=await setup(t);
+  await prepareArchitecture(state,{run});
+  await approve();
+  const {task,issue,gh}=await bindFixture(state,keyPath);
+  assert.equal(architectureTaskMatches(state,task),true);
+  assert.equal(architectureTaskMatches(state,{...task,issue:{number:99}}),false);
+  assert.equal((await validateArchitecturePr(state,task,1,{keyPath,runGh:gh})).number,1);
+  await assert.rejects(()=>validateArchitecturePr(state,{...task,issue:{number:99}},1,{keyPath,runGh:gh}),/not bound/);
+  const changed=async args=>args[0]==="api"&&args[1].includes("/issues/")?JSON.stringify({...issue,body:"changed"}):gh(args);
+  await assert.rejects(()=>verifyBoundIssue(state,{keyPath,runGh:changed}),/signed task/);
+  const wrongBranch=async args=>args[0]==="api"&&args[1].includes("/pulls/")?JSON.stringify({...pr,head:{...pr.head,ref:"other"}}):gh(args);
+  await assert.rejects(()=>validateArchitecturePr(state,task,1,{keyPath,runGh:wrongBranch}),/task branch/);
+  const extra=async args=>args[0]==="pr"?JSON.stringify({closingIssuesReferences:[{number:2,url:issueUrl},{number:3,url:issueUrl.replace(/2$/,"3")}]}):gh(args);
+  await assert.rejects(()=>validateArchitecturePr(state,task,1,{keyPath,runGh:extra}),/only the approved issue/);
+  await assert.rejects(()=>validateArchitecturePr(state,task,3,{keyPath,runGh:gh}),/one bound PR/);
+});
+test("fresh issue materialization persists intent and does not retry unknown create outcome",async t=>{
+  const {state,keyPath,approve}=await setup(t);
+  await prepareArchitecture(state,{run});
+  await approve();
+  const gate=await architectureGate(state,{keyPath,includeDraft:true});
+  const snapshots=[];
+  let calls=0;
+  const opts={approvedDraftRaw:gate.draftRaw,architectureDigest:gate.digest,persistState:async()=>snapshots.push(structuredClone(state.architecture_binding)),runGh:async args=>{
+    assert.equal(args[0],"issue");
+    assert.equal(args[1],"create");
+    assert.match(args[args.indexOf("--body")+1],/sf-architecture-contract:/);
+    calls++;
+    throw Error("timeout after remote create");
+  }};
+  const result=await createIssuesFromDraft(state,opts);
+  assert.equal(result.failures.length,1);
+  assert.equal(snapshots[0].issue,null);
+  await assert.rejects(()=>createIssuesFromDraft(state,opts),/operator reconciliation/);
+  assert.equal(calls,1);
+});
+test("fresh issue materialization records only approved issue and is idempotent on successful replay",async t=>{
+  const {state,keyPath,approve}=await setup(t);
+  await prepareArchitecture(state,{run});
+  await approve();
+  const gate=await architectureGate(state,{keyPath,includeDraft:true});
+  let calls=0;
+  const opts={approvedDraftRaw:gate.draftRaw,architectureDigest:gate.digest,runGh:async args=>{
+    assert.equal(args[0],"issue");calls++;return issueUrl;
+  }};
+  const created=await createIssuesFromDraft(state,opts);
+  assert.equal(created[0].number,2);
+  assert.equal(state.architecture_binding.issue,2);
+  assert.equal((await createIssuesFromDraft(state,opts))[0].reused,true);
+  assert.equal(calls,1);
+});
+test("signed pilot does not adopt an existing issue or add dependencies",async t=>{
+  const {state,p}=await setup(t);
+  for(const extra of [{number:2},{depends_on:[3]},{parent_id:"root"}]){
+    await writeFile(p.draft,JSON.stringify({issues:[{title:"Implement review",...extra}]}));
+    await assert.rejects(()=>prepareArchitecture(state,{run}),/fresh independent task/);
+  }
 });
