@@ -25,6 +25,9 @@ import {
   issueColumn,
   mergeOrder,
 } from "./runner/lib/graph.mjs";
+// #414: validación de artefactos de evidencia Projections (misma fuente que el
+// harness dry-run y sus tests; sin red, sin ejecución de HTML descargado).
+import { parseEvidenceArtifact, normalizeEvidenceUrl } from "./runner/lib/projection-evidence.mjs";
 // #179: vistas primarias (árbol de épicas, camino crítico, próxima acción).
 import { issueTree, criticalPath, nextActions, leafProgress } from "./runner/lib/views.mjs";
 // #350: ledger de auditoría y señal de convergencia (misma fuente que el runner).
@@ -368,6 +371,35 @@ function renderConvergence(state, doc) {
   host.appendChild(latest);
 }
 
+// #414: enlace externo de evidencia. Solo https hacia github.com (validado en
+// la fuente canónica); el destino NUNCA se ejecuta bajo el origen de Canvas:
+// se abre en pestaña nueva sin opener. Devuelve null si la URL es inválida
+// (se degrada a nada visible, nunca se fabrica un enlace).
+function evidenceLink(parent, href, text, doc) {
+  let url = null;
+  try {
+    url = normalizeEvidenceUrl(href, "evidence");
+  } catch {
+    return null;
+  }
+  const link = doc.createElement("a");
+  link.href = url;
+  link.textContent = text;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  parent.appendChild(link);
+  return link;
+}
+
+// Etiqueta legible de la caducidad de la evidencia (#413 lifecycle: la
+// evidencia caducada no se presenta como actual).
+const EXPIRY_LABELS = {
+  current: "Vigente hasta",
+  expiring: "Caduca pronto:",
+  expired: "CADUCADA:",
+  unknown: "Sin caducidad declarada.",
+};
+
 function renderProjections(state, doc) {
   const host = doc.getElementById("projectionsEvidence");
   if (!host) return;
@@ -398,6 +430,20 @@ function renderProjections(state, doc) {
     binding.className = "conv-where";
     binding.textContent = /^[a-f0-9]{40}$/.test(review.base || "") && /^[a-f0-9]{40}$/.test(review.head || "") ? review.base.slice(0, 12) + ".." + review.head.slice(0, 12) : "SHA no verificado";
     row.appendChild(binding);
+    // #414: si el runner adjunta enlaces de evidencia publicados por CI, se
+    // muestran como enlaces externos validados (nunca se incrusta el HTML).
+    const ev = review.evidence && typeof review.evidence === "object" ? review.evidence : null;
+    if (ev) {
+      if (ev.htmlArtifactUrl) evidenceLink(row, ev.htmlArtifactUrl, "Abrir evidencia HTML interactiva (enlace externo)", doc);
+      if (ev.pngFallbackUrl) evidenceLink(row, ev.pngFallbackUrl, "PNG de respaldo (enlace externo)", doc);
+      const fr = ev.freshness && typeof ev.freshness === "object" ? ev.freshness : null;
+      if (fr && (fr.state === "expired" || fr.state === "expiring")) {
+        const warn = doc.createElement("div");
+        warn.className = "conv-where";
+        warn.textContent = (EXPIRY_LABELS[fr.state] || "") + " " + String(fr.expiresAt || "") + (fr.state === "expired" ? " — regenerar contra los SHA actuales." : "");
+        row.appendChild(warn);
+      }
+    }
     if (review.reason) {
       const reason = doc.createElement("div");
       reason.textContent = String(review.reason).slice(0, 140);
@@ -421,6 +467,53 @@ function renderProjections(state, doc) {
   hint.className = "empty";
   hint.textContent = "Advisory: evidencia de los SHA observados, no un permiso de merge. Revalidar si la PR cambia.";
   host.appendChild(hint);
+}
+
+// #414: panel reviewer-first. Carga un artefacto projections-dry-run/v1
+// seleccionado por el reviewer, lo valida localmente (sin red, sin CLI) y
+// renderiza enlace externo exacto al SHA bindeado, PNG de respaldo, estado de
+// comparación, cobertura y caducidad. El HTML interactivo nativo NUNCA se
+// ejecuta bajo el origen de Canvas: solo se enlaza (target=_blank,
+// rel=noopener noreferrer). Devuelve {ok, artifact|error} para tests/consumidores.
+export function renderEvidenceArtifact(text, doc = document) {
+  const host = doc.getElementById("evidenceArtifact");
+  if (!host) return { ok: false, error: "missing host" };
+  host.replaceChildren();
+  let artifact;
+  try {
+    artifact = parseEvidenceArtifact(text);
+  } catch (err) {
+    const message = String(err?.message || err);
+    appendEmpty(host, "Artefacto de evidencia no válido: " + message.slice(0, 200), doc);
+    return { ok: false, error: message };
+  }
+  const line = (value, cls = "conv-where") => {
+    const el = doc.createElement("div");
+    el.className = cls;
+    el.textContent = String(value);
+    host.appendChild(el);
+    return el;
+  };
+  for (const review of artifact.reviews) {
+    line("PR #" + review.pr + (artifact.repo ? " · " + artifact.repo : "") + " · " + review.status, "conv-head");
+    line("SHA bindeados: " + review.base.slice(0, 12) + ".." + review.head.slice(0, 12) + " · modo " + artifact.mode + (artifact.generatedAt ? " · " + artifact.generatedAt : ""));
+    if (review.reason) line("Motivo: " + review.reason);
+    for (const p of review.projections) {
+      line(p.id + " · " + p.status + " · cobertura " + p.before + "→" + p.after + " entidades · +" + p.counts.added + " / −" + p.counts.removed + " / ~" + p.counts.modified + (p.reason ? " · " + p.reason : ""), "conv-finding");
+      for (const c of p.sample) line(c.status + ": " + c.id);
+    }
+  }
+  const ev = artifact.evidence;
+  if (ev.htmlArtifactUrl) {
+    evidenceLink(host, ev.htmlArtifactUrl, "Abrir evidencia HTML interactiva (enlace externo)", doc);
+  } else {
+    line("El artefacto no incluye URL de HTML interactivo; pide a CI que publique el artefacto (docs/projections-review-artifacts.md).");
+  }
+  if (ev.pngFallbackUrl) evidenceLink(host, ev.pngFallbackUrl, "PNG de respaldo (enlace externo)", doc);
+  const fr = ev.freshness;
+  line((EXPIRY_LABELS[fr.state] || "Caducidad desconocida") + (fr.expiresAt ? " " + fr.expiresAt : "") + (fr.state === "expired" ? " — no usar como evidencia actual; regenerar contra los SHA actuales." : fr.state === "expiring" ? " — regenerar al renovar la PR." : ""));
+  line("Advisory: evidencia de los SHA observados, no un permiso de merge. El HTML nativo nunca se ejecuta bajo el origen de Canvas; visor aislado sandboxed = extensión futura (githubnext/projections#876).", "empty");
+  return { ok: true, artifact };
 }
 
 export function renderState(state, doc = document, closedNumbers = null) {

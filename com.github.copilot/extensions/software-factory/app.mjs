@@ -1,4 +1,4 @@
-import { createInitPayload, renderGithub, renderState, routeWithRepo, renderArchitectureInspection } from "/ui.mjs";
+import { createInitPayload, renderGithub, renderState, routeWithRepo, renderArchitectureInspection, renderEvidenceArtifact } from "/ui.mjs";
 
 const params = new URLSearchParams(location.search);
 let repo = params.get("repo") || "";
@@ -365,6 +365,23 @@ document.getElementById("drawerClose").onclick = () => setStartCard(true);
 document.getElementById("detectBtn").onclick = () => autofill();
 document.getElementById("ghBtn").onclick = () => refreshGithub();
 document.getElementById("importBtn").onclick = () => importExisting();
+// #414: carga local del artefacto de evidencia Projections (panel reviewer-first).
+// El JSON se valida en ui.mjs; el HTML interactivo solo se enlaza externamente.
+{
+  const evidenceLoad = document.getElementById("evidenceLoad");
+  const evidenceFile = document.getElementById("evidenceFile");
+  if (evidenceLoad && evidenceFile) {
+    evidenceLoad.onclick = () => evidenceFile.click();
+    evidenceFile.onchange = async () => {
+      const file = evidenceFile.files && evidenceFile.files[0];
+      if (!file) return;
+      const result = renderEvidenceArtifact(await file.text());
+      if (result.ok) toast("Artefacto de evidencia validado: PR #" + (result.artifact.reviews[0]?.pr ?? "?"));
+      else showError("Artefacto de evidencia no válido: " + result.error);
+      evidenceFile.value = "";
+    };
+  }
+}
 document.getElementById("createBoardBtn").onclick = async () => {
   const result = await action("create_project");
   if (result && !result.error) {

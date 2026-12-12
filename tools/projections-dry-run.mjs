@@ -8,6 +8,14 @@
 // Usage:
 //   node tools/projections-dry-run.mjs --repo owner/name --pr 123 [--ids factory-ci]
 //        [--stub fixture.json] [--out artifact.json] [--timeout 25000]
+//        [--artifact-url https://github.com/owner/repo/actions/runs/1/artifacts/2]
+//        [--png-url https://github.com/owner/repo/actions/runs/1/artifacts/3]
+//        [--expires-at 2026-12-25T00:00:00Z]
+//
+// --artifact-url/--png-url/--expires-at bind an already-published HTML/PNG
+// evidence URL (#414) to the observed SHA pair in the artifact. URLs are
+// validated strictly (https + github.com only) and are ALWAYS external links:
+// the harness (and the Canvas panel) never download or execute the HTML.
 //
 // --stub runs fully offline against a local fixture (no gh, no Projections CLI)
 // so the harness itself is testable and reproducible. Live mode requires the
@@ -21,6 +29,11 @@ import {
   parseProjectionIds,
   clampTimeoutMs,
 } from "../com.github.copilot/extensions/software-factory/runner/lib/projections.mjs";
+import {
+  normalizeEvidenceUrl,
+  parseExpiresAt,
+  evaluateEvidenceFreshness,
+} from "../com.github.copilot/extensions/software-factory/runner/lib/projection-evidence.mjs";
 import { gh } from "../com.github.copilot/extensions/software-factory/runner/lib/gh.mjs";
 
 const SCHEMA = "projections-dry-run/v1";
@@ -28,7 +41,10 @@ const REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.][A-Za-z0-9_.-]*$/;
 const MAX_ARTIFACT_BYTES = 1_000_000;
 
 export function parseDryRunArgs(argv) {
-  const opts = { repo: "", pr: 0, ids: ["factory-ci"], fixturePath: "", out: "", timeoutMs: undefined };
+  const opts = {
+    repo: "", pr: 0, ids: ["factory-ci"], fixturePath: "", out: "", timeoutMs: undefined,
+    artifactUrl: "", pngUrl: "", expiresAt: "",
+  };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     const value = argv[++i];
@@ -38,12 +54,23 @@ export function parseDryRunArgs(argv) {
     else if (flag === "--stub") opts.fixturePath = String(value ?? "");
     else if (flag === "--out") opts.out = String(value ?? "");
     else if (flag === "--timeout") opts.timeoutMs = Number(value);
+    else if (flag === "--artifact-url") opts.artifactUrl = String(value ?? "");
+    else if (flag === "--png-url") opts.pngUrl = String(value ?? "");
+    else if (flag === "--expires-at") opts.expiresAt = String(value ?? "");
     else throw Error("Unknown argument: " + flag);
   }
   if (!REPO.test(opts.repo)) throw Error("--repo must be owner/name");
   if (!Number.isSafeInteger(opts.pr) || opts.pr < 1) throw Error("--pr must be a positive integer");
   if (opts.timeoutMs !== undefined && !(Number.isSafeInteger(opts.timeoutMs) && opts.timeoutMs >= 1000 && opts.timeoutMs <= 150_000)) {
     throw Error("--timeout must be an integer between 1000 and 150000 milliseconds");
+  }
+  // #414: enlaces de evidencia publicados por CI, validados estrictamente
+  // (https + github.com). Nunca se descargan ni ejecutan: solo se enlazan.
+  if (opts.artifactUrl) opts.artifactUrl = normalizeEvidenceUrl(opts.artifactUrl, "--artifact-url");
+  if (opts.pngUrl) opts.pngUrl = normalizeEvidenceUrl(opts.pngUrl, "--png-url");
+  if (opts.expiresAt) {
+    const date = parseExpiresAt(opts.expiresAt, "--expires-at");
+    opts.expiresAt = date.toISOString();
   }
   return opts;
 }
@@ -93,7 +120,7 @@ function withDefinitionDigests(review, fixture) {
   return { ...review, projections };
 }
 
-export async function runDryRun({ repo, pr, ids, fixture, out, timeoutMs, run, runGh, collect = collectProjectionReview }) {
+export async function runDryRun({ repo, pr, ids, fixture, out, timeoutMs, artifactUrl = "", pngUrl = "", expiresAt = "", run, runGh, collect = collectProjectionReview }) {
   const parsedIds = parseProjectionIds(ids.join(","));
   const boundedTimeout = clampTimeoutMs(timeoutMs);
   let mode = "live";
@@ -109,16 +136,32 @@ export async function runDryRun({ repo, pr, ids, fixture, out, timeoutMs, run, r
     await collect({ repoPath: process.cwd(), repo, pr, ids: parsedIds, timeoutMs: boundedTimeout, run: liveRun, runGh: liveGh }),
     fixture,
   );
+  const generatedAt = new Date();
+  // #414: enlaces de evidencia ya publicados (Actions artifact / bot comment),
+  // vinculados al par SHA observado. Solo metadatos: el harness nunca descarga
+  // ni ejecuta el HTML; la entrega es exclusivamente por enlace externo.
+  const hasEvidence = Boolean(artifactUrl || pngUrl || expiresAt);
+  const evidence = hasEvidence
+    ? {
+        htmlArtifactUrl: artifactUrl || null,
+        pngFallbackUrl: pngUrl || null,
+        expiresAt: expiresAt || null,
+        freshness: evaluateEvidenceFreshness({ expiresAt: expiresAt || null, now: generatedAt }),
+        binding: { base: review.base ?? null, head: review.head ?? null },
+        delivery: "external-link-only",
+      }
+    : null;
   const artifact = {
     schemaVersion: SCHEMA,
     mode,
-    generatedAt: new Date().toISOString(),
+    generatedAt: generatedAt.toISOString(),
     advisoryOnly: true,
     repo,
     pr,
     prUrl: "https://github.com/" + repo + "/pull/" + pr,
     ids: parsedIds,
     reviews: [review],
+    evidence,
     summary: {
       status: review.status,
       reason: review.reason ?? null,
@@ -156,7 +199,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     process.exitCode = await main(process.argv.slice(2));
   } catch (err) {
-    const usage = /Unknown argument|must be|requires|Invalid repository or PR|Specify 1-3/.test(String(err?.message));
+    const usage = /Unknown argument|must|requires|Invalid repository or PR|Specify 1-3/.test(String(err?.message));
     console.error("projections-dry-run: " + (err?.message || err));
     process.exitCode = usage ? 2 : 1;
   }
