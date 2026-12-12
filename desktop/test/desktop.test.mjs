@@ -86,10 +86,22 @@ test("flag parser: invalid port fails fast with a clear error", () => {
   assert.throws(() => parseCliArgs([], { SF_PORT: "NaN" }), /invalid port/);
 });
 
-test("tauri.conf.json: frontendDist and icons exist", () => {
+test("tauri.conf.json: generated frontendDist is valid when present; icons exist", () => {
   const conf = JSON.parse(read("src-tauri/tauri.conf.json"));
-  assert.ok(fs.statSync(path.join(root, "src-tauri", conf.build.frontendDist)).isDirectory());
-  assert.ok(fs.existsSync(path.join(root, "src-tauri", conf.build.frontendDist, "index.html")));
+  assert.equal(conf.build.frontendDist, "../dist");
+  const dist = path.join(root, "src-tauri", conf.build.frontendDist);
+  // #339: dist is generated and intentionally absent in a clean checkout.
+  // Do not skip the remaining configuration/icon assertions.
+  let stat;
+  try {
+    stat = fs.statSync(dist);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  if (stat) {
+    assert.ok(stat.isDirectory());
+    assert.ok(fs.statSync(path.join(dist, "index.html")).isFile());
+  }
   assert.ok(conf.bundle.icon.some((i) => i.endsWith(".ico")));
   for (const i of conf.bundle.icon) assert.ok(fs.existsSync(path.join(root, "src-tauri", i)), i);
 });
