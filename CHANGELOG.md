@@ -37,6 +37,17 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
   `docs/projections-cache-benchmark.md`. Tests:
   `runner/test/issue-418.test.mjs` (claves, TTL, pruning, secretos rechazados, escritura
   atómica, allowlist, stub end-to-end, exit 3 por evidencia incompleta).
+- **Upstream feedback publicada: comparaciones HTML expirativas y PR evidence
+  artifacts (#421)**: nuevo registro canónico `docs/upstream-feedback-421.md` con
+  los dos envíos ya publicados (verificado por API): comentario en
+  githubnext/projections#876 pidiendo un input opt-in de HTML standalone por
+  projection para el consumidor reusable, y comentario en la discusión GA de
+  GitHub Community pidiendo Artifacts de primera clase en PRs. Incluye URLs
+  reales, cross-referencias bidireccionales ya embebidas en ambos posts,
+  mecánica de envío reproducible y plan de tracking (extensión futura según
+  respuesta upstream). Desviación documentada: las referencias "blog article 3
+  (PR #59)" y "research follow-up (#61)" no resuelven a esos artefactos en este
+  repo, por lo que no se inyectaron enlaces en ninguno.
 - **Projections: ciclo de vida del artefacto y publicación reviewer-first (#415)**:
   nueva librería pura `runner/lib/projection-lifecycle.mjs` (sin red/CLI/DOM) con
   `evaluateArtifactLifecycle` (evidencia ligada a par SHA inmutable; estados
