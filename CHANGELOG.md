@@ -159,6 +159,13 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Changed
 
+- **Docs: cierre del epic #352 (convergencia de auditorías)**: `docs/audit-convergence.md`
+  marca los criterios del epic como cubiertos con referencia a los PRs ya mergeados
+  (#366 ledger #350, #433 guard de convergencia #349, #363 contrato por eje #348,
+  #441 `sf resume` #347), actualiza la sección «Estado de implementación» (F2 completa)
+  y añade una sección de cierre con el mapeo criterio→evidencia (sub-issues enlazadas,
+  orden #350→#349, parada por convergencia con motivo en `advance`). Sin cambios de código.
+
 - **Subset de `material-symbols-outlined` (~4 MB → ~20 KB) (#387)**: el woff2 variable del canvas solo necesitaba los 24 glifos (ligaturas) usados por `index.html`. Se regeneró el subset con `fontTools` (Subsetter sobre los codepoints de entrada + inyección de la tabla GSUB/`liga` mínima), conservando nombre de archivo, firma `wOF2`, ejes variables (`wght`/`FILL`/`GRAD`/`opsz`) y el serving con `Content-Type: font/woff2` del runner. Verificado: los 24 iconos renderizan como glifos reales en el navegador con el subset. Al añadir un icono nuevo hay que regenerar el subset (ver comentario en `fonts.css`).
 
 - **`sf next` deja de tardar ~45 s con cientos de issues (#331)**: el comando central del
