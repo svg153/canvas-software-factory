@@ -26,6 +26,14 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
   Re-auditar un eje ya cubierto por el ledger exige `--force-audit --reason`
   (exit 2, sin tocar el estado). `sf status` expone `converged`/`reason`/
   `budget_remaining` en top-level. Tests: `convergence-guard-349.test.mjs`.
+- **Política de `state.notes` del runner (#362)**: nuevo `runner/lib/notes-policy.mjs`
+  con dedupe de entradas `project add failed for #N: ...` idénticas (los reintentos
+  del bucle ya no inflan las notas), rotación acotada a las 120 líneas más recientes
+  preservando SIEMPRE las notas de bloqueo (`bloqueada/blocked/blocker`), y limpieza
+  bajo demanda. La política se aplica al escribir `state.json` (`writeStateUnlocked`,
+  sin mutar el estado en memoria del caller) y en `logAndAdd` no se vuelve a anotar
+  una entrada project-add ya presente. Nuevo comando `sf notes <repo> [--clean]`
+  para inspeccionar y limpiar notas. Tests: `runner/test/notes-policy.test.mjs` (10).
 - **Secret scanning bloqueante en CI (#338)**: `tools/check-secrets-diff.mjs` escanea
   las líneas añadidas del diff del PR usando los `SECRET_PATTERNS` de
   `runner/lib/state.mjs` (`redactSecrets`, fuente única de patrones) y hace fallar el
@@ -174,6 +182,15 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
   in flight and init validates the `owner/repo` format. DOM ids and action payloads unchanged.
 
 ### Fixed
+
+- **Placeholder `{{csp-nonce}}` inexistente en la CSP desktop (#385)**: el ADR-0003 y
+  `tauri.conf.json` afirmaban que Tauri rellenaba `{{csp-nonce}}` por página en runtime;
+  verificado contra la documentación oficial y el código de Tauri v2 que ese placeholder no
+  existe (el mecanismo real —hashes y tokens `__TAURI_SCRIPT_NONCE__` inyectados en
+  build-time, nonces aleatorios añadidos a la CSP servida en runtime por asset— no requiere
+  placeholders en la CSP del usuario). Se elimina el nonce literal inerte de `script-src`,
+  se corrige la redacción del ADR con fuentes citadas y se blinda la regresión en
+  `desktop/test/desktop.test.mjs`.
 
 - **Comentario rancio del tally en `cmdSyncDeps` (#384)**: el comentario en `runner/sf.mjs`
   afirmaba que los fallos caen bajo la key ``error`` (singular), pero el tally de

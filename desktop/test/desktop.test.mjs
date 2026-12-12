@@ -37,6 +37,9 @@ test("tauri.conf.json: CSP explícita, fonts self-hosted, sin orígenes remotos 
   // Sin excepciones a Google Fonts (fuentes self-hosted desde #375); el único
   // esquema http permitido es ipc.localhost (IPC de Tauri).
   assert.doesNotMatch(csp, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
+  // #385: {{csp-nonce}} no es un placeholder de Tauri (el mecanismo real de nonces no
+  // requiere placeholders en la CSP del usuario); no debe reintroducirse un nonce literal.
+  assert.doesNotMatch(csp, /csp-nonce/);
   const httpRefs = csp.match(/https?:\/\/[^\s;]+/g) || [];
   assert.deepEqual(httpRefs, ["http://ipc.localhost"]);
 });

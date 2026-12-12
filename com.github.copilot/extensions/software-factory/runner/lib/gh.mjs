@@ -1164,7 +1164,11 @@ async function logAndAdd(state, url, runGh = gh) {
     await runGh(projectItemAddArgs(state, url));
   } catch (e) {
     // Project add failures should not break the factory run; surface in note.
-    state.notes = (state.notes || "") + `\nproject add failed for #${num}: ${e.message}`;
+    // #362: no duplicar entradas idénticas (reintentos del bucle repetían la
+    // misma línea); la rotación acotada se aplica al persistir (state.mjs).
+    const line = `project add failed for #${num}: ${e.message}`;
+    if ((state.notes || "").includes(line)) return;
+    state.notes = (state.notes || "") + `\n${line}`;
   }
 }
 
