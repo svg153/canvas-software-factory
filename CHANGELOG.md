@@ -17,6 +17,24 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- **Panel de evidencia de Projections en Canvas (#414)**: la sección
+  «Revisión estructural · Projections» ahora muestra evidencia dry-run publicada
+  por CI como **enlaces externos** validados (`target="_blank"
+  rel="noopener noreferrer"`) — URL del artefacto HTML interactivo (un clic), PNG
+  de respaldo, estado de comparación, cobertura, y aviso de caducidad
+  (`CADUCADA`/expirando en una ventana de 48 h). Nueva lib pura
+  `runner/lib/projection-evidence.mjs` (validación de URLs https+github.com,
+  frescura, y parseo defensivo de artefactos no confiables con binding SHA
+  base/head de 40 hex y tope de 1 MB) y flags `--artifact-url/--png-url/--expires-at`
+  en `tools/projections-dry-run.mjs` que emiten un bloque `evidence` aditivo con
+  `delivery: "external-link-only"`. El HTML descargado nunca se incrusta ni se
+  ejecuta bajo el origen de Canvas (compatible con la CSP del repo); el visor
+  aislado sandboxed queda como extensión futura ligada a
+  githubnext/projections#876. El panel también permite cargar un artefacto JSON
+  dry-run desde disco para inspección. Tests: `runner/test/issue-414.test.mjs`
+  (12 casos: rechazo de URLs inseguras, límites de frescura, parseo de
+  artefactos, binding SHA en dry-run y render seguro).
+
  **`sf resume`: manifiesto de continuación (#347)**: nuevo comando determinista y de
   solo lectura que emite el estado durable del round en una sola pantalla: round/fase,
   issues abiertas agrupadas por eje de auditoría (`audit:<eje>`), cobertura y huecos del
