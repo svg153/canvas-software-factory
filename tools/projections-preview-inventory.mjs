@@ -1,8 +1,12 @@
 // Read-only inventory. Never deletes refs, comments, or artifacts.
+// --apply-plan adds a reviewed deletion PLAN (still no deletion: apply itself is
+// a future, separately authorized step requiring contents:write and re-verified
+// SHAs). --confirm marks the plan as reviewed; it still does not delete anything.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
+import { planPreviewApply } from "../com.github.copilot/extensions/software-factory/runner/lib/projection-lifecycle.mjs";
 const run = promisify(execFile);
 const prefix = "refs/heads/projections-preview/pr-";
 const shaPattern = /^[a-f0-9]{40}$/;
@@ -40,12 +44,17 @@ async function gh(endpoint) {
   return JSON.parse(stdout);
 }
 async function main() {
-  const repo = process.env.GITHUB_REPOSITORY || process.argv[2] || "";
+  const argv = process.argv.slice(2);
+  const applyPlan = argv.includes("--apply-plan");
+  const confirmed = argv.includes("--confirm");
+  if ((applyPlan || confirmed) && !argv.includes("--apply-plan")) throw Error("--confirm requires --apply-plan");
+  const repo = process.env.GITHUB_REPOSITORY || argv.filter((a) => !a.startsWith("--"))[0] || "";
   if (!/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.][A-Za-z0-9_.-]*$/.test(repo)) throw Error("Set GITHUB_REPOSITORY or provide owner/repo");
   const protectedPrs = JSON.parse(await readFile(new URL("../.github/projections-preview-protected.json", import.meta.url), "utf8")).protectedPrs;
   if (!Array.isArray(protectedPrs) || !protectedPrs.every(n => Number.isSafeInteger(n) && n > 0)) throw Error("Invalid protected PR list");
   const refs = await gh("repos/" + repo + "/git/matching-refs/" + prefix.slice(5));
   const result = await planPreviewInventory(refs, { protectedPrs, getPr: pr => gh("repos/" + repo + "/pulls/" + pr) });
-  console.log(JSON.stringify({ repo, ...result }, null, 2));
+  const output = applyPlan ? { repo, ...result, applyPlan: planPreviewApply(result.records, { confirmed }) } : { repo, ...result };
+  console.log(JSON.stringify(output, null, 2));
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();
