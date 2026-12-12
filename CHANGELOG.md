@@ -296,6 +296,21 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
   o `apm install <repo>/skills/<nombre> --target agent-skills`. El README documenta
   la nueva Opción D (solo skills). `tools/bump-version.mjs` aún no reescribe las
   versiones de `apm.yml`; mantenerlas sincronizadas a mano al liberar.
+- **Projections: intención estructural aprobada end-to-end (#416)**: nuevo módulo puro
+  `runner/lib/projection-intent.mjs` que integra Discover → Plan → Grill → Implement →
+  Review sobre el mismo intent aprobado, sin segundo orquestador: descubrimiento acotado
+  de candidatos (history ≤20 rondas, ≤3 candidatos, nada auto-seleccionado), plan con
+  digest SHA-256 canónico sobre `graph/v0`/`dag/v0`/`architecture/v0` y alcance de
+  invariantes, grill con aprobación explícita del owner ligada al digest exacto (plan
+  reescrito = `digest-mismatch` + `stale`, sin auto-rewrite), evidencia acotada de
+  work-order más plan compacto versionado de Issue Artifact (vía `planIssueArtifact`,
+  #415), comparación current-vs-planned (delta requerido) y planned-vs-built (veredicto)
+  con chequeo exhaustivo de invariantes y puntos ciegos semánticos declarados, y review
+  advisor-only (digest exacto + binding base/head + reglas confiables; la autoridad de
+  merge sigue siendo externa). Cinco fixtures públicos en
+  `.github/projections/intent-fixtures/` (intent aprobado, cambio estructural
+  inesperado, punto ciego semántico, regla negativa, plan obsoleto) sin LLM, con tests
+  en `runner/test/issue-416.test.mjs` y documentación en `docs/projections-intent.md`.
 
 ### Changed
 

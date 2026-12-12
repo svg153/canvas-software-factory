@@ -1,0 +1,56 @@
+{
+  "scenario": "negative-rule-invariant-violation",
+  "description": "The built graph removes an entity declared in the invariant scope (negative rule: the approved gh adapter must survive). The structural verdict alone may be weak, but the exhaustive invariant check reports the removal and Implement reports a deviation. Deterministic: no LLM required.",
+  "objective": "Route projection evidence collection through a single bounded collector module.",
+  "projectionId": "factory-pipeline",
+  "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "current": {
+    "protocolVersion": 0,
+    "schema": "graph/v0",
+    "presence": "present",
+    "entities": [
+      { "id": "runner", "kind": "module", "label": "factory runner" },
+      { "id": "gh", "kind": "module", "label": "github cli adapter" }
+    ],
+    "relationships": [
+      { "id": "r1", "kind": "depends-on", "from": "runner", "to": "gh" }
+    ]
+  },
+  "target": {
+    "protocolVersion": 0,
+    "schema": "graph/v0",
+    "presence": "present",
+    "entities": [
+      { "id": "runner", "kind": "module", "label": "factory runner" },
+      { "id": "gh", "kind": "module", "label": "github cli adapter" },
+      { "id": "collector", "kind": "module", "label": "bounded evidence collector" }
+    ],
+    "relationships": [
+      { "id": "r1", "kind": "depends-on", "from": "runner", "to": "gh" },
+      { "id": "r2", "kind": "depends-on", "from": "runner", "to": "collector" }
+    ]
+  },
+  "built": {
+    "protocolVersion": 0,
+    "schema": "graph/v0",
+    "presence": "present",
+    "entities": [
+      { "id": "runner", "kind": "module", "label": "factory runner" },
+      { "id": "collector", "kind": "module", "label": "bounded evidence collector" }
+    ],
+    "relationships": [
+      { "id": "r2", "kind": "depends-on", "from": "runner", "to": "collector" }
+    ]
+  },
+  "invariantScope": ["runner", "gh"],
+  "knownUnknowns": ["native extraction coverage is unverified outside CI"],
+  "approval": { "approved": true, "actor": "owner", "at": "2026-12-13T00:00:00.000Z" },
+  "trustedRules": ["runner functional tests pass"],
+  "expect": {
+    "grill": "approved",
+    "implement": "deviation",
+    "invariants": "violated",
+    "invariantViolation": { "id": "gh", "status": "removed" }
+  }
+}

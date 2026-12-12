@@ -1,0 +1,60 @@
+{
+  "scenario": "stale-plan",
+  "description": "The plan was rewritten after approval (an extra entity and relationship appeared in the target). Grill compares the live plan digest with the digest bound in the approval record and reports digest-mismatch with stale=true; Review stays blocked because the observed digest does not match the approved digest. Deterministic: no LLM required.",
+  "objective": "Route projection evidence collection through a single bounded collector module.",
+  "projectionId": "factory-pipeline",
+  "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "current": {
+    "protocolVersion": 0,
+    "schema": "graph/v0",
+    "presence": "present",
+    "entities": [
+      { "id": "runner", "kind": "module", "label": "factory runner" },
+      { "id": "gh", "kind": "module", "label": "github cli adapter" }
+    ],
+    "relationships": [
+      { "id": "r1", "kind": "depends-on", "from": "runner", "to": "gh" }
+    ]
+  },
+  "targetApproved": {
+    "protocolVersion": 0,
+    "schema": "graph/v0",
+    "presence": "present",
+    "entities": [
+      { "id": "runner", "kind": "module", "label": "factory runner" },
+      { "id": "gh", "kind": "module", "label": "github cli adapter" },
+      { "id": "collector", "kind": "module", "label": "bounded evidence collector" }
+    ],
+    "relationships": [
+      { "id": "r1", "kind": "depends-on", "from": "runner", "to": "gh" },
+      { "id": "r2", "kind": "depends-on", "from": "runner", "to": "collector" }
+    ]
+  },
+  "targetRewritten": {
+    "protocolVersion": 0,
+    "schema": "graph/v0",
+    "presence": "present",
+    "entities": [
+      { "id": "runner", "kind": "module", "label": "factory runner" },
+      { "id": "gh", "kind": "module", "label": "github cli adapter" },
+      { "id": "collector", "kind": "module", "label": "bounded evidence collector" },
+      { "id": "extra", "kind": "module", "label": "unapproved addition after approval" }
+    ],
+    "relationships": [
+      { "id": "r1", "kind": "depends-on", "from": "runner", "to": "gh" },
+      { "id": "r2", "kind": "depends-on", "from": "runner", "to": "collector" },
+      { "id": "r3", "kind": "depends-on", "from": "runner", "to": "extra" }
+    ]
+  },
+  "invariantScope": ["runner", "gh"],
+  "knownUnknowns": ["native extraction coverage is unverified outside CI"],
+  "approval": { "approved": true, "actor": "owner", "at": "2026-12-13T00:00:00.000Z" },
+  "trustedRules": ["runner functional tests pass"],
+  "expect": {
+    "grill": "digest-mismatch",
+    "grillStale": true,
+    "review": "blocked",
+    "reviewReasonsIncludeDigest": true
+  }
+}
