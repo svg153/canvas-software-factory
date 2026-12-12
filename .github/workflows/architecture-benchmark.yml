@@ -1,0 +1,33 @@
+name: Architecture benchmark
+on:
+  pull_request:
+    paths:
+      - 'experiments/architecture-benchmark/**'
+      - '.github/workflows/architecture-benchmark.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reproducible:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Rebuild corpus, verify ground truth, write evidence manifest
+        run: node experiments/architecture-benchmark/run.mjs
+      - name: Runner verdict tests
+        working-directory: com.github.copilot/extensions/software-factory
+        run: node --test runner/test/issue-419.test.mjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: architecture-benchmark
+          path: artifacts/architecture-benchmark/
+          retention-days: 30
+          if-no-files-found: warn
