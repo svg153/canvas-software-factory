@@ -25,6 +25,7 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
   por qué los forks y ramas no comparten cachés (scoping por repo+rama) y pasos
   para forzar regeneración (expiración a 7 días, bump de key, purga desde
   Actions → Caches, limpieza local npm/Playwright).
+- **Docs: ticket SSE para `/events` (#393)**: `docs/api.md` documenta `POST /events-ticket` (request, response y TTL de 15 min) y el parametro `?ticket=` para la ruta `GET /events` (fallback `?token=` marcado como deprecado); `docs/troubleshooting.md` describe el flujo de ticket y senala el fallback `?token=` como deprecado. Verificado contra `runner/lib/http.mjs` (#381).
 - **Guard de convergencia y presupuesto decreciente de hallazgos (#349)**: `advance`
   expone `converged`/`reason`/`budget_remaining` en toda su salida y para la fábrica
   (`status: done`) cuando el round en curso no aporta hallazgos materiales (P1/P2)
@@ -1345,6 +1346,8 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 ## [Unreleased]
 
 ### Added
+
+- **Docs: ticket SSE para `/events` (#393)**: `docs/api.md` documenta `POST /events-ticket` (request, response y TTL de 15 min) y el parametro `?ticket=` para la ruta `GET /events` (fallback `?token=` marcado como deprecado); `docs/troubleshooting.md` describe el flujo de ticket y senala el fallback `?token=` como deprecado. Verificado contra `runner/lib/http.mjs` (#381).
 
 - **Convergencia de auditorías en el canvas (#350/#349)**: ledger `state.audit` con huella
   estable `eje|archivo|línea|regla`, CLI `sf audit record|show|update` (un hallazgo repetido

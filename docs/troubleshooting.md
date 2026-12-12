@@ -49,8 +49,14 @@ needs `--project-owner <owner>`).
 ### `401`/`403` `sf_csrf_token_invalido`
 
 State endpoints require the CSRF token: `GET /token` (no auth), then send
-`x-sf-token: <token>` on `/state`, `/board`, `/graph`, `/order`, `/action`;
-`GET /events` (SSE) also accepts `?token=<token>`.
+`x-sf-token: <token>` on `/state`, `/board`, `/graph`, `/order`, `/action`.
+For `GET /events` (SSE, which cannot send headers), first call
+`POST /events-ticket` with `x-sf-token: <token>`; it returns a short-lived
+(15 min) ticket, then open the stream as `GET /events?ticket=<ticket>`.
+The old `?token=<token>` fallback on `GET /events` is **deprecated** — it keeps
+the token in browser history and local logs, and the canvas no longer uses it.
+An invalid `?ticket=` returns `401` `sf_csrf_token_invalido` without falling
+back to the token.
 
 ### Canvas opens without a repo
 

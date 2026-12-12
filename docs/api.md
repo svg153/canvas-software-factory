@@ -70,10 +70,33 @@ port is printed on stdout). All state endpoints require the CSRF token.
 | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
 | `GET /` , `GET /ui.mjs`, `GET /app.mjs`, `GET /styles.css`, `GET /runner/lib/graph.mjs`, `GET /runner/lib/sub-issues.mjs`, `GET /runner/lib/views.mjs` | none (static assets)                                                             |
 | `GET /token`                                                                                                                                           | none — returns the CSRF token for the session                                    |
-| `GET /state`, `GET /board`, `GET /graph`, `GET /order`, `GET /events`, `POST /action`                                                                  | header `x-sf-token: <token>` (or `?token=` query param on `GET /events` for SSE) |
+| `POST /events-ticket`                                                                                                                                  | header `x-sf-token: <token>` — issues a short-lived ticket for `GET /events` (see below) |
+| `GET /state`, `GET /board`, `GET /graph`, `GET /order`, `GET /events`, `POST /action`                                                                  | header `x-sf-token: <token>` (or `?ticket=<ticket>` query param on `GET /events` for SSE) |
 
 A missing/invalid token yields `401` (`sf_csrf_token_invalido` on non-`/action` paths)
 or `403` on `/action`.
+
+### SSE tickets (`POST /events-ticket`)
+
+`EventSource` cannot send headers, so instead of putting the instance token in the
+query string the canvas exchanges it for a short-lived ticket:
+
+```
+POST /events-ticket
+Header: x-sf-token: <token>
+
+→ 200 { "ticket": "<ticket>", "expires_in": 900 }
+```
+
+- **TTL**: 15 minutes (`expires_in` is in seconds). Tickets are multi-use within
+  the TTL so `EventSource` can retry the same URL; they expire on their own and
+  are purged when a new one is issued.
+- Use the ticket as the only credential for the stream: `GET /events?ticket=<ticket>`.
+  When `?ticket=` is present it is the only credential accepted — an invalid ticket
+  does not fall back to the token.
+- Tickets only open `/events` (read-only); they do not depend on a specific repo.
+- The legacy `?token=` fallback on `GET /events` is **deprecated** (kept only for
+  old clients; the canvas no longer uses it).
 
 ### Endpoints
 
@@ -83,7 +106,8 @@ or `403` on `/action`.
 | `/board`  | GET    | Kanban columns derived from state (`graph.mjs` is the canonical source).             |
 | `/graph`  | GET    | Dependency graph laid out wave-by-wave (Kahn layering with cycle breaking).          |
 | `/order`  | GET    | Recommended merge order derived from the dependency graph.                           |
-| `/events` | GET    | Server-Sent Events stream of state changes (token via header or `?token=`).          |
+| `/events` | GET    | Server-Sent Events stream of state changes (ticket via `?ticket=`; legacy `?token=` deprecated). |
+| `/events-ticket` | POST | Exchanges the CSRF token (`x-sf-token`) for a short-lived (15 min) ticket that authorizes `GET /events?ticket=`. |
 | `/action` | POST   | Executes a factory action; body is JSON `{ "actionName": "...", "input": { ... } }`. |
 
 ### Actions (`POST /action`)
