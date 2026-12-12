@@ -49,8 +49,14 @@ needs `--project-owner <owner>`).
 ### `401`/`403` `sf_csrf_token_invalido`
 
 State endpoints require the CSRF token: `GET /token` (no auth), then send
-`x-sf-token: <token>` on `/state`, `/board`, `/graph`, `/order`, `/action`;
-`GET /events` (SSE) also accepts `?token=<token>`.
+`x-sf-token: <token>` on `/state`, `/board`, `/graph`, `/order`, `/action`.
+For `GET /events` (SSE, which cannot send headers), first call
+`POST /events-ticket` with `x-sf-token: <token>`; it returns a short-lived
+(15 min) ticket, then open the stream as `GET /events?ticket=<ticket>`.
+The old `?token=<token>` fallback on `GET /events` is **deprecated** — it keeps
+the token in browser history and local logs, and the canvas no longer uses it.
+An invalid `?ticket=` returns `401` `sf_csrf_token_invalido` without falling
+back to the token.
 
 ### Canvas opens without a repo
 
@@ -85,6 +91,67 @@ The Playwright suite (`npx playwright test`, root `package.json`) starts the
 standalone server in a temporary repo. Requirements: Node 20+, `npx playwright
 install chromium` once. Tests run with `workers: 1` and share server state in
 `beforeAll` — do not parallelize manually.
+
+### CI caches: what is cached, how to read hits/misses, how to force regeneration
+
+GitHub Actions caches two artifacts in this repo (issue #402):
+
+**What is cached today**
+
+- **Root npm cache** — `actions/setup-node` with `cache: npm`, keyed by the root
+  `package-lock.json`. Present in `.github/workflows/validate.yml` (both the
+  `test` and `install` jobs) and `.github/workflows/release.yml`. The extension
+  tree (`com.github.copilot/extensions/software-factory`) has its own lockfile
+  but is **not** cached.
+- **Playwright browsers** — `actions/cache@v4` in `validate.yml`, caching
+  `~/.cache/ms-playwright` with key
+  `playwright-<os>-node20-<package-lock hash>-<validate.yml hash>` and a
+  `restore-keys` fallback that matches the lockfile hash alone. Changing
+  `validate.yml` therefore invalidates the exact key but still restores via the
+  fallback prefix.
+- Other workflows (`projections-pilot`, `architecture-contract-runner`,
+  `structural-review-lab`, `changelog-overlap`, `projections-preview-inventory`,
+  `codeql`, `skill-catalog-sync-trigger`) do **not** use `cache:` — their
+  `setup-node`/dependency steps download fresh every run.
+
+**How a cache-hit vs cache-miss looks in the logs**
+
+- `setup-node`: a hit prints `Cache restored from key: npm-...` (or
+  `Cache restored from a previous attempt`); a miss prints
+  `Cache Not Found` in the same step. On a miss, `npm ci` downloads every
+  package (noticeably slower).
+- `actions/cache` (Playwright step): a hit prints `Cache restored from key:
+  playwright-...`; a miss prints `Cache not found for input keys:`. On a miss,
+  `npx playwright install --with-deps chromium` downloads the browser
+  (~1–2 min extra) before the E2E step runs.
+
+If E2E or install steps fail right after a `package-lock.json` change, the first
+run is expected to miss both caches — wait for the run to complete before
+diagnosing a real regression.
+
+**Why forks and branches do not share caches**
+
+Actions caches are scoped per repository *and* branch: an entry can only be
+restored from the branch/ref that created it, or from the default branch. A
+fork PR or feature branch can read caches created on the default branch of the
+base repository, but never caches written by other forks or other branches, and
+a fork's own writes stay isolated to its PR ref. Practical consequence: the
+first run after a lockfile change always misses on non-default branches until
+the change lands on `main`.
+
+**How to force regeneration**
+
+- Caches expire automatically after 7 days without access; no action needed for
+  normal drift.
+- To force a fresh entry, change the key: a new `package-lock.json` or any edit
+  to `.github/workflows/validate.yml` bumps the hashed key (and you can add a
+  manual suffix like `-v2` to the `key:` line for an immediate, deliberate
+  invalidation).
+- To purge, delete the entries from the repository's *Actions → Caches* page (or
+  via the Actions cache API); the next run will miss and re-create them.
+- Locally: `npm cache clean --force` for the npm cache, and delete
+  `~/.cache/ms-playwright` (or `npx playwright uninstall --all` on Windows) for
+  the browsers.
 
 ## Factory loop behavior (not bugs)
 

@@ -17,6 +17,15 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- **Docs: cachés de CI documentadas (#402)**: nueva subsección «CI caches» en
+  `docs/troubleshooting.md` (Tests and CI) verificada contra los workflows
+  reales: qué se cachea hoy (npm raíz vía `cache: npm` en setup-node en
+  `validate.yml`/`release.yml`; navegadores Playwright vía `actions/cache@v4`
+  en `validate.yml`), cómo se ve un cache-hit/miss en los logs de cada acción,
+  por qué los forks y ramas no comparten cachés (scoping por repo+rama) y pasos
+  para forzar regeneración (expiración a 7 días, bump de key, purga desde
+  Actions → Caches, limpieza local npm/Playwright).
+- **Docs: ticket SSE para `/events` (#393)**: `docs/api.md` documenta `POST /events-ticket` (request, response y TTL de 15 min) y el parametro `?ticket=` para la ruta `GET /events` (fallback `?token=` marcado como deprecado); `docs/troubleshooting.md` describe el flujo de ticket y senala el fallback `?token=` como deprecado. Verificado contra `runner/lib/http.mjs` (#381).
 - **Guard de convergencia y presupuesto decreciente de hallazgos (#349)**: `advance`
   expone `converged`/`reason`/`budget_remaining` en toda su salida y para la fábrica
   (`status: done`) cuando el round en curso no aporta hallazgos materiales (P1/P2)
@@ -184,6 +193,15 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
   in flight and init validates the `owner/repo` format. DOM ids and action payloads unchanged.
 
 ### Fixed
+
+- **Atribución de anchors de inserciones al final de sección en
+  `changelog-overlap.mjs` (#394)**: `changedOldLinesFromPatch` empujaba las
+  inserciones (+) a la oldLine de la posición de inserción, de modo que una
+  inserción al final de una sección (justo antes del `###` siguiente) se
+  atribuyen al anchor de la sección equivocada (falso negativo informativo en
+  el reporte de solapamiento). Ahora las inserciones se anclan a la línea old
+  precedente (`oldLine - 1`), atribuyéndolas a la sección correcta; cubierto
+  por `tools/test/changelog-overlap.test.mjs`.
 
 - **Canvas mudo tras reiniciar el runner: el actionToken ya se refresca al recibir 401
   (#392)**: el runner regenera el actionToken en cada arranque (`runner/lib/http.mjs`),
@@ -1347,6 +1365,8 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 ## [Unreleased]
 
 ### Added
+
+- **Docs: ticket SSE para `/events` (#393)**: `docs/api.md` documenta `POST /events-ticket` (request, response y TTL de 15 min) y el parametro `?ticket=` para la ruta `GET /events` (fallback `?token=` marcado como deprecado); `docs/troubleshooting.md` describe el flujo de ticket y senala el fallback `?token=` como deprecado. Verificado contra `runner/lib/http.mjs` (#381).
 
 - **Convergencia de auditorías en el canvas (#350/#349)**: ledger `state.audit` con huella
   estable `eje|archivo|línea|regla`, CLI `sf audit record|show|update` (un hallazgo repetido

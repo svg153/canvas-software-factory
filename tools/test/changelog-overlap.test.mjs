@@ -64,6 +64,16 @@ const PATCH_RELEASED_ONLY = [
   "",
 ].join("\n");
 
+// Issue #394: inserción al final de ### Fixed, justo antes del heading
+// ### Security. El ancla debe ser la sección anterior (Fixed), no Security.
+const PATCH_END_OF_FIXED = [
+  "@@ -15,3 +15,4 @@ - bug existente",
+  " - bug existente",
+  " ",
+  "+- nueva entrada al final de Fixed",
+  " ### Security",
+].join("\n");
+
 const PATCH_ADDED_UNRELEASED = [
   "@@ -7,3 +7,4 @@ ## [Unreleased]",
   " ### Added",
@@ -92,6 +102,26 @@ test("changedOldLinesFromPatch: cuenta líneas old tocadas por hunks", () => {
 test("unreleasedAnchors: detecta el anchor 'Fixed' bajo [Unreleased]", () => {
   const anchors = unreleasedAnchors(PATCH_FIXED_UNRELEASED, BASE_CHANGELOG);
   assert.deepEqual(anchors, ["Fixed"]);
+});
+
+test("unreleasedAnchors: inserción al final de sección se atribuye a ESA sección, no a la siguiente (#394)", () => {
+  // Caso reproducido en la review del round 8 (PR #390, issue #383): la
+  // inserción cae justo antes de "### Security" y el ancla debe ser "Fixed",
+  // no "Security". Antes del fix, changedOldLinesFromPatch devolvía la oldLine
+  // de la posición de inserción (el heading siguiente) y locate() lo mapeaba a
+  // la sección equivocada.
+  const anchors = unreleasedAnchors(PATCH_END_OF_FIXED, BASE_CHANGELOG);
+  assert.deepEqual(anchors, ["Fixed"]);
+  assert.ok(!anchors.includes("Security"), "no debe atribuirse al heading siguiente");
+  // Y el solape informativo se da contra un PR que toca ### Fixed, no ### Security.
+  const overlapFixed = findOverlaps(anchors, [
+    { number: 21, title: "PR Fixed", anchors: ["Fixed"] },
+  ]);
+  assert.deepEqual(overlapFixed, [{ number: 21, title: "PR Fixed", sharedAnchors: ["Fixed"] }]);
+  const overlapSecurity = findOverlaps(anchors, [
+    { number: 22, title: "PR Security", anchors: ["Security"] },
+  ]);
+  assert.deepEqual(overlapSecurity, [], "no debe solapar con la sección siguiente");
 });
 
 test("unreleasedAnchors: cambios en versión liberada no cuentan (sin falso positivo)", () => {
