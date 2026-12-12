@@ -257,8 +257,36 @@ function updatePreFlight() {
 // El token se obtiene de /token (mismo origen); no va incrustado en el HTML.
 // Si /token falla (server caído) el panel sigue cargando y lo muestra en el log.
 let actionToken = "";
-try {
+
+// #392: el runner regenera el actionToken en cada arranque (runner/lib/http.mjs), así
+// que el token pedido en el boot del canvas queda obsoleto tras un reinicio: /state y
+// las rutas autenticadas responden 401 y el canvas quedaba mudo hasta recargar a mano.
+// Ante 401 se vuelve a pedir /token y se reintenta una sola vez (misma política
+// acotada que el reconnect de /events de #381: un reintento, sin bucles).
+async function refreshActionToken() {
   actionToken = (await (await fetch("/token")).json()).token || "";
+  return actionToken;
+}
+
+async function authFetch(url, opts = {}, retried = false) {
+  const response = await fetch(url, {
+    ...opts,
+    headers: { ...(opts.headers || {}), "x-sf-token": actionToken },
+  });
+  if (response.status === 401 && !retried) {
+    log("token obsoleto (¿runner reiniciado?): pidiendo uno nuevo…");
+    try {
+      await refreshActionToken();
+    } catch {
+      return response; // server caído: el llamador gestiona el error como siempre
+    }
+    return authFetch(url, opts, true);
+  }
+  return response;
+}
+
+try {
+  await refreshActionToken();
 } catch (error) {
   log(`error: ${error.message}`);
 }
@@ -270,9 +298,9 @@ async function action(actionName, input = {}, btn) {
   }
   clearError();
   try {
-    const response = await fetch(routeWithRepo("/action", repo), {
+    const response = await authFetch(routeWithRepo("/action", repo), {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-sf-token": actionToken },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ actionName, input }),
     });
     const result = await response.json();
@@ -578,10 +606,7 @@ function showRepoPath(text) {
 // la query string de /events: se pide un ticket de corta vida a POST /events-ticket
 // (autenticado con x-sf-token, como el resto de rutas de estado) y se pasa en ?ticket=.
 async function fetchEventTicket() {
-  const res = await fetch("/events-ticket", {
-    method: "POST",
-    headers: { "x-sf-token": actionToken },
-  });
+  const res = await authFetch("/events-ticket", { method: "POST" });
   if (!res.ok) throw new Error("no se pudo emitir el ticket de eventos");
   const data = await res.json();
   if (!data || typeof data.ticket !== "string") throw new Error("ticket de eventos inválido");
@@ -609,9 +634,7 @@ async function loadRepo() {
   lastArchitecture = null;
   if (events) events.close?.();
   events = null;
-  const state = await (
-    await fetch(routeWithRepo("/state", repo), { headers: { "x-sf-token": actionToken } })
-  ).json();
+  const state = await (await authFetch(routeWithRepo("/state", repo))).json();
   if (seq !== loadSeq) return null;
   if (state.error) throw new Error(state.error);
   serverRepoPath = state.repo_path || state.repo || "";
