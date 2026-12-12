@@ -17,13 +17,34 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
- **`sf resume`: manifiesto de continuación (#347)**: nuevo comando determinista y de
-  solo lectura que emite el estado durable del round en una sola pantalla: round/fase,
-  issues abiertas agrupadas por eje de auditoría (`audit:<eje>`), cobertura y huecos del
-  ledger, presupuesto de hallazgos, PRs abiertos y siguiente work order. `--json` devuelve
-  el manifiesto; sin flag, un prompt de continuación listo para pegar que marca los ejes
-  ya cubiertos para NO re-auditarlos tras un handoff. El canvas expone el botón
-  «Copiar continuación» (acción `resume`) que copia ese texto al portapapeles.
+- **Projection packs factory-owned con instalador aditivo opt-in (#365)**: nuevo
+  catálogo versionado `projection-packs/factory-core/pack.json` (esquema
+  `projection-pack/v1`: packId, versión semver, CLI compatible, IDs de las dos
+  projections P0 `factory-pipeline` y `agent-topology`, rutas destino + sha256,
+  perfil, clase de trust, procedencia y licencia) e instalador
+  `tools/projection-pack.mjs` con `plan`/`install`/`rollback`: aditivo (nunca
+  sobrescribe; los ficheros del usuario que difieren se reportan como conflicto y
+  se dejan intactos), idempotente, atómico, offline, fail-closed (rechaza
+  traversal, rutas absolutas, symlinks, checksums inválidos, targets duplicados y
+  > 1 MB) y sin ejecutar nunca contenido del pack ni del repo destino; marcador de
+  > versión `.github/projections/.projection-pack.json` con checksums por fichero
+  > para rollback explícito. ADR `docs/adr/0007-projection-pack-distribution.md`
+  > (copia aditiva versionada vs ficheros repo-local vs registry externo no
+  > verificado; herramienta vs pack) y `docs/projection-packs.md` (flujo, autoría
+  > de packs de terceros, extensiones futuras: segundo repo de validación,
+  > `projections enforce`, sf-install #417, renderer custom). Tests:
+  > `runner/test/issue-365.test.mjs` (manifiesto real verificado, plan
+  > determinista, instalación idempotente, conflicto con fichero de usuario,
+  > rollback selectivo, packs maliciosos rechazados, detección de fase cambiada y
+  > arista de harness privilegiada, fallo explícito ante source no parseable).
+
+**`sf resume`: manifiesto de continuación (#347)**: nuevo comando determinista y de
+solo lectura que emite el estado durable del round en una sola pantalla: round/fase,
+issues abiertas agrupadas por eje de auditoría (`audit:<eje>`), cobertura y huecos del
+ledger, presupuesto de hallazgos, PRs abiertos y siguiente work order. `--json` devuelve
+el manifiesto; sin flag, un prompt de continuación listo para pegar que marca los ejes
+ya cubiertos para NO re-auditarlos tras un handoff. El canvas expone el botón
+«Copiar continuación» (acción `resume`) que copia ese texto al portapapeles.
 
 - **Dry-run harness y decisión go/no-go de Projections (#364)**: nueva herramienta
   `tools/projections-dry-run.mjs` que produce un artefacto de evidencia estructural
@@ -38,7 +59,7 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
   `docs/projections-pilot.md` actualizada con los hijos #414–#421/#365. Tests:
   `runner/test/issue-364.test.mjs` (fixtures deterministas, proveedor ausente,
   timeout, stale head, dedupe, sin `--trust`/instalaciones, gate opt-in intacto).
- **Docs: cachés de CI documentadas (#402)**: nueva subsección «CI caches» en
+  **Docs: cachés de CI documentadas (#402)**: nueva subsección «CI caches» en
   `docs/troubleshooting.md` (Tests and CI) verificada contra los workflows
   reales: qué se cachea hoy (npm raíz vía `cache: npm` en setup-node en
   `validate.yml`/`release.yml`; navegadores Playwright vía `actions/cache@v4`
