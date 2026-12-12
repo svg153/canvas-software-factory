@@ -1214,7 +1214,8 @@ async function cmdSyncDeps() {
     unsupported: t.unsupported || 0,
     cyclic: t.cyclic || 0,
     // syncNativeDependencies cuenta los fallos clasificados "error" bajo la key
-    // `error` (no `errors`); se normaliza para el contrato del comando.
+    // `errors` (plural, ver tally inicializado en lib/dependencies.mjs); el
+    // fallback a `error` (singular) es defensivo.
     errors: (t.error || 0) + (t.errors || 0),
     inaccessible: t.inaccessible || 0,
     unknown: t.unknown || 0,

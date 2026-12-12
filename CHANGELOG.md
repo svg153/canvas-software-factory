@@ -166,6 +166,11 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Fixed
 
+- **Comentario rancio del tally en `cmdSyncDeps` (#384)**: el comentario en `runner/sf.mjs`
+  afirmaba que los fallos caen bajo la key ``error`` (singular), pero el tally de
+  ``lib/dependencies.mjs`` inicializa ``errors`` (plural). Comentario corregido para
+  reflejar el campo real; la logica ``(t.error || 0) + (t.errors || 0)`` no cambia.
+
 - **Pestañas sin semántica ARIA (#325)**: `#tabs` y `#docktabs` declaraban `role="tablist"`
   pero sus botones no eran `role="tab"`: un lector de pantalla anunciaba «pestañas» sin
   ninguna, sin estado de selección ni relación con el panel, y el tabset solo era navegable
