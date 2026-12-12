@@ -185,6 +185,15 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Fixed
 
+- **Atribución de anchors de inserciones al final de sección en
+  `changelog-overlap.mjs` (#394)**: `changedOldLinesFromPatch` empujaba las
+  inserciones (+) a la oldLine de la posición de inserción, de modo que una
+  inserción al final de una sección (justo antes del `###` siguiente) se
+  atribuyen al anchor de la sección equivocada (falso negativo informativo en
+  el reporte de solapamiento). Ahora las inserciones se anclan a la línea old
+  precedente (`oldLine - 1`), atribuyéndolas a la sección correcta; cubierto
+  por `tools/test/changelog-overlap.test.mjs`.
+
 - **Placeholder `{{csp-nonce}}` inexistente en la CSP desktop (#385)**: el ADR-0003 y
   `tauri.conf.json` afirmaban que Tauri rellenaba `{{csp-nonce}}` por página en runtime;
   verificado contra la documentación oficial y el código de Tauri v2 que ese placeholder no

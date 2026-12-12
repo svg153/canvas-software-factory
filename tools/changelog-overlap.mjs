@@ -74,7 +74,12 @@ export function changedOldLinesFromPatch(patch) {
     }
     if (!inHunk) continue;
     if (line.startsWith("+")) {
-      changed.push(oldLine); // inserción antes de la oldLine actual
+      // Las inserciones se atribuyen a la línea old PRECEDENTE a la posición de
+      // inserción (oldLine - 1): una inserción al final de una sección (justo
+      // antes del `###` siguiente) debe anclarse a la sección anterior, no al
+      // heading de la siguiente (issue #394). Sin línea anterior (inserción
+      // antes de la línea 1) no hay sección que anclar.
+      if (oldLine >= 2) changed.push(oldLine - 1);
     } else if (line.startsWith("-")) {
       changed.push(oldLine);
       oldLine += 1;
