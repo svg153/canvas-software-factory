@@ -3,7 +3,11 @@
    archivo por familia sirve todos los pesos) bajo sus licencias originales:
    Outfit y Geist: SIL Open Font License 1.1; Geist Mono: OFL 1.1;
    Material Symbols: Apache License 2.0.
-   Subset latin (U+0000-00FF + rangos comunes): cubre el español y los iconos usados. */
+   Subset latin (U+0000-00FF + rangos comunes): cubre el español y los iconos usados.
+   Material Symbols Outlined es un subset (#387): solo los glifos + reglas liga de los
+   24 iconos usados por index.html (~20 KB en vez de ~4 MB). Al añadir un icono nuevo,
+   regenerar el subset con fontTools (Subsetter + inyección de la tabla GSUB/liga,
+   ver PR #387) manteniendo nombre de archivo y ejes variables (wght/FILL/GRAD/opsz). */
 @font-face {
   font-family: "Geist";
   font-style: normal;
