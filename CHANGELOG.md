@@ -17,6 +17,14 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- **Secret scanning bloqueante en CI (#338)**: `tools/check-secrets-diff.mjs` escanea
+  las líneas añadidas del diff del PR usando los `SECRET_PATTERNS` de
+  `runner/lib/state.mjs` (`redactSecrets`, fuente única de patrones) y hace fallar el
+  gate (exit 1, sin `continue-on-error`) con mensaje accionable si detecta credenciales.
+  Gate cableado en `validate.yml` solo para eventos `pull_request` (base ref vía env,
+  `contents: read` heredado). Exentos: `tools/test/**` (secretos fakes legítimos).
+  Self-test incluido: `tools/test/check-secrets-diff.test.mjs` (falso negativo, falso
+  positivo, exención y exit codes del CLI).
 - **Convergencia de auditorías en el canvas (#350/#349)**: ledger `state.audit` con huella
   estable `eje|archivo|línea|regla`, CLI `sf audit record|show|update` (un hallazgo repetido
   devuelve `known` y no genera trabajo nuevo) y panel **Convergencia** en el canvas con

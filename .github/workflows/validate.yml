@@ -49,6 +49,22 @@ jobs:
         run: node tools/audit-deps.mjs --dir com.github.copilot/extensions/software-factory --level high
       - name: Audit gate self-test (injected-high fixture must fail the step)
         run: node --test tools/test/audit-deps.test.mjs
+
+      # Secret scanning bloqueante (#338): escanea las líneas añadidas del
+      # diff del PR con los SECRET_PATTERNS del runner (redactSecrets, fuente
+      # única). Sin continue-on-error: una credencial en el diff rompe el
+      # build. El base ref llega por env (sin interpolar inputs no confiables
+      # en run:); permisos heredados: contents: read, sin elevación.
+      - name: PR diff secret scanning gate (#338)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          git fetch --no-tags origin "$BASE_REF"
+          git diff --unified=0 "FETCH_HEAD...HEAD" > "$RUNNER_TEMP/pr.diff"
+          node tools/check-secrets-diff.mjs --diff-file "$RUNNER_TEMP/pr.diff"
+      - name: Secret scanning gate self-test (#338)
+        run: node --test tools/test/check-secrets-diff.test.mjs
       - name: Install E2E dependencies with npm ci (consume committed lockfiles, #222)
         run: npm ci
 
