@@ -17,6 +17,15 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- **Guard de convergencia y presupuesto decreciente de hallazgos (#349)**: `advance`
+  expone `converged`/`reason`/`budget_remaining` en toda su salida y para la fábrica
+  (`status: done`) cuando el round en curso no aporta hallazgos materiales (P1/P2)
+  nuevos, sin abrir otra ronda de descubrimiento. `init --audit-budget N` fija un
+  override del presupuesto por round; `createIssuesFromDraft` no materializa más
+  issues nuevas que el tope del round (el resto se pospone con nota en `state.notes`).
+  Re-auditar un eje ya cubierto por el ledger exige `--force-audit --reason`
+  (exit 2, sin tocar el estado). `sf status` expone `converged`/`reason`/
+  `budget_remaining` en top-level. Tests: `convergence-guard-349.test.mjs`.
 - **Política de `state.notes` del runner (#362)**: nuevo `runner/lib/notes-policy.mjs`
   con dedupe de entradas `project add failed for #N: ...` idénticas (los reintentos
   del bucle ya no inflan las notas), rotación acotada a las 120 líneas más recientes

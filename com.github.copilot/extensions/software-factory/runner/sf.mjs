@@ -71,6 +71,7 @@ import {
   AUDIT_AXES,
   SEVERITIES,
   auditSummary,
+  coveredAxis,
   recordFinding,
   setFindingStatus,
 } from "./lib/audit.mjs";
@@ -263,9 +264,32 @@ async function cmdInit() {
     );
     process.exit(1);
   }
-  const state = defaultState(repoPath, { repo, project, projectOwner, rounds, harness, model });
+  // #349: override opcional del presupuesto decreciente de hallazgos por round.
+  const budgetRaw = flags("audit-budget");
+  let auditBudget = null;
+  if (budgetRaw !== undefined && budgetRaw !== false) {
+    const parsed = Number(budgetRaw);
+    if (!Number.isInteger(parsed) || parsed <= 0) {
+      console.error(`--audit-budget "${budgetRaw}" debe ser un entero positivo.`);
+      process.exit(1);
+    }
+    auditBudget = parsed;
+  }
+  const state = defaultState(repoPath, {
+    repo,
+    project,
+    projectOwner,
+    rounds,
+    harness,
+    model,
+    auditBudget,
+  });
   await saveState(repoPath, state);
-  await logEvent(repoPath, `init repo=${repo} project=${project} rounds=${rounds}`);
+  await logEvent(
+    repoPath,
+    `init repo=${repo} project=${project} rounds=${rounds}` +
+      (auditBudget ? ` audit budget override ${auditBudget}` : ""),
+  );
   console.log(JSON.stringify({ ok: true, sf: paths(repoPath).root, state: "idle" }, null, 2));
 }
 
@@ -408,8 +432,9 @@ async function cmdAudit() {
       const v = flags(name);
       return typeof v === "string" ? v : undefined;
     };
+    let result;
     try {
-      const result = recordFinding(state.audit, {
+      result = recordFinding(state.audit, {
         axis: value("axis"),
         file: value("file") ?? value("ref"),
         severity: value("severity"),
@@ -417,6 +442,31 @@ async function cmdAudit() {
         issue: value("issue"),
         round: state.round,
       });
+    } catch (e) {
+      console.error(`audit record: ${e.message}`);
+      process.exit(1);
+    }
+    // #349: guard de convergencia — re-auditar un eje ya cubierto solo se
+    // acepta con --force-audit y una justificación explícita (exit 2 para que
+    // el canvas distinga "rechazado por guard" de "error").
+    if (result.status === "new" && coveredAxis(state.audit, value("axis"))) {
+      if (!flags("force-audit")) {
+        console.error(
+          `audit record: el eje "${value("axis")}" ya está cubierto por el ledger. ` +
+            `Si el hallazgo es genuinamente nuevo, repite con --force-audit --reason "<justificación>" (#349).`,
+        );
+        process.exit(2);
+      }
+      const reason = value("reason");
+      if (!reason || !reason.trim()) {
+        console.error(
+          "audit record: --force-audit exige --reason \"<justificación>\" (#349).",
+        );
+        process.exit(2);
+      }
+      await logEvent(repoPath, `force-audit reason="${redactSecrets(reason.trim())}"`);
+    }
+    try {
       state.audit = result.audit;
       await logEvent(repoPath, `audit record ${result.status} ${result.fp}`);
       await saveState(repoPath, state);
@@ -457,7 +507,8 @@ async function cmdAudit() {
 
   console.error(
     "uso: node sf.mjs audit <repo> record --axis <eje> --file <archivo[:línea]> " +
-      "[--severity P1|P2|P3] [--rule <regla>] [--issue N]",
+      "[--severity P1|P2|P3] [--rule <regla>] [--issue N] " +
+      '[--force-audit --reason "<justificación>"]',
   );
   console.error("     node sf.mjs audit <repo> show");
   console.error("     node sf.mjs audit <repo> update --fp <huella> --status fixed|wontfix|known");
@@ -467,6 +518,9 @@ async function cmdAudit() {
 
 async function cmdStatus() {
   const state = need(await loadState(repoPath));
+  // #349: la señal de convergencia se expone también en top-level para que el
+  // canvas y scripts la lean sin hurgar en `audit`.
+  const audit = auditSummary(state);
   const summary = {
     harness: state.harness || "",
     model: state.model || "",
@@ -481,7 +535,11 @@ async function cmdStatus() {
     issues_created: state.issues.length,
     // #350: resumen del ledger de auditoría (convergencia, cobertura por eje,
     // presupuesto de hallazgos nuevos).
-    audit: auditSummary(state),
+    audit,
+    // #349: campos top-level de convergencia y presupuesto restante.
+    converged: audit.converged,
+    reason: audit.reason,
+    budget_remaining: audit.budget.remaining,
     // #175: relaciones no bloqueantes (informativas). Nunca alteran depends_on.
     nonblocking_relations: (state.issues || []).reduce(
       (n, it) => n + (Array.isArray(it.relations) ? it.relations.length : 0),
@@ -760,7 +818,7 @@ async function cmdNext() {
 // disco y NO registra eventos: opera sobre un clon desechable y devuelve una
 // previsualización explícita (incluidas las issues ficticias del draft). Así una
 // simulación no puede dejar la fase `issues` por delante de una ejecución real.
-async function advance(state, { dryRun = isDryRun(), noIntake = false } = {}) {
+async function advancePhase(state, { dryRun = isDryRun(), noIntake = false } = {}) {
   const work = dryRun ? structuredClone(state) : state;
   const preview = {
     dryRun,
@@ -825,6 +883,29 @@ async function advance(state, { dryRun = isDryRun(), noIntake = false } = {}) {
     if (!dryRun) await validateArchitecturePr(work,task,prs[0].number);
   }
   if (work.phase === "review") {
+    // #349: parada por rendimientos decrecientes. Si el ledger no reporta
+    // hallazgos materiales nuevos (P1/P2) en el round en curso, la fábrica
+    // converge aunque queden rounds: no se abre otra ronda de descubrimiento.
+    const convergence = auditSummary(work);
+    if (convergence.converged) {
+      work.status = "done";
+      work.phase = "review";
+      work.converged = true;
+      work.converge_reason = convergence.reason;
+      preview.to = "review";
+      preview.status = "done";
+      preview.converged = true;
+      preview.reason = convergence.reason;
+      preview.budget_remaining = convergence.budget.remaining;
+      if (!dryRun) {
+        await logEvent(
+          work.repo_path,
+          `factory converged tras round ${work.round}: ${convergence.reason}`,
+        );
+        await saveState(work.repo_path, work);
+      }
+      return preview;
+    }
     if (work.round >= work.max_rounds) {
       // round se queda en max_rounds: done no debe dejar una ronda extra visible.
       work.status = "done";
@@ -888,6 +969,25 @@ async function advance(state, { dryRun = isDryRun(), noIntake = false } = {}) {
     // --no-intake lo omite para ejecuciones manuales. En dry-run nunca se llama a gh.
     if (!noIntake) await refreshInventoryOnPhaseEnter(work);
     await saveState(work.repo_path, work);
+  }
+  return preview;
+}
+
+// #349: toda salida de advance (y por extensión el JSON de `next`) expone
+// converged/reason/budget_remaining, derivados del ledger. advancePhase puede
+// fijarlos ya en el caso de parada por convergencia; aquí se completa el resto.
+async function advance(state, opts = {}) {
+  const preview = await advancePhase(state, opts);
+  if (preview.converged === undefined) {
+    // La convergencia se evalúa sobre el round EN CURSO (el del state entrante):
+    // preview.round puede ya ser el siguiente round y falsearía la señal.
+    const summary = auditSummary({
+      ...state,
+      status: preview.status ?? state.status,
+    });
+    preview.converged = summary.converged;
+    preview.reason = summary.reason;
+    preview.budget_remaining = summary.budget.remaining;
   }
   return preview;
 }
@@ -1631,7 +1731,7 @@ async function main() {
     default:
       console.log(`sf.mjs — Software Factory runner
 Comandos:
-  init <repo> --repo owner/repo [--project NNN] [--project-owner owner] [--rounds 3] [--harness copilot|claude|codex|opencode|gemini|vscode] [--model id] [--force]
+  init <repo> --repo owner/repo [--project NNN] [--project-owner owner] [--rounds 3] [--audit-budget N] [--harness copilot|claude|codex|opencode|gemini|vscode] [--model id] [--force]
       (sin --force no toca un estado existente; reiniciar es decision explicita)
   idea <repo> "texto"  (guarda una idea del usuario como semilla; la proxima fase plan
       la descompone en 1+ issues origin:user que pasan por grill/issues/implement igual
@@ -1644,10 +1744,13 @@ Comandos:
       continuar un repo "a medias" y NO recrear issues existentes; para adoptar una issue
       abierta ya creada, pon su number real en el draft y issues la registra sin crear otra)
   audit <repo> [show] | record --axis <eje> --file <archivo[:línea]> [--severity P1|P2|P3]
-      [--rule <regla>] [--issue N] | update --fp <huella> --status fixed|wontfix|known
+      [--rule <regla>] [--issue N] [--force-audit --reason "<justificación>"]
+      | update --fp <huella> --status fixed|wontfix|known
       (ledger de auditoría: huella estable eje|archivo|línea|regla. Un hallazgo ya
       registrado se devuelve como "known" y no debe generar una issue nueva; el canvas
-      muestra cobertura por eje, presupuesto decreciente y señal de convergencia)
+      muestra cobertura por eje, presupuesto decreciente y señal de convergencia.
+      #349: re-auditar un eje ya cubierto exige --force-audit --reason; advance
+      converge cuando no hay hallazgos materiales (P1/P2) nuevos en el round)
   start|pause|status|next <repo>
       (next/advance refrescan el inventory automaticamente al entrar en cada fase (#267);
        --no-intake omite ese refresh para ejecuciones manuales)

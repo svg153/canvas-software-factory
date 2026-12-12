@@ -30,6 +30,23 @@ export function budgetForRound(round) {
   return Math.max(2, Math.ceil(12 / 2 ** (r - 1)));
 }
 
+// #349: presupuesto de hallazgos del state. Si `audit_budget` (init
+// --audit-budget) es un entero positivo manda como override; si no, la curva
+// decreciente del round.
+export function budgetForState(state = {}) {
+  const override = Number(state?.audit_budget);
+  if (Number.isInteger(override) && override > 0) return override;
+  return budgetForRound(Math.max(1, Number(state?.round) || 1));
+}
+
+// #349: ¿el ledger ya cubre este eje (algún hallazgo registrado)? El guard de
+// re-auditoría exige justificación cuando se re-abre un eje ya cubierto.
+export function coveredAxis(audit, axis) {
+  const current = normalizeAudit(audit);
+  const target = norm(axis);
+  return current.findings.some((f) => norm(f.axis) === target);
+}
+
 export function emptyAudit() {
   return { schema: AUDIT_SCHEMA, axes: {}, findings: [] };
 }
@@ -192,7 +209,8 @@ export function auditSummary(state = {}) {
   const thisRound = audit.findings.filter((f) => f.round === round);
   const newThisRound = thisRound.filter((f) => f.status === "new");
   const material = newThisRound.filter((f) => f.severity === "P1" || f.severity === "P2");
-  const budgetTotal = budgetForRound(round);
+  // #349: el resumen respeta el override `audit_budget` del state.
+  const budgetTotal = budgetForState(state);
   const budgetUsed = newThisRound.length;
   const budgetRemaining = Math.max(0, budgetTotal - budgetUsed);
   const exhausted = budgetRemaining === 0;

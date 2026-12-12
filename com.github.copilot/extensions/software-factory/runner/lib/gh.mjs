@@ -15,7 +15,7 @@ import {
   parseParentNumber,
 } from "./sub-issues.mjs";
 import { syncNativeDependencies, dependenciesSupported } from "./dependencies.mjs";
-import { normalizeAudit, recordFinding, setFindingStatus } from "./audit.mjs";
+import { budgetForState, normalizeAudit, recordFinding, setFindingStatus } from "./audit.mjs";
 import {
   graphFirstIssueTypesEnabled,
   discoverIssueTypes,
@@ -849,6 +849,21 @@ export async function createIssuesFromDraft(
   const addNote = (m) => {
     state.notes = (state.notes || "") + `\n${m}`;
   };
+  // #349: presupuesto decreciente de hallazgos. No se materializan más issues
+  // nuevas que budget del round (override `init --audit-budget` o la curva
+  // automática). Las creaciones/adiciones de ESTA pasada cuentan vía created.length;
+  // los hallazgos del CLI (`audit record`) de este round cuentan si no llevan
+  // issue ligada (las que registra esta pasada ya la llevan: sin doble conteo).
+  // El modo contract de arquitectura emite exactamente una issue ligada al
+  // contrato: no se capéa.
+  const budgetTotal = budgetForState(state);
+  const newFindingsThisRound = () => {
+    const recorded = normalizeAudit(state.audit).findings.filter(
+      (f) => f.status === "new" && f.round === state.round && f.issue == null,
+    ).length;
+    return recorded + created.length;
+  };
+  let budgetSkipped = 0;
   // Enlaces de jerarquía declarados pero imposibles (parent_id desconocido o ciclo):
   // se anotan y se materializan sin enlazar, sin abortar la fase.
   for (const pr of problems) {
@@ -907,6 +922,15 @@ export async function createIssuesFromDraft(
       continue;
     }
     if (probe) seenFps.add(probe.fp);
+    // #349: presupuesto agotado → el resto del draft espera al siguiente round.
+    if (!architectureDigest && newFindingsThisRound() >= budgetTotal) {
+      budgetSkipped += 1;
+      addNote(
+        `presupuesto de hallazgos agotado (${budgetTotal} este round, #349): ` +
+          `"${it.title}" se pospone al siguiente round`,
+      );
+      continue;
+    }
     // Adopción de trabajo YA abierto: si el ítem del draft trae un `number` real, NO se
     // crea (existiría duplicado); se registra en state.issues para que `implement` lo
     // tome como tarea y se añada al Project. Así la fábrica continúa un repo "a medias".
@@ -1099,6 +1123,12 @@ export async function createIssuesFromDraft(
   }
   created.hierarchy = hierarchy;
   created.ledger = ledger;
+  // #349: trazabilidad del tope aplicado en esta pasada.
+  created.budget = {
+    total: budgetTotal,
+    applied: !architectureDigest,
+    skipped: budgetSkipped,
+  };
   return created;
 }
 
