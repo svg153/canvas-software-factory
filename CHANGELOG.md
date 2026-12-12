@@ -166,6 +166,15 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Fixed
 
+- **Placeholder `{{csp-nonce}}` inexistente en la CSP desktop (#385)**: el ADR-0003 y
+  `tauri.conf.json` afirmaban que Tauri rellenaba `{{csp-nonce}}` por página en runtime;
+  verificado contra la documentación oficial y el código de Tauri v2 que ese placeholder no
+  existe (el mecanismo real —hashes y tokens `__TAURI_SCRIPT_NONCE__` inyectados en
+  build-time, nonces aleatorios añadidos a la CSP servida en runtime por asset— no requiere
+  placeholders en la CSP del usuario). Se elimina el nonce literal inerte de `script-src`,
+  se corrige la redacción del ADR con fuentes citadas y se blinda la regresión en
+  `desktop/test/desktop.test.mjs`.
+
 - **Comentario rancio del tally en `cmdSyncDeps` (#384)**: el comentario en `runner/sf.mjs`
   afirmaba que los fallos caen bajo la key ``error`` (singular), pero el tally de
   ``lib/dependencies.mjs`` inicializa ``errors`` (plural). Comentario corregido para
