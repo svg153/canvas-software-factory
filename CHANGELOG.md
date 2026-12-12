@@ -523,6 +523,17 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Tests
 
+- **E2E del flujo de tickets de `/events` (#396)**: nuevo
+  `runner/test/events-ticket-e2e.test.mjs` que levanta el servidor real
+  (`node server.mjs` como proceso hijo) y cubre el ciclo completo de tickets:
+  emisión sin token → 401, emisión con `x-sf-token` → ticket, consumo SSE con
+  ticket válido → 200 + estado inicial, ticket inválido → 401 (sin fallback al
+  `?token=` retirado en #395) y ticket expirado → 401. Para probar la
+  expiración sin esperar 15 min, `server.mjs` y `parseServerArgs` aceptan
+  `--ticket-ttl-ms <ms>` (entero positivo, solo para acortar; default intacto)
+  cableado a `createFactoryService`/`createFactoryServer`. Sin credenciales
+  reales de GitHub.
+
 - **Concurrencia y caché de la evidencia de entrega (#331)**: `runner/test/pool.test.mjs` fija
   el contrato de `mapPool` (orden preservado, tope de concurrencia alcanzado y nunca superado,
   lista vacía, límite inválido, propagación de errores). En `delivery.test.mjs`: el TTL

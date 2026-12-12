@@ -1776,7 +1776,7 @@ Comandos:
       siguiente work order. --json devuelve el manifiesto; por defecto el texto listo
       para pegar como bootstrap de una sesion nueva tras un handoff. No re-audita los
       ejes ya cubiertos por el ledger y no escribe estado ni llama a gh)
-  serve <repo> [--port N] [--allow-repo <ruta>]  (panel web standalone, alias de runner/server.mjs)
+  serve <repo> [--port N] [--allow-repo <ruta>] [--ticket-ttl-ms N]  (panel web standalone, alias de runner/server.mjs)
   complete <repo> <taskId> [--fail|--force] [--attempt TOKEN] [--claim-key KEY]
       (done exige informe no vacio en result_file; --force es la alternativa explicita.
        En auditorías — fase discover/review o tarea con eje (meta.axis o label
