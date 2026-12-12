@@ -72,6 +72,12 @@ export function defaultState(repoPath, opts = {}) {
     // Ledger de auditoría (#350): huellas de hallazgos ya vistos + presupuesto y
     // señal de convergencia. Lo alimenta `sf audit record`; la UI solo lo lee.
     audit: emptyAudit(),
+    // #349: override del presupuesto de hallazgos por round (init --audit-budget);
+    // null = curva decreciente automática. converged/converge_reason los fija
+    // `advance` cuando la fábrica para por rendimientos decrecientes.
+    audit_budget: opts.auditBudget ?? null,
+    converged: false,
+    converge_reason: null,
     updated_at: nowIso(),
   };
 }
