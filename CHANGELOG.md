@@ -371,6 +371,15 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Security
 
+- **Retiro del fallback `?token=` deprecado en `GET /events` (#395)**: tras el
+  periodo de gracia, `/events` ya no acepta el token de instancia en la query
+  string (riesgo: token en historial/logs/Referer). `GET /events?token=<valido>`
+  responde `401` `sf_csrf_token_invalido`; la vía recomendada sigue siendo
+  `POST /events-ticket` + `?ticket=`, y el header `x-sf-token` para el resto de
+  rutas. Test de regresión actualizado para afirmar el 401
+  (`regressions.test.mjs`); docs (`docs/api.md`, `docs/troubleshooting.md`)
+  actualizados.
+
 - **CSP del canvas sin `style-src 'unsafe-inline'` (#386)**: se elimina la última
   excepción de `'unsafe-inline'` documentada en #188/#375. El HTML servido por el
   canvas (`index.html`) ya no tiene atributos `style=""` ni bloques `<style>`

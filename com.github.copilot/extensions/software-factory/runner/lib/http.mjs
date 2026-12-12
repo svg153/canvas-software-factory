@@ -8,8 +8,8 @@ import { deriveBoard, graphLayout, mergeOrder } from "./graph.mjs";
 // tras validar Host/Origin) y lo envía en `x-sf-token` en /state, /events y POST.
 // #381: EventSource no puede enviar cabeceras, así que el canvas autentica /events con un
 // ticket de corta vida emitido por POST /events-ticket (cabecera x-sf-token). El token de
-// instancia ya no viaja en query strings del canvas; ?token= en /events queda como
-// fallback deprecado para clientes antiguos.
+// instancia ya no viaja en query strings del canvas; #395: el fallback deprecado
+// ?token= en /events fue retirado — GET /events?token= responde 401.
 export const ACTION_TOKEN_HEADER = "x-sf-token";
 const LOOPBACK_HOSTS = ["127.0.0.1", "localhost", "[::1]"];
 
@@ -209,17 +209,14 @@ export function createFactoryServer({
       if (needsToken) {
         if (path === "/events" && requestUrl.searchParams.has("ticket")) {
           // #381: vía preferida del canvas. Si se envía ?ticket= este es la única
-          // credencial aceptada (un ticket inválido no cae al fallback de token).
+          // credencial aceptada (un ticket inválido responde 401 sin otra vía).
           if (!consumeEventTicket(requestUrl.searchParams.get("ticket")))
             return deny(res, 401, "sf_csrf_token_invalido");
         } else {
-          // Fallback deprecado: ?token= sigue existiendo para clientes antiguos
-          // (EventSource no puede enviar cabeceras). Riesgo: el token queda en
-          // historial/logs locales; solo localhost con Host/Origin validados.
-          // El canvas ya no lo usa (pide un ticket en POST /events-ticket).
-          const supplied =
-            req.headers[ACTION_TOKEN_HEADER] ??
-            (path === "/events" ? requestUrl.searchParams.get("token") : undefined);
+          // #395: el fallback deprecado ?token= en /events fue retirado (periodo de
+          // gracia concluido). Las rutas de estado aceptan solo la cabecera
+          // x-sf-token; /events también ?ticket= (rama superior).
+          const supplied = req.headers[ACTION_TOKEN_HEADER];
           if (!tokenOk(supplied))
             return deny(res, path === "/action" ? 403 : 401, "sf_csrf_token_invalido");
         }
