@@ -17,6 +17,26 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- **Projections: shared extraction cache vs native MCP benchmark (#418)**:
+  nueva librería pura `runner/lib/projection-cache.mjs` (sin red/CLI/trust/secrets) con
+  claves SHA-256 ligadas a SHAs exactos de repo, digest de definición/extractor, versión
+  pinneada del CLI y config relevante; validación fail-closed que rechaza payloads con
+  aspecto de secreto (`ghp_`, `github_pat_`, `sk-`, `AKIA…`, bloques de clave privada,
+  `access_token`/`api_key`/`password`, `Bearer …`); escritura atómica (temp + rename),
+  límites (256 KB/entrada, 200 entradas/directorio), TTL explícito (24 h por defecto) y
+  `probeNativeCache` de solo lectura que reporta procedencia `described`/`unknown` sin
+  jamais inventar resultados. `tools/projections-cache-compare.mjs` añade el harness de
+  comparación en la misma tarea: Path A `shared-cache` (lookup ligado a clave; sólo
+  resultados conclusivos se cachean) vs Path B `native-mcp` (extracción fresca con el CLI
+  pinneado); allowlist de binarios de solo lectura (`projections`, `gh-projections`, `git`;
+  `gh` restringido a lecturas GET), `--stub` offline reproducible con fixtures, métricas de
+  wall time, hit/stale/failure rates y bytes de contexto, telemetría de tokens/coste sólo si
+  el fixture la provee (si falta: `null`/`unknown`, nunca cero), artefacto acotado
+  `projections-cache-compare/v1` (≤1 MB) y exit 3 cuando la evidencia es incompleta.
+  Advisory only: jamás autoridad de merge. Docs:
+  `docs/projections-cache-benchmark.md`. Tests:
+  `runner/test/issue-418.test.mjs` (claves, TTL, pruning, secretos rechazados, escritura
+  atómica, allowlist, stub end-to-end, exit 3 por evidencia incompleta).
 - **Projections: ciclo de vida del artefacto y publicación reviewer-first (#415)**:
   nueva librería pura `runner/lib/projection-lifecycle.mjs` (sin red/CLI/DOM) con
   `evaluateArtifactLifecycle` (evidencia ligada a par SHA inmutable; estados
