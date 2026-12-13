@@ -1,0 +1,98 @@
+name: Projections 0.5 compatibility canary
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/projections-050-canary.yml'
+permissions:
+  contents: read
+jobs:
+  canary:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Produce native 0.5.0 artifact without trust
+        id: project
+        uses: githubnext/projections@cad59273e0d78e465035c1435d7c6c5ab4921b46
+        with:
+          version: v0.5.0
+          trust: false
+          enforce: false
+          fail-on-error: false
+          artifact-name: projections-050-canary
+          retention-days: 30
+      - name: Verify native manifest and compare builtin topology against 0.4.0
+        env:
+          MANIFEST: ${{ steps.project.outputs.manifest }}
+          CLI_VERSION: ${{ steps.project.outputs.cli-version }}
+        run: |
+          set -euo pipefail
+          test "$CLI_VERSION" = "projections 0.5.0"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          O="$RUNNER_TEMP/projections-050-evidence"
+          mkdir -p "$O"
+          curl -fsSL --retry 2 -o "$RUNNER_TEMP/projections040" https://github.com/githubnext/projections/releases/download/v0.4.0/gh-projections-linux-amd64
+          echo "328d70361bf13367f77cb3648076d1244d6d60a5a9f15bf6b5e376d31247927b  $RUNNER_TEMP/projections040" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/projections040"
+          for id in factory-ci factory-pilot-ci; do
+            "$RUNNER_TEMP/projections040" show "$GITHUB_SHA" -p "$id" --no-cache --output "$O/$id-040.json"
+          done
+          python - "$O" <<'PY'
+          import hashlib, json, os, pathlib, sys
+          out = pathlib.Path(sys.argv[1])
+          manifest_path = pathlib.Path(os.environ["MANIFEST"])
+          manifest = json.loads(manifest_path.read_bytes())
+          assert manifest["format"] == "projections.artifact" and manifest["version"] == 0
+          assert manifest["producer"]["cli"] == "projections 0.5.0"
+          assert manifest["trust"] is False
+          assert manifest["subject"]["revision"] == os.environ["GITHUB_SHA"]
+          result = {"subject": manifest["subject"], "cli": manifest["producer"]["cli"],
+                    "manifestSha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
+                    "projections": [], "topology": []}
+          def topology(d):
+              g = d["extraction"]
+              assert g["presence"] == "present"
+              return sorted((e["id"],e["kind"]) for e in g["entities"]), sorted((r["id"],r["kind"],r["from"],r["to"]) for r in g["relationships"])
+          for p in manifest["projections"]:
+              result["projections"].append({"id": p["id"], "status": p["status"]})
+          for name in ("factory-ci", "factory-pilot-ci"):
+              item = next(p for p in manifest["projections"] if p["id"] == name)
+              assert item["status"] == "extracted" and item["path"] == f"projections/{name}.json"
+              data = (manifest_path.parent / item["path"]).read_bytes()
+              assert hashlib.sha256(data).hexdigest() == item["sha256"]
+              new = json.loads(data)
+              old = json.loads((out / f"{name}-040.json").read_bytes())
+              for d in (old,new):
+                  assert d["format"] == "projections.extraction"
+                  assert d["provenance"]["revision"]["commit"] == os.environ["GITHUB_SHA"]
+              a,b = topology(old), topology(new)
+              result["topology"].append({"id": name, "sameTopology": a == b,
+                  "oldEntities":len(a[0]),"newEntities":len(b[0]),
+                  "oldRelationships":len(a[1]),"newRelationships":len(b[1]),
+                  "oldDigest":old["digest"],"newDigest":new["digest"],
+                  "extractor":new["provenance"].get("extractor"),
+                  "configuration":new["provenance"].get("configuration")})
+              (out / f"{name}-050.json").write_bytes(data)
+          (out / "receipt.json").write_text(json.dumps(result, indent=2)+"\n")
+          print(json.dumps(result, indent=2))
+          assert all(p["sameTopology"] for p in result["topology"]), "Version topology difference needs review"
+          PY
+      - name: Inspect folder migration without modifying the checkout
+        run: |
+          set -euo pipefail
+          # v0.5.0's pinned action installs this path (not a stable public output).
+          P="$RUNNER_TEMP/projections-cli/bin/projections"
+          test "$("$P" --version)" = "projections 0.5.0"
+          before="$(git status --porcelain)"
+          "$P" migrate --dry-run | tee "$RUNNER_TEMP/projections-050-evidence/migrate-dry-run.txt"
+          test "$(git status --porcelain)" = "$before"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: projections-050-compatibility-evidence
+          path: ${{ runner.temp }}/projections-050-evidence/
+          retention-days: 30
+          if-no-files-found: warn
