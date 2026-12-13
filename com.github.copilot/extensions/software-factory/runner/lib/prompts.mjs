@@ -85,7 +85,9 @@ ${invBlock}
 ${RESULTS_NOTE(state, task)}`;
 }
 
-const architecturePlanNote = state => architectureEnabled(state) ? `\nARCHITECTURE: escribe ${architecturePaths(state).target} como JSON con projection (ID de una proyección estática existente), base (SHA exacto del checkout) y target (extracción graph/v0, dag/v0 o architecture/v0, protocolVersion 0, presence present, entities y relationships). Describe solo la topología objetivo de UNA PR del round. No firmes ni modifiques una aprobación. Si no puedes modelar el cambio, repórtalo.\n` : "";
+// La orden de trabajo exige un projection ID pero el repo destino puede no definir
+// ninguno: sin ruta de descubrimiento el agente falla en cerrado (Phase E demo).
+const architecturePlanNote = state => architectureEnabled(state) ? `\nARCHITECTURE: escribe ${architecturePaths(state).target} como JSON con projection (ID de una proyección aplicable en la revisión base: descúbrelas con \`projections list <base>\` —definiciones del repo más los defaults integrados— y \`projections extractor list\` —extractores integrados del CLI fijado—, y verifica el ID elegido con \`projections show <base> -p <id> --definition-revision <base> --json --no-cache\`, exigiendo presence present y esquema graph/v0, dag/v0 o architecture/v0), base (SHA exacto del checkout) y target (extracción graph/v0, dag/v0 o architecture/v0, protocolVersion 0, presence present, entities y relationships). Describe solo la topología objetivo de UNA PR del round. No firmes ni modifiques una aprobación. Si no puedes modelar el cambio, repórtalo.\n` : "";
 
 export function planPrompt(state, task) {
   const p = paths(state.repo_path);
