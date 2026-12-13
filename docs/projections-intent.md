@@ -61,12 +61,21 @@ computed at runtime, never hardcoded.
 
 ## Future extensions (out of scope for #416)
 
-- **Live phase wiring:** connect `discoverCandidates` to real round history from
-  `state.json` and drive Grill from the phase prompt, once the runner gains a
-  dedicated adapter (tracked in `docs/projections-runner.md` → Next steps).
-- **Signing integration:** bind `planDigest` into the signed architecture contract
-  flow (`architecture.mjs`, #424/#425/#427) so the contract carries the approved
-  intent digest alongside the draft digest.
+- **Live phase wiring:** delivered in #453. `discoverIntentCandidates` derives
+  bounded advisory candidates from the real `state.projections` round history
+  (source `state.json:projections`, never auto-selected), and the phase prompts
+  carry the approved intent through Discover (`discoveryIntentNote`), Grill
+  (`--intent-digest` sealing instruction) and Review (revision distinctions).
+- **Signing integration:** delivered in #453. The signed architecture contract
+  accepts an optional `intentDigest` field (`sf.mjs architecture prepare
+  --intent-digest <planDigest>`); contracts signed before #453 keep verifying
+  because the field is absent-optional. The runner still never derives or signs
+  an intent approval on its own — owner approval stays external.
+- **Revision distinctions:** delivered in #453. `reviewArchitecture` now reports
+  a `revisions` block distinguishing the contract base/HEAD, the CI-tested
+  integration commit (`merge_commit_sha`) and its first parent, plus
+  per-definition/per-extraction digests and expected vs observed comparisons
+  (`revisionDistinctions`, advisory only).
 - **Live human sign-off:** a real owner approval captured in an isolated
   authenticated environment (never inside this pure module).
 - **Approved planned extraction and cache provenance:** native planned extraction

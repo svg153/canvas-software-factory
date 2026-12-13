@@ -146,17 +146,26 @@ function checkContract(c,state) {
       !REPO.test(c.repo) || !SHA.test(c.base || "") || !ID.test(c.projection || "") ||
       c.cli !== "0.4.0" || c.scope !== "single-pr-topology" ||
       !DIGEST.test(c.planDigest || "") || !DIGEST.test(c.draftDigest || "") ||
-      !DIGEST.test(c.baselineDigest || "") || !/^sha256:[a-f0-9]{64}$/.test(c.definitionDigest || "")) {
+      !DIGEST.test(c.baselineDigest || "") || !/^sha256:[a-f0-9]{64}$/.test(c.definitionDigest || "") ||
+      // #453: optional approved-intent digest (sf-structural-intent-plan/v1,
+      // computed by projection-intent planDigest). Absent in contracts sealed
+      // before #453, which keep verifying unchanged; present only as 64-hex.
+      (c.intentDigest !== undefined && !DIGEST.test(c.intentDigest))) {
     fail("Contract does not bind this repository and round");
   }
   topology(c.target);
   return c;
 }
 
-export async function prepareArchitecture(state,{run=command}={}) {
+export async function prepareArchitecture(state,{run=command,intentDigest=null}={}) {
   if (!architectureEnabled(state) || state.phase !== "grill") fail("Enable architecture mode and finish Grill first");
   const grill = (state.tasks || []).filter(t => t.round === state.round && t.phase === "grill");
   if (!grill.length || grill.some(t => t.status !== "done")) fail("Grill must complete successfully before sealing");
+  // #453: the approved intent digest is supplied by the caller from the plan
+  // approved in Grill (projection-intent planDigest over sf-structural-intent-plan/v1,
+  // checked by grillIntent). This module never derives or signs an intent: it only
+  // binds the supplied digest into the payload, keeping one approval mechanism.
+  if (intentDigest !== null && intentDigest !== undefined && !DIGEST.test(intentDigest)) fail("Invalid approved intent digest");
   await assertStateDirectory(state);
   const files = architecturePaths(state);
   const p = paths(state.repo_path);
@@ -174,6 +183,7 @@ export async function prepareArchitecture(state,{run=command}={}) {
     cli:"0.4.0", scope:"single-pr-topology", projection:request.projection,
     definitionDigest:baseline.definitionDigest, baselineDigest:baseline.extractionDigest,
     planDigest:sha(planBytes), draftDigest:sha(draftBytes), target,
+    ...(intentDigest!==null&&intentDigest!==undefined?{intentDigest}:{}),
   },state);
   const bytes = Buffer.from(JSON.stringify(contract,null,2)+"\n");
   // Exclusive creation: never silently replace the signing payload.
@@ -264,6 +274,37 @@ export async function validateArchitecturePr(state,task,number,{keyPath=process.
   return {number,head:pr.head.sha,digest:b.digest};
 }
 
+// #453: explicit distinctions between the revisions the signed contract binds and
+// the revisions the review actually observed. Pure: no I/O, no trust, no network.
+// Each field names its exact revision so no consumer confuses the signed base/HEAD
+// with the CI-tested integration commit or its first parent. The CI test verdict
+// for the integration commit is external evidence (GitHub Actions on the PR merge
+// ref); it is referenced, never fabricated here (advisoryOnly).
+export function revisionDistinctions({ contractBase, contractHead, integrationCommit = null, integrationFirstParent = null,
+  definitions = {}, extractions = {}, expected = null, observed = null } = {}) {
+  if (!SHA.test(contractBase || "") || !SHA.test(contractHead || "")) fail("Distinctions require exact 40-hex contract base and head");
+  if (integrationCommit !== null && !SHA.test(integrationCommit)) fail("Integration commit must be null or an exact 40-hex SHA");
+  if (integrationFirstParent !== null && !SHA.test(integrationFirstParent)) fail("Integration first parent must be null or an exact 40-hex SHA");
+  for (const [where, value] of [["definitions.contract", definitions.contract], ["definitions.baseline", definitions.baseline], ["definitions.built", definitions.built]]) {
+    if (!/^sha256:[a-f0-9]{64}$/.test(value || "")) fail("Invalid " + where);
+  }
+  for (const [where, value] of [["extractions.contractBaseline", extractions.contractBaseline], ["extractions.baseline", extractions.baseline], ["extractions.built", extractions.built]]) {
+    if (!DIGEST.test(value || "")) fail("Invalid " + where);
+  }
+  for (const [where, delta] of [["expected", expected], ["observed", observed]]) {
+    if (!delta || typeof delta.status !== "string" || !Number.isSafeInteger(delta.count)) fail("Invalid " + where + " comparison");
+  }
+  return {
+    contract: { base: contractBase, head: contractHead },
+    integration: { commit: integrationCommit, firstParent: integrationFirstParent },
+    definitions: { contract: definitions.contract, baseline: definitions.baseline, built: definitions.built },
+    extractions: { contractBaseline: extractions.contractBaseline, baseline: extractions.baseline, built: extractions.built },
+    expected: { status: expected.status, count: expected.count },
+    observed: { status: observed.status, count: observed.count },
+    policy: "advisory: the contract base/HEAD and the CI-tested integration commit (with its first parent) are distinct revisions; CI verdicts and human approval remain external evidence.",
+  };
+}
+
 export async function reviewArchitecture(state,{keyPath=process.env.SF_ARCHITECTURE_PUBLIC_KEY,run=command,runGh=gh}={}) {
   const result = { round:state.round, advisoryOnly:true, scope:"single-pr-topology", status:"incomplete" };
   try {
@@ -299,7 +340,25 @@ export async function reviewArchitecture(state,{keyPath=process.env.SF_ARCHITECT
     if (final.head!==result.head) return {...result,reason:"PR changed during review"};
     const confirmed=await readApprovedArchitecture(state,{keyPath,checkInputs:true});
     if (confirmed.digest!==digest || sha(await boundedRead(paths(state.repo_path).plan))!==c.planDigest) return {...result,reason:"contract or plan changed during review"};
-    return {...result,...compareTopology(c.target,built.graph),builtDigest:built.extractionDigest,limitations:built.limitations};
+    // #453: distinguish exact revisions. The signed contract binds base/head;
+    // GitHub's merge_commit_sha is the exact commit CI tested on the PR merge
+    // ref; its first parent is the base-side tip. Integration evidence stays
+    // advisory: the CI verdict and human approval are external, never asserted here.
+    const integrationCommit=SHA.test(String(meta.merge_commit_sha || "")) ? meta.merge_commit_sha : null;
+    let integrationFirstParent=null;
+    if (integrationCommit) {
+      try {
+        const firstParent=await run("git",["rev-parse",integrationCommit+"^1"],state.repo_path);
+        if (SHA.test(firstParent.trim())) integrationFirstParent=firstParent.trim();
+      } catch { integrationFirstParent=null; }
+    }
+    return {...result,...compareTopology(c.target,built.graph),builtDigest:built.extractionDigest,limitations:built.limitations,
+      revisions:revisionDistinctions({
+        contractBase:c.base, contractHead:result.head, integrationCommit, integrationFirstParent,
+        definitions:{contract:c.definitionDigest,baseline:baseline.definitionDigest,built:built.definitionDigest},
+        extractions:{contractBaseline:c.baselineDigest,baseline:baseline.extractionDigest,built:built.extractionDigest},
+        expected:compareTopology(baseline.graph,c.target), observed:compareTopology(baseline.graph,built.graph),
+      })};
   } catch { return {...result,reason:"signed contract or exact extraction unavailable"}; }
 }
 
@@ -315,6 +374,7 @@ export async function inspectArchitecture(state,{keyPath=process.env.SF_ARCHITEC
     result.digest=sha(bytes);
     result.base=c.base;
     result.projection=c.projection;
+    if (c.intentDigest!==undefined) result.intentDigest=c.intentDigest;
     const p=paths(state.repo_path);
     // Inspect exact bytes; redact presentation only. The operator must compare
     // the digest with the original payload in the trusted signing context.

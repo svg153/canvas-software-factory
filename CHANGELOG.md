@@ -50,6 +50,25 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
   structural-review-lab fixtures and historical 0.4.0/0.5.0 evidence keep their
   original pins because contracts bind tool version and digests.
 
+- **Reconciliación del contrato arquitectónico con la intención aprobada (#453 Fase D)**:
+  el contrato firmado `sf-architecture-contract/v1` acepta ahora el campo opcional
+  `intentDigest` (digest de la intención estructural aprobada en Grill,
+  `sf-structural-intent-plan/v1`), cableado vía `sf.mjs architecture prepare
+  --intent-digest <planDigest>` o `SF_ARCHITECTURE_INTENT_DIGEST`. Retrocompatible:
+  los contratos ya firmados sin `intentDigest` siguen verificando (campo
+  ausente-legal; presente debe ser sha256 de 64 hex). El runner nunca deriva ni
+  firma la aprobación de intención: sigue siendo externa y del owner (#427 intacto).
+  `projection-intent.mjs` estrena `discoverIntentCandidates`, que deriva candidatos
+  advisory acotados del historial real de rounds en `state.json`
+  (`state.projections`, fuente `state.json:projections`, nunca auto-seleccionados),
+  y los prompts de fase llevan la intención aprobada: Discover lista los candidatos
+  con su procedencia, Grill instruye sellar el contrato con `--intent-digest`
+  exigiendo re-aprobación si la intención cambia, y Review reporta las distinciones
+  de revisiones. `architecture.mjs` estrena `revisionDistinctions` y el bloque
+  `revisions` en `reviewArchitecture`: contrato base/HEAD ≠ commit de integración
+  probado por CI (`merge_commit_sha`) ≠ su primer padre, digest de cada definición
+  y extracción, y comparaciones esperado vs observado, todo advisory. Tests:
+  `runner/test/issue-453.test.mjs` (6 casos).
 - **Benchmark reproducible de architecture-review y corpus de evidencia (#419)**:
   nueva suite pública de fixtures deterministas en `experiments/architecture-benchmark/`
   (`corpus.mjs` + `run.mjs` + `demo.mjs`): corpus Git de 10 commits (`c0`–`c9`) con

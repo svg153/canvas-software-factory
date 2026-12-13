@@ -1636,7 +1636,10 @@ async function cmdArchitecture() {
     return;
   }
   if (operation === "prepare") {
-    console.log(JSON.stringify(await prepareArchitecture(state),null,2));
+    // #453: optional approved-intent digest (planDigest of the intent plan
+    // approved in Grill). Supplied by the caller; never derived or signed here.
+    const intentDigest = flags("intent-digest") || process.env.SF_ARCHITECTURE_INTENT_DIGEST || null;
+    console.log(JSON.stringify(await prepareArchitecture(state, intentDigest ? {intentDigest} : {}),null,2));
     return;
   }
   if (operation === "status") {
