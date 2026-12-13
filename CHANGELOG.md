@@ -314,6 +314,24 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Changed
 
+- **Layout por carpeta de Projections v0.5.0, lado factory (FASE A de #453)**: las
+  definitions del repo factory se migran del layout plano
+  (`.github/projections/<id>.json`) al layout por carpeta de Projections 0.5.0
+  (`.github/projections/<id>/projection.json`, con `rules.yaml` junto a la
+  definition) mediante `projections migrate` del CLI v0.5.0 (digest-pinned;
+  checksums verificados contra la release oficial `v0.5.0`). El pack
+  `factory-core@0.2.0` actualiza solo sus rutas `source`; los `target` instalados
+  y sus sha256 siguen planos y legibles por el CLI 0.4.0 que declara
+  `compatibleCli` (bytes idénticos, misma versión de pack). El workflow del pilot
+  pinnea el CLI v0.5.0 (`10a70abe…dd6c1`) y su sweep usa los candidatos por
+  defecto (`explore --sweep`, que en 0.5.0 explora candidatos por extractor en vez
+  de `-p <id>`); `structural-review-lab` añade el mismo CLI v0.5.0 pinneado para
+  la comparativa histórica contra las definitions del repo y mantiene 0.4.0 en sus
+  fixtures reproducibles. Los contratos Ed25519 firmados
+  (`sf-architecture-contract/v1`, gate `projections 0.4.0` del runner sobre repos
+  destino) y las evidencias históricas 0.4.0 quedan intactos; no se ejecutó
+  `enforce --record` ni se re-registró ninguna excepción.
+
 - **Docs: cierre del epic #352 (convergencia de auditorías)**: `docs/audit-convergence.md`
   marca los criterios del epic como cubiertos con referencia a los PRs ya mergeados
   (#366 ledger #350, #433 guard de convergencia #349, #363 contrato por eje #348,
@@ -376,6 +394,20 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
   in flight and init validates the `owner/repo` format. DOM ids and action payloads unchanged.
 
 ### Fixed
+
+- **Check `reproducible` del structural-review-lab y gate de secrets #338
+  bloqueaban la CI sobre el layout por carpeta (seguimiento de #453)**: el
+  adapter advisory (`runner/lib/projections.mjs`) ahora detecta el layout del
+  checkout (`detectProjectionLayout`) y pinnea el CLI que le corresponde
+  (folder ⇒ 0.5.0 vía `gh-projections-050`, flat ⇒ 0.4.0), fail-closed si el
+  CLI pinneado no está; el default de producción sigue en 0.4.0 (contrato
+  Ed25519 firmado y política advisory intactos). Cubierto por 3 tests nuevos en
+  `runner/test/projections.test.mjs`. Además, el job `test` de `validate.yml`
+  pasa a `fetch-depth: 0`: con el clon shallow por defecto el gate bloqueante
+  de secret scanning (#338) no encontraba merge base y fallaba con exit 128 en
+  todos los eventos pull_request; el gate sigue bloqueante y ahora escanea el
+  diff real. Limpieza de eslint (código muerto, sin cambios de comportamiento)
+  en 8 archivos (Refs #456).
 
 - **Atribución de anchors de inserciones al final de sección en
   `changelog-overlap.mjs` (#394)**: `changedOldLinesFromPatch` empujaba las

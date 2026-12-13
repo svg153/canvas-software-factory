@@ -1,5 +1,7 @@
 // Optional, read-only structural evidence. Never downloads a CLI or enables trust.
 import { execFile } from "node:child_process";
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { gh } from "./gh.mjs";
 
@@ -11,6 +13,32 @@ const allowedStatus = new Set(["added", "removed", "modified", "unchanged"]);
 const MAX_PRS = 3;
 const MAX_IDS = 3;
 const MAX_SAMPLE = 12;
+
+// Definition-layout detection (#453): the folder layout needs CLI 0.5.0; the flat
+// layout keeps the 0.4.0 pin. The production advisory gate stays on the 0.4.0
+// default until the FASE B policy decision — only explicit callers (e.g. the
+// structural review lab, whose checkout layout is known) pin another version.
+const PINNED_CLI_VERSIONS = new Set(["0.4.0", "0.5.0"]);
+
+export function detectProjectionLayout(repoPath) {
+  const dir = join(repoPath, ".github", "projections");
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return "unknown";
+  }
+  // Folder = <id>/projection.json directories (sentinel real de v0.5.0, verificado
+  // contra el repo migrado). El layout plano tampoco tiene directorios con
+  // projection.json (extractor custom, intent fixtures).
+  if (entries.some((e) => e.isDirectory() && existsSync(join(dir, e.name, "projection.json")))) return "folder";
+  if (entries.some((e) => e.isFile() && e.name.endsWith(".json"))) return "flat";
+  return "unknown";
+}
+
+export function pinnedCliVersionForLayout(layout) {
+  return layout === "folder" ? "0.5.0" : "0.4.0";
+}
 
 export function parseProjectionIds(raw) {
   if (typeof raw !== "string") throw new Error("Projection IDs must be a string");
@@ -64,9 +92,10 @@ export function clampTimeoutMs(timeoutMs) {
   return Number.isSafeInteger(timeoutMs) && timeoutMs >= 1000 ? Math.min(timeoutMs, 150_000) : 25_000;
 }
 
-export async function collectProjectionReview({ repoPath, repo, pr, ids, timeoutMs, runGh = gh, run }) {
+export async function collectProjectionReview({ repoPath, repo, pr, ids, timeoutMs, cliVersion = "0.4.0", runGh = gh, run }) {
   const runCmd = run || ((bin, args, cwd) => defaultRun(bin, args, cwd, clampTimeoutMs(timeoutMs)));
   if (!SLUG.test(repo) || !Number.isSafeInteger(pr) || pr < 1) throw Error("Invalid repository or PR");
+  if (!PINNED_CLI_VERSIONS.has(cliVersion)) throw Error("Unsupported pinned Projections CLI version");
   ids = parseProjectionIds(ids.join(","));
   const result = { provider: "githubnext/projections", pr, repo, url: "https://github.com/" + repo + "/pull/" + pr, status: "incomplete", projections: [] };
   const readPr = async () => JSON.parse(await runGh(["api", "repos/" + repo + "/pulls/" + pr]));
@@ -80,13 +109,13 @@ export async function collectProjectionReview({ repoPath, repo, pr, ids, timeout
   result.base = meta.base.sha;
   result.head = meta.head.sha;
   let binary = "";
-  for (const candidate of ["projections", "gh-projections"]) {
+  for (const candidate of ["projections", "gh-projections", "gh-projections-050"]) {
     try {
       const version = await runCmd(candidate, ["--version"], repoPath);
-      if (version === "projections 0.4.0") { binary = candidate; result.version = "0.4.0"; break; }
+      if (version === "projections " + cliVersion) { binary = candidate; result.version = cliVersion; break; }
     } catch { /* optional CLI unavailable */ }
   }
-  if (!binary) return { ...result, reason: "pinned Projections 0.4.0 not installed" };
+  if (!binary) return { ...result, reason: "pinned Projections " + cliVersion + " not installed" };
   try {
     for (const sha of [result.base, result.head]) await runCmd("git", ["cat-file", "-e", sha + "^{commit}"], repoPath);
   } catch { return { ...result, reason: "exact Git revisions not available locally" }; }

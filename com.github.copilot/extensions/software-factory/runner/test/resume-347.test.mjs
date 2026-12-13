@@ -13,7 +13,7 @@ import { promisify } from "node:util";
 
 import { AUDIT_AXES, emptyAudit, recordFinding } from "../lib/audit.mjs";
 import { loadState, saveState } from "../lib/state.mjs";
-import { resumeManifest, resumeBootstrapPrompt } from "../lib/prompts.mjs";
+import { resumeManifest } from "../lib/prompts.mjs";
 
 const execFileAsync = promisify(execFile);
 const here = dirname(fileURLToPath(import.meta.url));

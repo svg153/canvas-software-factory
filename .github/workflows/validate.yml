@@ -18,7 +18,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      # fetch-depth: 0 lo exige el gate bloqueante de secret scanning (#338):
+      # con el clon shallow por defecto (depth=1) `git diff FETCH_HEAD...HEAD`
+      # no encuentra merge base y sale 128 en todos los eventos pull_request
+      # (#455, run 49055528565). El gate sigue bloqueante; ahora funciona.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 20

@@ -329,7 +329,8 @@ export async function runCacheCompare({ repo, pr, ids, fixture, cacheDir, ttlMs 
 
 function stripProjections(pathResult) {
   // Bounded artifact: only normalized, bounded summaries; raw payloads stay out.
-  const { projections, ...rest } = pathResult;
+  const rest = { ...pathResult };
+  delete rest.projections;
   return rest;
 }
 

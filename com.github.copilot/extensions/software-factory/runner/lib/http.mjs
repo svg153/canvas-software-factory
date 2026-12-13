@@ -271,6 +271,19 @@ export function createFactoryServer({
         res.end(await readFile(join(extensionDir, "runner", "lib", "audit.mjs"), "utf8"));
         return;
       }
+      // #443: ui.mjs importa projection-evidence.mjs (parseEvidenceArtifact/
+      // normalizeEvidenceUrl, módulo puro) para el artefacto de evidencia nativo.
+      // Sin esta ruta fija el grafo de módulos del navegador aborta con 404 y la
+      // UI no inicializa. Misma ruta fija y criterio de mínimo privilegio que
+      // graph.mjs/views.mjs/audit.mjs.
+      if (req.method === "GET" && path === "/runner/lib/projection-evidence.mjs") {
+        res.writeHead(200, {
+          "Content-Type": "text/javascript; charset=utf-8",
+          "Cache-Control": "no-store",
+        });
+        res.end(await readFile(join(extensionDir, "runner", "lib", "projection-evidence.mjs"), "utf8"));
+        return;
+      }
       // R1: hoja de estilos externa (antes CSS inline en index.html). Solo este archivo:
       // ninguna otra ruta de assets se sirve (mismo criterio de mínimo privilegio que /ui.mjs).
       if (req.method === "GET" && path === "/styles.css") {

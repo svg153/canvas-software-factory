@@ -117,7 +117,7 @@ export async function writeCacheEntry({ dir, key, entry }) {
 
 // Bounded directory maintenance: drop expired entries and cap the total file
 // count so the shared cache can never grow without limit (#418: bounded size).
-export async function pruneCache({ dir, now = Date.now(), maxFiles = MAX_CACHE_FILES, ttlMs = DEFAULT_TTL_MS }) {
+export async function pruneCache({ dir, now = Date.now(), maxFiles = MAX_CACHE_FILES }) {
   let names;
   try {
     names = await readdir(dir);

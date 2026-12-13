@@ -4,7 +4,7 @@ This is the first opt-in experiment, not an integrated factory gate. Inspired by
 
 ## Reproduce
 
-With Node 22 and an independently verified v0.4.0 CLI:
+With Node 22 and an independently verified v0.5.0 CLI (folder layout, digest-pinned in the pilot workflow):
 ```sh
 node --test .github/projections/factory-model/extract.test.mjs
 projections show -p factory-pipeline --trust

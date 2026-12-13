@@ -123,4 +123,10 @@ test("/board, /graph y /order exigen token y derivan del estado (R3/#105)", asyn
   assert.equal(viewsRes.status, 200);
   assert.match(viewsRes.headers.get("content-type"), /text\/javascript/);
   assert.match(await viewsRes.text(), /export function issueTree/);
+  // #443: projection-evidence.mjs servido para el import de ui.mjs. Sin esta
+  // ruta el grafo de módulos del navegador aborta (404) y la UI no inicializa.
+  const evidenceRes = await fetch(`${baseUrl}/runner/lib/projection-evidence.mjs`);
+  assert.equal(evidenceRes.status, 200);
+  assert.match(evidenceRes.headers.get("content-type"), /text\/javascript/);
+  assert.match(await evidenceRes.text(), /export function parseEvidenceArtifact/);
 });
