@@ -395,6 +395,20 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Fixed
 
+- **Check `reproducible` del structural-review-lab y gate de secrets #338
+  bloqueaban la CI sobre el layout por carpeta (seguimiento de #453)**: el
+  adapter advisory (`runner/lib/projections.mjs`) ahora detecta el layout del
+  checkout (`detectProjectionLayout`) y pinnea el CLI que le corresponde
+  (folder ⇒ 0.5.0 vía `gh-projections-050`, flat ⇒ 0.4.0), fail-closed si el
+  CLI pinneado no está; el default de producción sigue en 0.4.0 (contrato
+  Ed25519 firmado y política advisory intactos). Cubierto por 3 tests nuevos en
+  `runner/test/projections.test.mjs`. Además, el job `test` de `validate.yml`
+  pasa a `fetch-depth: 0`: con el clon shallow por defecto el gate bloqueante
+  de secret scanning (#338) no encontraba merge base y fallaba con exit 128 en
+  todos los eventos pull_request; el gate sigue bloqueante y ahora escanea el
+  diff real. Limpieza de eslint (código muerto, sin cambios de comportamiento)
+  en 8 archivos (Refs #456).
+
 - **Atribución de anchors de inserciones al final de sección en
   `changelog-overlap.mjs` (#394)**: `changedOldLinesFromPatch` empujaba las
   inserciones (+) a la oldLine de la posición de inserción, de modo que una
