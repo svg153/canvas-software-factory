@@ -275,6 +275,10 @@ test("architecture work orders carry a projection ID discovery path",()=>{
     assert.match(prompt,/projections show <base> -p <id> --definition-revision <base> --json --no-cache/);
     // The CLI rejects a positional base; the note must never teach that form.
     assert.equal(/projections list <base>/.test(prompt),false);
+    // Phase E demo failure: the agent prefixed the pinned CLI with an unrelated
+    // harness binary and failed closed; the note must pin the binary itself.
+    assert.match(prompt,/projections --version/);
+    assert.match(prompt,/no lo invoques como subcomando de otro CLI/i);
   }
   const disabled=planPrompt({...state,architecture_required:false},{round:1});
   assert.equal(/projections extractor list/.test(disabled),false);
