@@ -43,7 +43,7 @@ const layoutRepo=(kind)=>{
   const dir=join(root,".github","projections");
   mkdirSync(dir,{recursive:true});
   if(kind==="flat") writeFileSync(join(dir,"factory-ci.json"),"{}");
-  if(kind==="folder"){mkdirSync(join(dir,"factory-ci"));writeFileSync(join(dir,"factory-ci","projections.json"),"{}");}
+  if(kind==="folder"){mkdirSync(join(dir,"factory-ci"));writeFileSync(join(dir,"factory-ci","projection.json"),"{}");}
   return root;
 };
 test("detects projections layout and pins the matching CLI version (#453)",()=>{

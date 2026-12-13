@@ -28,9 +28,10 @@ export function detectProjectionLayout(repoPath) {
   } catch {
     return "unknown";
   }
-  // Folder = <id>/projections.json directories. The flat layout also has
-  // directories without projections.json (custom extractor, intent fixtures).
-  if (entries.some((e) => e.isDirectory() && existsSync(join(dir, e.name, "projections.json")))) return "folder";
+  // Folder = <id>/projection.json directories (sentinel real de v0.5.0, verificado
+  // contra el repo migrado). El layout plano tampoco tiene directorios con
+  // projection.json (extractor custom, intent fixtures).
+  if (entries.some((e) => e.isDirectory() && existsSync(join(dir, e.name, "projection.json")))) return "folder";
   if (entries.some((e) => e.isFile() && e.name.endsWith(".json"))) return "flat";
   return "unknown";
 }
