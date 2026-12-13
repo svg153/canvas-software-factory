@@ -106,6 +106,21 @@ test("failed Grill and multiple issues cannot be sealed",async t=>{
   await assert.rejects(()=>prepareArchitecture(state,{run}),/Single executable/);
 });
 
+test("BOM-prefixed agent-written target and draft seal without failing, digests stay byte-exact",async t=>{
+  const {state,p,files,keyPath,approve}=await setup(t);
+  await writeFile(files.target,"\uFEFF"+JSON.stringify({projection:"ci",base,target:changed}));
+  await writeFile(p.draft,"\uFEFF"+JSON.stringify({issues:[{title:"Implement review"}]}));
+  const sealed=await prepareArchitecture(state,{run});
+  assert.equal(sealed.status,"awaiting-signature");
+  await approve();
+  const gate=await architectureGate(state,{keyPath});
+  assert.equal(gate.status,"signed");
+  // Digests bind the raw bytes including the BOM, so replay validation matches.
+  const raw=await readFile(files.target);
+  assert.equal(raw[0],0xef);
+  assert.deepEqual(JSON.parse(raw.subarray(3).toString("utf8")).projection,"ci");
+});
+
 test("read-only inspection shows exact contract, target delta, signature and changed inputs",async t=>{
   const {state,p,files,keyPath,approve}=await setup(t);
   const options={keyPath,run};

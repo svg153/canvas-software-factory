@@ -62,8 +62,16 @@ async function assertStateDirectory(state) {
   if (await realpath(directory)!==join(root,".software-factory")) fail("Unsafe state directory");
 }
 
+// Agent-written JSON may carry a UTF-8 BOM (Windows editors); tolerate it at the
+// parse boundary only. Digests stay bound to the exact raw bytes from boundedRead.
+function parseJsonBytes(bytes) {
+  const raw = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
+  const body = raw.length >= 3 && raw[0] === 0xef && raw[1] === 0xbb && raw[2] === 0xbf ? raw.subarray(3) : raw;
+  return JSON.parse(body.toString("utf8"));
+}
+
 function validateDraft(bytes) {
-  const draft = JSON.parse(bytes);
+  const draft = parseJsonBytes(bytes);
   const item=draft.issues?.[0];
   if (!Array.isArray(draft.issues) || draft.issues.length !== 1 || !["task",undefined].includes(item?.type) || !text(item?.title)) fail("Single executable issue required in architecture mode");
   // Pilot is fresh work only; no adoption, hierarchy, dependencies or audit-ledger
@@ -152,7 +160,7 @@ export async function prepareArchitecture(state,{run=command}={}) {
   await assertStateDirectory(state);
   const files = architecturePaths(state);
   const p = paths(state.repo_path);
-  const request = JSON.parse(await boundedRead(files.target));
+  const request = parseJsonBytes(await boundedRead(files.target));
   if (!ID.test(request.projection || "") || !SHA.test(request.base || "") || !REPO.test(state.repo || "")) fail("Invalid target projection or base");
   if (await run("git",["rev-parse","HEAD"],state.repo_path) !== request.base) fail("Target base is not current checkout HEAD");
   const baseline = await extractAt(state,request.projection,request.base,request.base,run);
