@@ -395,6 +395,19 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Fixed
 
+- **Windows-only test failures in architecture tests and install-tests
+  (follow-up of #453)**: `runner/test/architecture.test.mjs` (and the
+  `tools/architecture-contract-native.mjs` helper) resolved the CLI `file://` URL
+  with `decodeURIComponent(cli.pathname)`, which yields `/C:/...` on Windows and
+  produced `MODULE_NOT_FOUND` in tests 3 and 15; both now use `fileURLToPath()`
+  from `node:url` (equivalent on POSIX). The `sf-install: rutas por arnes` test in
+  `tests/install-tests.ps1` imported `sf-install.mjs` via a cwd-relative specifier,
+  so running the suite from any directory other than the repo root made node fail,
+  `$out` stayed null and `.Replace()` threw; the test now imports the module by
+  absolute file URL, runs from a foreign cwd (temp dir) to prove cwd-independence,
+  and asserts the exit code before parsing the output. Architecture suite: 14 pass /
+  0 fail on Windows; install-tests: 28/28 from repo root and from the runner dir.
+
 - **Check `reproducible` del structural-review-lab y gate de secrets #338
   bloqueaban la CI sobre el layout por carpeta (seguimiento de #453)**: el
   adapter advisory (`runner/lib/projections.mjs`) ahora detecta el layout del
