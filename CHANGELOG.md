@@ -314,6 +314,24 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Changed
 
+- **Layout por carpeta de Projections v0.5.0, lado factory (FASE A de #453)**: las
+  definitions del repo factory se migran del layout plano
+  (`.github/projections/<id>.json`) al layout por carpeta de Projections 0.5.0
+  (`.github/projections/<id>/projection.json`, con `rules.yaml` junto a la
+  definition) mediante `projections migrate` del CLI v0.5.0 (digest-pinned;
+  checksums verificados contra la release oficial `v0.5.0`). El pack
+  `factory-core@0.2.0` actualiza solo sus rutas `source`; los `target` instalados
+  y sus sha256 siguen planos y legibles por el CLI 0.4.0 que declara
+  `compatibleCli` (bytes idénticos, misma versión de pack). El workflow del pilot
+  pinnea el CLI v0.5.0 (`10a70abe…dd6c1`) y su sweep usa los candidatos por
+  defecto (`explore --sweep`, que en 0.5.0 explora candidatos por extractor en vez
+  de `-p <id>`); `structural-review-lab` añade el mismo CLI v0.5.0 pinneado para
+  la comparativa histórica contra las definitions del repo y mantiene 0.4.0 en sus
+  fixtures reproducibles. Los contratos Ed25519 firmados
+  (`sf-architecture-contract/v1`, gate `projections 0.4.0` del runner sobre repos
+  destino) y las evidencias históricas 0.4.0 quedan intactos; no se ejecutó
+  `enforce --record` ni se re-registró ninguna excepción.
+
 - **Docs: cierre del epic #352 (convergencia de auditorías)**: `docs/audit-convergence.md`
   marca los criterios del epic como cubiertos con referencia a los PRs ya mergeados
   (#366 ledger #350, #433 guard de convergencia #349, #363 contrato por eje #348,
