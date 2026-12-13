@@ -6,7 +6,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { runDryRun, parseDryRunArgs } from "../../../../../tools/projections-dry-run.mjs";
-import { collectProjectionReview, collectRoundProjections, clampTimeoutMs } from "../lib/projections.mjs";
+import { collectRoundProjections, clampTimeoutMs } from "../lib/projections.mjs";
 
 const repo = "example/test";
 const base = "a".repeat(40);

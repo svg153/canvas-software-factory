@@ -34,7 +34,6 @@ import {
   parseExpiresAt,
   evaluateEvidenceFreshness,
 } from "../com.github.copilot/extensions/software-factory/runner/lib/projection-evidence.mjs";
-import { gh } from "../com.github.copilot/extensions/software-factory/runner/lib/gh.mjs";
 
 const SCHEMA = "projections-dry-run/v1";
 const REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.][A-Za-z0-9_.-]*$/;

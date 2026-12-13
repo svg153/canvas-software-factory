@@ -118,7 +118,7 @@ test("issue artifact plan is versioned, compact and link-only", () => {
   });
   assert.equal(plan.delivery, "native-issue-artifact");
   assert.equal(plan.dryRun, true);
-  assert.match(plan.name, /^projections-evidence-pr-415-v[\dT.\-]+\.md$/);
+  assert.match(plan.name, /^projections-evidence-pr-415-v[\dT.-]+\.md$/);
   assert.equal(plan.links.length, 2);
   assert.ok(!/<script|<iframe/i.test(plan.body));
   assert.match(plan.body, /external-link-only/);

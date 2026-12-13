@@ -393,7 +393,7 @@ test("app.mjs: #392 el reintento es acotado: 401 persistente no dispara bucles",
   let tokenRequests = 0;
   let stateAttempts = 0;
   const { els } = await runApp({
-    fetchImpl: async (url, opts) => {
+    fetchImpl: async (url) => {
       if (url === "/token") {
         tokenRequests++;
         return { ok: true, json: async () => ({ token: `tok${tokenRequests}` }) };

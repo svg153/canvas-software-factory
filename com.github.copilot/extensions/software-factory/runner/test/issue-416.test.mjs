@@ -27,8 +27,6 @@ const here = fileURLToPath(import.meta.url);
 const fixtureDir = resolve(here, "..", "..", "..", "..", "..", "..", ".github", "projections", "intent-fixtures");
 const loadFixture = (name) => JSON.parse(readFileSync(resolve(fixtureDir, name), "utf8"));
 
-const base = "a".repeat(40);
-const head = "b".repeat(40);
 const NOW = new Date("2026-12-13T00:00:00.000Z");
 
 function buildApprovedPlan(fx, targetKey = "target") {
