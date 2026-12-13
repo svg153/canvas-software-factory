@@ -4,7 +4,9 @@
 export const HARNESSES = {
   copilot: { id: 'copilot', bin: 'copilot', base: ['-p'], model: ['--model'], stdin: true, headless: true, hint: 'npm i -g @github/copilot' },
   claude: { id: 'claude', bin: 'claude', base: ['-p', '--permission-mode', 'acceptEdits'], model: ['--model'], stdin: true, headless: true, hint: 'npm i -g @anthropic-ai/claude-code' },
-  codex: { id: 'codex', bin: 'codex', base: ['exec', '--full-auto'], model: ['--model'], stdin: true, headless: true, hint: 'npm i -g @openai/codex' },
+  // codex-cli removed `--full-auto` from `codex exec` (absent since 0.155.x, rejected by
+  // 0.174.0): the equivalent is `-s/--sandbox workspace-write` (see docs/harnesses.md).
+  codex: { id: 'codex', bin: 'codex', base: ['exec', '--sandbox', 'workspace-write'], model: ['--model'], stdin: true, headless: true, hint: 'npm i -g @openai/codex' },
   // opencode >= 1.2.24 vuelve a leer el prompt de stdin (1.2.19-1.2.23 tenian una regresion).
   // stdin en vez de argv: el shim .cmd de Windows rechaza prompts con espacios/comillas.
   opencode: { id: 'opencode', bin: 'opencode', base: ['run'], model: ['-m'], stdin: true, headless: true, hint: 'npm i -g opencode-ai (prompt via stdin; requires >= 1.2.24)' },
