@@ -422,7 +422,8 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
   projection" but never told the agent how to discover one. On a target repo
   without repo-local definitions the agent failed closed, wrote no target and
   no report, and the Grill task failed. `architecturePlanNote` now ships the
-  discovery commands (`projections list <base>`, `projections extractor list`,
+  discovery commands (`projections list --revision <base> --json` — the CLI
+  rejects a positional `<base>` —, `projections extractor list`,
   `projections show <base> -p <id> --definition-revision <base> --json
   --no-cache`) with a unit test covering both work orders.
 - **Check `reproducible` del structural-review-lab y gate de secrets #338

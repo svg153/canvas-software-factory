@@ -270,9 +270,11 @@ test("architecture work orders carry a projection ID discovery path",()=>{
   // its report. Plan and Grill work orders must ship the discovery commands.
   const state={...defaultState("C:\\repo"),architecture_required:true};
   for (const prompt of [planPrompt(state,{round:1}),grillPrompt(state,{round:1})]) {
-    assert.match(prompt,/projections list/);
+    assert.match(prompt,/projections list --revision <base> --json/);
     assert.match(prompt,/projections extractor list/);
     assert.match(prompt,/projections show <base> -p <id> --definition-revision <base> --json --no-cache/);
+    // The CLI rejects a positional base; the note must never teach that form.
+    assert.equal(/projections list <base>/.test(prompt),false);
   }
   const disabled=planPrompt({...state,architecture_required:false},{round:1});
   assert.equal(/projections extractor list/.test(disabled),false);
