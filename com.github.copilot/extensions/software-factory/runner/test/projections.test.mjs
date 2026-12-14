@@ -50,7 +50,7 @@ test("detects projections layout and pins the matching CLI version (#453)",()=>{
   const folder=layoutRepo("folder");
   try{
     assert.equal(detectProjectionLayout(folder),"folder");
-    assert.equal(pinnedCliVersionForLayout("folder"),"0.5.0");
+    assert.equal(pinnedCliVersionForLayout("folder"),"0.6.0");
     assert.equal(pinnedCliVersionForLayout("flat"),"0.4.0");
     assert.equal(pinnedCliVersionForLayout("unknown"),"0.4.0");
   }finally{rmSync(folder,{recursive:true,force:true});}
@@ -60,26 +60,26 @@ test("detects projections layout and pins the matching CLI version (#453)",()=>{
   try{assert.equal(detectProjectionLayout(empty),"unknown");}finally{rmSync(empty,{recursive:true,force:true});}
   assert.equal(detectProjectionLayout(join(tmpdir(),"no-such-projections-dir")),"unknown");
 });
-test("folder layout runs through the 0.5.0 pin and never falls back to 0.4.0 (#453)",async()=>{
+test("folder layout runs through the 0.6.0 pin and never falls back to 0.4.0 (#453)",async()=>{
   const root=layoutRepo("folder");
   try{
     const calls=[];
-    const run=async (bin,args)=>{calls.push([bin,args]);if(args[0]==="--version") return bin==="gh-projections-050"?"projections 0.5.0":"projections 0.4.0"; if(bin==="git") return ""; return JSON.stringify(doc);};
-    const r=await collectProjectionReview({repoPath:root,repo,pr:1,ids:["ci"],cliVersion:"0.5.0",run,runGh:async()=>JSON.stringify(meta)});
-    assert.equal(r.version,"0.5.0"); assert.notEqual(r.status,"incomplete");
-    assert.deepEqual(calls.slice(0,3).map(([bin])=>bin),["projections","gh-projections","gh-projections-050"]);
-    assert.deepEqual(calls.at(-1),["gh-projections-050",["compare",base+".."+head,"-p","ci","--json","--no-cache"]]);
+    const run=async (bin,args)=>{calls.push([bin,args]);if(args[0]==="--version") return bin==="gh-projections-060"?"projections 0.6.0":"projections 0.4.0"; if(bin==="git") return ""; return JSON.stringify(doc);};
+    const r=await collectProjectionReview({repoPath:root,repo,pr:1,ids:["ci"],cliVersion:"0.6.0",run,runGh:async()=>JSON.stringify(meta)});
+    assert.equal(r.version,"0.6.0"); assert.notEqual(r.status,"incomplete");
+    assert.deepEqual(calls.slice(0,4).map(([bin])=>bin),["projections","gh-projections","gh-projections-050","gh-projections-060"]);
+    assert.deepEqual(calls.at(-1),["gh-projections-060",["compare",base+".."+head,"-p","ci","--json","--no-cache"]]);
   }finally{rmSync(root,{recursive:true,force:true});}
 });
 test("layout-pinned CLI missing stays fail-closed; production default stays 0.4.0 (#453)",async()=>{
   const root=layoutRepo("folder");
   try{
     const run=async (bin,args)=>{if(args[0]==="--version"){if(bin==="gh-projections") return "projections 0.4.0"; throw Error("missing");} return "";};
-    const missing=await collectProjectionReview({repoPath:root,repo,pr:1,ids:["ci"],cliVersion:"0.5.0",run,runGh:async()=>JSON.stringify(meta)});
+    const missing=await collectProjectionReview({repoPath:root,repo,pr:1,ids:["ci"],cliVersion:"0.6.0",run,runGh:async()=>JSON.stringify(meta)});
     assert.equal(missing.status,"incomplete");
-    assert.equal(missing.reason,"pinned Projections 0.5.0 not installed");
+    assert.equal(missing.reason,"pinned Projections 0.6.0 not installed");
     const legacy=await collectProjectionReview({repoPath:root,repo,pr:1,ids:["ci"],run:async (bin,args)=>args[0]==="--version"?"projections 0.4.0":bin==="git"?"":JSON.stringify(doc),runGh:async()=>JSON.stringify(meta)});
     assert.equal(legacy.version,"0.4.0"); assert.notEqual(legacy.status,"incomplete");
-    await assert.rejects(collectProjectionReview({repoPath:root,repo,pr:1,ids:["ci"],cliVersion:"0.6.0",run,runGh:async()=>JSON.stringify(meta)}));
+    await assert.rejects(collectProjectionReview({repoPath:root,repo,pr:1,ids:["ci"],cliVersion:"0.7.0",run,runGh:async()=>JSON.stringify(meta)}));
   }finally{rmSync(root,{recursive:true,force:true});}
 });

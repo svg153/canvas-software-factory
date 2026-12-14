@@ -7,6 +7,11 @@ on:
       - '.github/workflows/validate.yml'
       - 'com.github.copilot/extensions/software-factory/runner/lib/state.mjs'
       - 'com.github.copilot/extensions/software-factory/runner/lib/harnesses.mjs'
+  # The native pull-request comparison (.github/workflows/projections-pull-request.yml)
+  # needs a base-branch run whose artifact is the comparison baseline; upstream's
+  # reusable workflow reconciles base-run completions natively (#1005).
+  push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,6 +19,35 @@ concurrency:
   group: projections-pilot-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
+  native:
+    # Native producer (Phase B, upstream-first): the composite Action projects the
+    # checked-out commit and uploads the 'projections' artifact consumed by the
+    # reusable pull-request workflow, which compares it with the base branch's
+    # artifact natively. Fork-safety and the reconciliation live upstream; do not
+    # reimplement them here.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      actions: write # the Action uploads its projections artifact
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Project with the pinned Projections Action (v0.6.0)
+        uses: githubnext/projections@c0d19fff983fc14f23d59643c0fb99c5ca608dd9 # v0.6.0
+        with:
+          # A SHA pin resolves the CLI to the mutable 'latest' release, so the
+          # version is pinned explicitly here as well.
+          version: v0.6.0
+          # Same-repo runs only (guard above): our own extractors and renderers,
+          # never fork or untrusted PR code (#936). The reusable comparison
+          # workflow never checks out PR code, so forks stay untrusted there.
+          trust: true
+          artifact-name: projections
+          retention-days: 30
   experiment:
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
@@ -31,8 +65,8 @@ jobs:
       - name: Download pinned CLI and check digest
         run: |
           set -euo pipefail
-          curl -fsSL --retry 2 -o "$RUNNER_TEMP/gh-projections" https://github.com/githubnext/projections/releases/download/v0.5.0/gh-projections-linux-amd64
-          echo "10a70abe6e93da11cfcf962b85ef47d0c66a97b707838c57f0158e4fc46dd6c1  $RUNNER_TEMP/gh-projections" | sha256sum -c -
+          curl -fsSL --retry 2 -o "$RUNNER_TEMP/gh-projections" https://github.com/githubnext/projections/releases/download/v0.6.0/gh-projections-linux-amd64
+          echo "d8a3851cb7ff8b106fac393927069941a19ce929943702f913945c7682e7fc97  $RUNNER_TEMP/gh-projections" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/gh-projections"
           "$RUNNER_TEMP/gh-projections" --version
       - name: Reproduce actual snapshots and planned vs built comparison
@@ -85,8 +119,10 @@ jobs:
           time "$P" compare HEAD~1..HEAD -p factory-ci --definition-revision working-tree --no-cache --output "$O/ci-history.json"
           # Sweep is exploratory, bounded and reported separately; failure is not clear.
           set +e
-          # v0.5.0: -p selects an adopted projection id; the default sweep walks
-          # extractor candidates (code-running ones are skipped without --trust).
+          # v0.6.0 (#1018): explore --sweep exits nonzero on unknown -p ids. This
+          # sweep passes no -p and walks extractor candidates (code-running ones
+          # are skipped without --trust), so its exit code stays recorded as
+          # advisory evidence rather than a gate.
           timeout 150 "$P" explore --sweep --last 20 > "$O/sweep.txt" 2>&1
           code=$?
           set -e
@@ -137,8 +173,6 @@ jobs:
     permissions:
       contents: read
     outputs:
-      diff-url: ${{ steps.direct-diff.outputs.artifact-url }}
-      diff-id: ${{ steps.direct-diff.outputs.artifact-id }}
       planned-url: ${{ steps.direct-plan.outputs.artifact-url }}
     steps:
       - uses: actions/download-artifact@v4
@@ -163,14 +197,6 @@ jobs:
               print(f'{name}: {p.stat().st_size} bytes')
           assert json.loads(Path('evidence/rules-planned.sarif').read_text())['version'] == '2.1.0'
           PY
-      - name: Upload single-file native comparison
-        id: direct-diff
-        uses: actions/upload-artifact@v7
-        with:
-          path: evidence/pr-ci-diff.html
-          archive: false
-          retention-days: 30
-          if-no-files-found: error
       - name: Upload single-file controlled plan example
         id: direct-plan
         uses: actions/upload-artifact@v7
@@ -181,116 +207,14 @@ jobs:
           if-no-files-found: error
       - name: Record direct artifact URLs
         env:
-          DIFF_URL: ${{ steps.direct-diff.outputs.artifact-url }}
           PLAN_URL: ${{ steps.direct-plan.outputs.artifact-url }}
         run: |
           {
-            echo "## Interactive structural comparison"
-            echo "[Open or download native HTML]($DIFF_URL)"
+            echo "## Controlled planned-vs-built example"
             echo "[Open or download controlled planned-vs-built example]($PLAN_URL)"
+            echo "The native per-projection comparison, images, sticky comment and"
+            echo "interactive HTML viewers are produced upstream by"
+            echo ".github/workflows/projections-pull-request.yml (pinned v0.6.0)."
             echo "GitHub sign-in is required; retention 30 days. Browser preview support may vary."
           } >> "$GITHUB_STEP_SUMMARY"
-  publish-preview:
-    # Separate job, no checkout and no execution of artifact code.
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.repository.private == false
-    needs: [experiment, evidence]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: write
-      pull-requests: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: projections-pilot-evidence
-          path: evidence
-      - name: Publish only validated PNGs and one advisory comment
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-          DIFF_URL: ${{ needs.evidence.outputs.diff-url }}
-          PLAN_URL: ${{ needs.evidence.outputs.planned-url }}
-        run: |
-          python - <<'PY'
-          import base64, json, os, re, struct, subprocess
-          from pathlib import Path
-          repo, pr, base, head = (os.environ[k] for k in ('GITHUB_REPOSITORY','PR','BASE','HEAD'))
-          assert re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo)
-          assert re.fullmatch(r'[1-9][0-9]*',pr)
-          assert all(re.fullmatch(r'[0-9a-f]{40}', s) for s in (base,head))
-          api = 'repos/'+repo
-          def gh(endpoint, method='GET', payload=None, missing=False):
-              cmd=['gh','api','--method',method,endpoint]
-              raw=None
-              if payload is not None:
-                  cmd+=['--input','-']
-                  raw=json.dumps(payload)
-              p=subprocess.run(cmd,input=raw,text=True,capture_output=True,timeout=30)
-              if missing and p.returncode and 'HTTP 404' in p.stderr:
-                  return None
-              if p.returncode:
-                  raise RuntimeError(p.stderr[:500])
-              return json.loads(p.stdout) if p.stdout.strip() else None
-          def current():
-              p=gh(api+'/pulls/'+pr)
-              return (p['state']=='open' and p['base']['sha']==base and p['head']['sha']==head
-                      and p['head']['repo']['full_name']==repo)
-          if not current():
-              print('Obsolete PR revisions; publication skipped')
-              raise SystemExit(0)
-          branch='projections-preview/pr-'+pr
-          old=gh(api+'/git/ref/heads/'+branch,missing=True)
-          parent=old['object']['sha'] if old else base
-          tree=[]
-          names=['pr-ci-diff.light.png','pr-ci-diff.dark.png',
-                 'planned-vs-built.light.png','planned-vs-built.dark.png',
-                 'planned-vs-built.side-by-side.png']
-          for name in names:
-              p=Path('evidence')/name
-              assert p.is_file() and not p.is_symlink()
-              data=p.read_bytes()
-              assert 24 < len(data) <= 2_000_000 and data[:8]==b'\x89PNG\r\n\x1a\n'
-              width,height=struct.unpack('>II',data[16:24])
-              assert 0<width<=8192 and 0<height<=8192
-              blob=gh(api+'/git/blobs','POST',{'content':base64.b64encode(data).decode('ascii'),'encoding':'base64'})
-              tree.append({'path':name,'mode':'100644','type':'blob','sha':blob['sha']})
-          sha=gh(api+'/git/trees','POST',{'tree':tree})['sha']
-          commit=gh(api+'/git/commits','POST',{'message':'Projections preview for PR #'+pr+' '+head[:12],'tree':sha,'parents':[parent]})['sha']
-          if not current():
-              print('PR changed; publication skipped')
-              raise SystemExit(0)
-          if old:
-              gh(api+'/git/refs/heads/'+branch,'PATCH',{'sha':commit,'force':False})
-          else:
-              gh(api+'/git/refs','POST',{'ref':'refs/heads/'+branch,'sha':commit})
-          if not current():
-              print('PR changed; comment skipped')
-              raise SystemExit(0)
-          url='https://raw.githubusercontent.com/'+repo+'/'+commit+'/'
-          run='https://github.com/'+repo+'/actions/runs/'+os.environ['GITHUB_RUN_ID']
-          marker='<!-- sf-projections-visual-preview -->'
-          body=marker+'\n## Projections: structural review (advisory)\n\n'
-          body+='Exact revisions: '+base[:12]+'..'+head[:12]+'\n\n'
-          expected='https://github.com/'+repo+'/actions/runs/'+os.environ['GITHUB_RUN_ID']+'/artifacts/'
-          for key in ('DIFF_URL','PLAN_URL'):
-              assert os.environ[key].startswith(expected) and re.fullmatch(r'[0-9]+',os.environ[key][len(expected):])
-          body+='**[Open interactive structural diff]('+os.environ['DIFF_URL']+')** (single HTML, GitHub sign-in; expires after 30 days). If the browser does not render it, download and open locally after inspecting/trusting the source.\n\n'
-          body+='### Real PR workflow diff\n\n<picture><source media="(prefers-color-scheme: dark)" srcset="'+url+'pr-ci-diff.dark.png"><img alt="Structural workflow diff" src="'+url+'pr-ci-diff.light.png"></picture>\n\n'
-          body+='### Controlled planned vs built example (synthetic)\n\n![Synthetic plan comparison]('+url+'planned-vs-built.light.png)\n\n'
-          body+='[Interactive planned vs built example]('+os.environ['PLAN_URL']+') · '
-          body+='[Run, JSON, HTML, and SARIF evidence]('+run+') · [Side-by-side view]('+url+'planned-vs-built.side-by-side.png)\n\nInformational only; not a code approval or proof of behavioral correctness.'
-          previous=None
-          for page in range(1,11):
-              comments=gh(api+'/issues/'+pr+'/comments?per_page=100&page='+str(page))
-              previous=next((c for c in comments if c.get('user',{}).get('login')=='github-actions[bot]' and c.get('body','').startswith(marker)),None)
-              if previous or len(comments)<100: break
-          else:
-              raise RuntimeError('Comment search limit reached')
-          if previous:
-              gh(api+'/issues/comments/'+str(previous['id']),'PATCH',{'body':body})
-          else:
-              gh(api+'/issues/'+pr+'/comments','POST',{'body':body})
-          print('Published immutable preview commit '+commit)
-          PY
+
