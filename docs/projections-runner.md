@@ -18,6 +18,14 @@ The runner reads PR metadata from GitHub, checks exact commit availability and c
 
 Default disabled. Maximum three PRs in a round and three projection IDs; no dry-run execution. Missing CLI, unsupported comparison, empty result, notice or stale SHA is incomplete. Even no-structural-change is not a correctness decision. A new review round must re-extract; refresh manually after a new head. This first adapter intentionally does not download CI artifacts, install packs, run custom extractors, or implement a second scheduler or cache.
 
+Since the v0.6.0 folder-layout migration (#453), the runner's pinned-CLI resolver
+accepts 0.4.0, 0.5.0 and 0.6.0: a `.github/projections/<id>/` folder layout pins
+the CLI to 0.6.0, a flat layout keeps 0.4.0, and anything else stays unpinned
+(0.4.0 for the advisory gate). Candidate binaries include `gh-projections-060`.
+The signed architecture-contract gate and the structural-review-lab fixtures
+deliberately keep their v0.4.0 pins because the contracts bind tool version and
+digests.
+
 ## Next steps
 
 - Deterministic dry-run harness and go/no-go decision record: delivered in #364 (`tools/projections-dry-run.mjs`, `docs/projections-go-no-go.md`).

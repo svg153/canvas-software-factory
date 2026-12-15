@@ -1,0 +1,59 @@
+# Native pull-request comparison consumer (#453 Phase B + C, upstream-first).
+# When the "Projections pilot" workflow completes (pull_request, or push to main
+# producing the comparison baseline), this calls upstream's reusable workflow
+# pinned at v0.6.0. It compares each PR's projections artifact with the base
+# branch's artifact, publishes images on projections-snapshots, maintains the
+# single sticky comment, and with html:true exports each changed projection as a
+# self-contained interactive viewer. Base-run reconciliation (upstream #1005) is
+# native — do not reimplement it here. The reusable workflow never checks out or
+# extracts PR code, so fork PRs are fork-safe and never run untrusted renderers.
+name: Projections pull request
+on:
+  workflow_run:
+    workflows: [Projections pilot] # name of the workflow running the Action
+    types: [completed]
+concurrency:
+  # A newer run of a pull request supersedes its older one; each base-branch
+  # commit's run is compared on its own.
+  group: projections-pull-request-${{ github.event.workflow_run.event == 'push' && github.event.workflow_run.head_sha || format('{0}-{1}', github.event.workflow_run.head_repository.full_name, github.event.workflow_run.head_branch) }}
+  cancel-in-progress: ${{ github.event.workflow_run.event == 'pull_request' }}
+permissions: {}
+jobs:
+  pull-request:
+    uses: githubnext/projections/.github/workflows/pull-request.yml@c0d19fff983fc14f23d59643c0fb99c5ca608dd9 # v0.6.0
+    permissions:
+      actions: read # compare: the runs and their artifacts
+      contents: write # publish: the images, on projections-snapshots
+      pull-requests: write # comment
+    with:
+      artifact-name: projections
+      retention-days: 30
+      # Phase C: also export interactive HTML viewers per changed projection
+      # as the '<comparison-artifact-name>-html' artifact.
+      html: true
+  viewers:
+    # Consume the html / html-artifact-url outputs: record the interactive
+    # viewer artifact URL in the run summary for review.
+    needs: pull-request
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Record interactive viewer artifact
+        env:
+          HTML: ${{ needs.pull-request.outputs.html }}
+          HTML_URL: ${{ needs.pull-request.outputs.html-artifact-url }}
+        run: |
+          {
+            echo "## Projections interactive viewers"
+            if [ -n "$HTML_URL" ]; then
+              echo "[Open the viewers artifact]($HTML_URL) (GitHub sign-in required)."
+            else
+              echo "No HTML viewers were produced for this run."
+            fi
+            if [ -n "$HTML" ]; then
+              echo ""
+              echo '```json'
+              echo "$HTML"
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

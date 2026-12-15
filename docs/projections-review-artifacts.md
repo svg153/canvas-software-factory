@@ -8,6 +8,27 @@ Open the PR conversation, find the single bot comment, open the exact HTML artif
 
 In this pilot the exact base/head pair is compared by CLI, not the merge commit snapshot of the upstream Action. The native Action can post one comment, snapshots and a link to a separately hosted view using hosted-url; it does not calculate the pairwise comparison in v0.4.0. See https://github.com/githubnext/projections/blob/v0.4.0/docs/setup/ci.md.
 
+### v0.6.0 native adoption (#453 Phase B + C)
+
+Since the v0.6.0 adoption the pairwise comparison and publication are native and
+upstream-first: the composite Action (pinned by SHA `c0d19fff983fc14f23d59643c0fb99c5ca608dd9`,
+with `version: v0.6.0`) uploads the `projections` artifact, and the reusable
+workflow pinned at the same SHA — called from `.github/workflows/projections-pull-request.yml`
+via `workflow_run` — compares each PR's artifact with the base branch's,
+maintains the single sticky comment, publishes images on
+`projections-snapshots`, and with `html: true` exports self-contained
+interactive viewers per changed projection as the
+`<comparison-artifact-name>-html` artifact. Base-run reconciliation (#1005) is
+native; the reusable workflow never checks out PR code, so forks are fork-safe
+and custom renderers only ever run same-repository code (#936).
+
+Removed as upstream-equivalent: the custom `publish-preview` job and the
+single-file `pr-ci-diff.html` artifact. Kept as differential value: the
+controlled planned-vs-built single-file example and the PNG/SARIF evidence
+inside `projections-pilot-evidence`. The read-only preview-ref inventory (#422)
+stays for auditing pre-existing `refs/heads/projections-preview/pr-N` refs,
+which CI no longer creates.
+
 ## Evidence
 
 - [PR #413 comment](https://github.com/svg153/canvas-software-factory/pull/413#issuecomment-7603733351), [green pilot](https://github.com/svg153/canvas-software-factory/actions/runs/48670361140).

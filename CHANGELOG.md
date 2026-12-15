@@ -36,6 +36,20 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
   environment approval rule verificada vía `gh api`), y commits firmados GPG/SSH como
   refuerzo de no-repudio. Propuesta: conservar el anclaje de digests y delegar la
   identidad a la plataforma. Solo documentación; sin cambios de runner.
+- **Native Projections producer/consumer and HTML viewers via v0.6.0 (#453, Phases B and C)**:
+  the pilot workflow now pins `githubnext/projections` at tag `v0.6.0`
+  (commit `c0d19fff983fc14f23d59643c0fb99c5ca608dd9`, linux-amd64 digest
+  `sha256:d8a3851c…`) everywhere the CLI is pinned. A new `native` job runs the
+  composite Action (`trust: true`, same-repository runs only) and the new
+  `projections-pull-request.yml` wrapper calls the upstream reusable workflow at
+  the same SHA with `html: true`, so comparisons, the sticky comment, snapshot
+  publication, base-run reconciliation (#1005) and the per-projection interactive
+  HTML viewers are all native and upstream-maintained. The runner's pinned-CLI
+  resolver accepts 0.6.0 for the `.github/projections/<id>/` folder layout
+  (candidate `gh-projections-060`); signed v0.4.0 contract gates, the
+  structural-review-lab fixtures and historical 0.4.0/0.5.0 evidence keep their
+  original pins because contracts bind tool version and digests.
+
 - **Benchmark reproducible de architecture-review y corpus de evidencia (#419)**:
   nueva suite pública de fixtures deterministas en `experiments/architecture-benchmark/`
   (`corpus.mjs` + `run.mjs` + `demo.mjs`): corpus Git de 10 commits (`c0`–`c9`) con
@@ -332,6 +346,17 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
   en `runner/test/issue-416.test.mjs` y documentación en `docs/projections-intent.md`.
 
 ### Changed
+
+- **Publish-preview replaced by the native pipeline (#453, Phase B)**: the custom
+  Python `publish-preview` job (git-blob publication + sticky comment) and the
+  single-file `pr-ci-diff.html` artifact were removed from
+  `projections-pilot.yml`; upstream `compare`/`comment` via the reusable workflow
+  now own comparison, sticky comment and snapshot publication. Differential
+  evidence is kept: the controlled planned-vs-built single-file example, PNGs and
+  SARIF inside `projections-pilot-evidence`, repeatability checks and the
+  exploratory sweep (updated for the v0.6.0 nonzero exit on unknown `-p` ids,
+  #1018). The pilot workflow also runs on pushes to `main` so base runs produce
+  the artifact the comparison needs.
 
 - **Layout por carpeta de Projections v0.5.0, lado factory (FASE A de #453)**: las
   definitions del repo factory se migran del layout plano
