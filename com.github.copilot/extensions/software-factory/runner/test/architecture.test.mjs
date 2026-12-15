@@ -115,24 +115,24 @@ test("platform-identity approval binds an allowlisted gh login to the exact cont
   const runGh=login=>async args=>args[0]==="api"&&args[1]==="user"?JSON.stringify({login,id:42}):(()=>{throw Error("unexpected gh call");})();
   // Fail-closed: no allowlist means neither approval nor platform signing.
   await assert.rejects(()=>approveArchitecture(state,{runGh:runGh("svg153")}),/allow-list/);
-  assert.equal((await architectureGate(state)).status,"blocked");
+  assert.equal((await architectureGate(state,{runGh:runGh("svg153")})).status,"blocked");
   process.env.SF_APPROVAL_ALLOWED_LOGINS="someone-else";
   await assert.rejects(()=>approveArchitecture(state,{runGh:runGh("svg153")}),/not allow-listed/);
   process.env.SF_APPROVAL_ALLOWED_LOGINS="Other, SVG153 ";
   const approval=await approveArchitecture(state,{runGh:runGh("svg153")});
   assert.equal(approval.status,"approved");
-  assert.equal(approval.digest,(await architectureGate(state)).digest);
+  assert.equal(approval.digest,(await architectureGate(state,{runGh:runGh("svg153")})).digest);
   await assert.rejects(()=>approveArchitecture(state,{runGh:runGh("svg153")}),/EEXIST/);
-  assert.equal((await architectureGate(state)).status,"signed");
+  assert.equal((await architectureGate(state,{runGh:runGh("svg153")})).status,"signed");
   assert.equal((await inspectArchitecture(state,{run,runGh:runGh("svg153")})).status,"platform-approved");
   // Liveness: a live gh identity outside the allowlist invalidates the record.
   process.env.SF_APPROVAL_ALLOWED_LOGINS="someone-else";
-  assert.equal((await architectureGate(state)).status,"blocked");
+  assert.equal((await architectureGate(state,{runGh:runGh("svg153")})).status,"blocked");
   // Contract tampering invalidates the bound approval record.
   process.env.SF_APPROVAL_ALLOWED_LOGINS="Other, SVG153 ";
   const bytes=JSON.parse(await readFile(files.contract));
   await writeFile(files.contract,JSON.stringify({...bytes,planDigest:"f".repeat(64)},null,2)+"\n");
-  assert.equal((await architectureGate(state)).status,"blocked");
+  assert.equal((await architectureGate(state,{runGh:runGh("svg153")})).status,"blocked");
 });
 
 test("read-only inspection shows exact contract, target delta, signature and changed inputs",async t=>{
