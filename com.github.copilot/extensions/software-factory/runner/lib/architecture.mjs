@@ -407,7 +407,7 @@ export async function inspectArchitecture(state,{keyPath=process.env.SF_ARCHITEC
     // Recheck after potentially slow extraction; the view is still a snapshot.
     if (sha(await boundedRead(files.contract))!==result.digest || sha(await boundedRead(p.plan))!==sha(plan)) return {enabled:true,round:state.round,phase:state.phase,status:"inputs-changed",gate:"blocked",advisoryOnly:true};
     if (["grill","issues"].includes(state.phase)) {
-      const finalGate=await architectureGate(state,{keyPath});
+      const finalGate=await architectureGate(state,{keyPath,runGh});
       if (result.gate==="signed" && (finalGate?.status!=="signed" || finalGate.digest!==result.digest)) {result.gate="blocked";result.status="inputs-changed";}
     }
     // Never label a stale review as the result of this contract.
