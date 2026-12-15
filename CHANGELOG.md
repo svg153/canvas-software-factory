@@ -35,6 +35,13 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
   Cada lectura revalida digest e identidad en vivo; la ruta Ed25519 existente queda
   intacta y con precedence. Nuevo estado de inspección `platform-approved`.
   Documentado en `docs/architecture-contract-runner.md` y ADR 0008.
+- **Projections version policy (`docs/projections-version-policy.md`)**:
+  supported-CLI-version policy (0.4.0 frozen for the signed Phase E contract,
+  0.5.0 superseded historical canary, 0.6.0 current production pinned by tag
+  SHA and asset digests), pinning and contract-reproducibility rules, and the
+  folder-layout Projection Pack evaluation (legacy `factory-core@0.2.0` kept;
+  `0.3.0` proposal deferred to a separate change). Referenced from
+  `docs/projection-packs.md`. Refs #453.
 - **ADR 0008 — identidad de aprobación de contratos (#472)**: nuevo
   `docs/adr/0008-contract-approval-identity.md`. Documenta la problemática del par de
   claves Ed25519 local como identidad de aprobación del contrato `sf-architecture-contract/v1`
@@ -500,7 +507,7 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
   discovery commands (`projections list --revision <base> --json` — the CLI
   rejects a positional `<base>` —, `projections extractor list`,
   `projections show <base> -p <id> --definition-revision <base> --json
-  --no-cache`) with a unit test covering both work orders. A second demo run
+--no-cache`) with a unit test covering both work orders. A second demo run
   showed the agent prefixing the pinned CLI with an unrelated harness binary
   (`unknown command "projections"`); the note now pins the `projections`
   binary itself (`projections --version` must report `projections 0.4.0`,
