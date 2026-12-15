@@ -135,6 +135,25 @@ export function discoverCandidates({ history = [], definitions = [], limit = MAX
   };
 }
 
+// #453: derive Discover candidates from the real state.json projection history
+// (state.projections, written by the projections adapter in runner/lib/projections.mjs:
+// {round,reviews:[{pr,status,projections:[{id,status},...] }]}). Pure: no I/O, no
+// network. Advisory only; honest about bounded/partial history since
+// state.projections currently holds the current round only.
+export function discoverIntentCandidates(state={}, {definitions=[],limit=MAX_CANDIDATES}={}) {
+  const history=[];
+  for (const p of Array.isArray(state.projections)?state.projections:[]) {
+    if (!p || !Array.isArray(p.reviews)) continue;
+    const projections=[];
+    for (const r of p.reviews) {
+      if (r && Array.isArray(r.projections)) projections.push(...r.projections.map(x=>({id:x.id,status:x.status})));
+    }
+    if (projections.length) history.push({round:Number.isSafeInteger(p.round)?p.round:null,projections});
+  }
+  const result=discoverCandidates({history,definitions,limit});
+  return {...result,provenance:{source:"state.json:projections",rounds:history.length,advisoryOnly:true}};
+}
+
 // Plan (#416): expected changes and invariant scope over the documented extraction
 // schema. The target must be a complete graph/v0 (or dag/v0, architecture/v0)
 // extraction; invariant IDs must exist among the target entities, so an invariant

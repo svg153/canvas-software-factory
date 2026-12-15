@@ -57,7 +57,39 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
   (candidate `gh-projections-060`); signed v0.4.0 contract gates, the
   structural-review-lab fixtures and historical 0.4.0/0.5.0 evidence keep their
   original pins because contracts bind tool version and digests.
+- **Approval deadlock fix for the intent-bound architecture contract (#457)**:
+  the Grill seal flow now proposes the intent plan first
+  (`sf.mjs architecture intent --objective <text> [--head <sha>]`), persists it
+  as `intent.json` (`sf-architecture-intent/v1`) and seals the unsigned contract
+  against the _recomputed_ digest of that persisted payload. A bare
+  `--intent-digest` with no persisted plan is rejected; a supplied
+  `--intent-plan` whose recomputed `planDigest` differs from the persisted
+  proposal is rejected instead of silently replacing it. At verification time
+  (`architecture status` / `review`) the gate recomputes the intent digest from
+  the actual persisted bytes: tampering after signing flips the gate to
+  `inputs-changed` and re-blocks the transition. Covered by new unit tests and
+  a real-CLI transition test through the external approval checkpoint; no
+  second approval mechanism is introduced and owner signing stays external.
 
+- **Reconciliación del contrato arquitectónico con la intención aprobada (#453 Fase D)**:
+  el contrato firmado `sf-architecture-contract/v1` acepta ahora el campo opcional
+  `intentDigest` (digest de la intención estructural aprobada en Grill,
+  `sf-structural-intent-plan/v1`), cableado vía `sf.mjs architecture prepare
+--intent-digest <planDigest>` o `SF_ARCHITECTURE_INTENT_DIGEST`. Retrocompatible:
+  los contratos ya firmados sin `intentDigest` siguen verificando (campo
+  ausente-legal; presente debe ser sha256 de 64 hex). El runner nunca deriva ni
+  firma la aprobación de intención: sigue siendo externa y del owner (#427 intacto).
+  `projection-intent.mjs` estrena `discoverIntentCandidates`, que deriva candidatos
+  advisory acotados del historial real de rounds en `state.json`
+  (`state.projections`, fuente `state.json:projections`, nunca auto-seleccionados),
+  y los prompts de fase llevan la intención aprobada: Discover lista los candidatos
+  con su procedencia, Grill instruye sellar el contrato con `--intent-digest`
+  exigiendo re-aprobación si la intención cambia, y Review reporta las distinciones
+  de revisiones. `architecture.mjs` estrena `revisionDistinctions` y el bloque
+  `revisions` en `reviewArchitecture`: contrato base/HEAD ≠ commit de integración
+  probado por CI (`merge_commit_sha`) ≠ su primer padre, digest de cada definición
+  y extracción, y comparaciones esperado vs observado, todo advisory. Tests:
+  `runner/test/issue-453.test.mjs` (6 casos).
 - **Benchmark reproducible de architecture-review y corpus de evidencia (#419)**:
   nueva suite pública de fixtures deterministas en `experiments/architecture-benchmark/`
   (`corpus.mjs` + `run.mjs` + `demo.mjs`): corpus Git de 10 commits (`c0`–`c9`) con
@@ -187,10 +219,11 @@ ledger, presupuesto de hallazgos, PRs abiertos y siguiente work order. `--json` 
 el manifiesto; sin flag, un prompt de continuación listo para pegar que marca los ejes
 ya cubiertos para NO re-auditarlos tras un handoff. El canvas expone el botón
 «Copiar continuación» (acción `resume`) que copia ese texto al portapapeles.
+
 - **Panel de evidencia de Projections en Canvas (#414)**: la sección
   «Revisión estructural · Projections» ahora muestra evidencia dry-run publicada
   por CI como **enlaces externos** validados (`target="_blank"
-  rel="noopener noreferrer"`) — URL del artefacto HTML interactivo (un clic), PNG
+rel="noopener noreferrer"`) — URL del artefacto HTML interactivo (un clic), PNG
   de respaldo, estado de comparación, cobertura, y aviso de caducidad
   (`CADUCADA`/expirando en una ventana de 48 h). Nueva lib pura
   `runner/lib/projection-evidence.mjs` (validación de URLs https+github.com,
@@ -204,7 +237,6 @@ ya cubiertos para NO re-auditarlos tras un handoff. El canvas expone el botón
   dry-run desde disco para inspección. Tests: `runner/test/issue-414.test.mjs`
   (12 casos: rechazo de URLs inseguras, límites de frescura, parseo de
   artefactos, binding SHA en dry-run y render seguro).
-
 
 - **Dry-run harness y decisión go/no-go de Projections (#364)**: nueva herramienta
   `tools/projections-dry-run.mjs` que produce un artefacto de evidencia estructural
