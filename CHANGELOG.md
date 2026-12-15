@@ -27,6 +27,15 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- **ADR 0008 — identidad de aprobación de contratos (#472)**: nuevo
+  `docs/adr/0008-contract-approval-identity.md`. Documenta la problemática del par de
+  claves Ed25519 local como identidad de aprobación del contrato `sf-architecture-contract/v1`
+  (posesión ≠ identidad, escalado inviable, evidencia de fricción en la Fase E de #453)
+  y compara tres soluciones: mantener el keypair local (fallback offline/bootstrap),
+  aprobación con identidad de plataforma anclada al digest del contrato (review APPROVE /
+  environment approval rule verificada vía `gh api`), y commits firmados GPG/SSH como
+  refuerzo de no-repudio. Propuesta: conservar el anclaje de digests y delegar la
+  identidad a la plataforma. Solo documentación; sin cambios de runner.
 - **Benchmark reproducible de architecture-review y corpus de evidencia (#419)**:
   nueva suite pública de fixtures deterministas en `experiments/architecture-benchmark/`
   (`corpus.mjs` + `run.mjs` + `demo.mjs`): corpus Git de 10 commits (`c0`–`c9`) con
@@ -405,6 +414,32 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
 
 ### Fixed
 
+- **Windows-only test failures in architecture tests and install-tests
+  (follow-up of #453)**: `runner/test/architecture.test.mjs` (and the
+  `tools/architecture-contract-native.mjs` helper) resolved the CLI `file://` URL
+  with `decodeURIComponent(cli.pathname)`, which yields `/C:/...` on Windows and
+  produced `MODULE_NOT_FOUND` in tests 3 and 15; both now use `fileURLToPath()`
+  from `node:url` (equivalent on POSIX). The `sf-install: rutas por arnes` test in
+  `tests/install-tests.ps1` imported `sf-install.mjs` via a cwd-relative specifier,
+  so running the suite from any directory other than the repo root made node fail,
+  `$out` stayed null and `.Replace()` threw; the test now imports the module by
+  absolute file URL, runs from a foreign cwd (temp dir) to prove cwd-independence,
+  and asserts the exit code before parsing the output. Architecture suite: 14 pass /
+  0 fail on Windows; install-tests: 28/28 from repo root and from the runner dir.
+
+- **Projection ID discovery path in architecture work orders (#453 Phase E
+  demo)**: Plan and Grill work orders required "the ID of an existing static
+  projection" but never told the agent how to discover one. On a target repo
+  without repo-local definitions the agent failed closed, wrote no target and
+  no report, and the Grill task failed. `architecturePlanNote` now ships the
+  discovery commands (`projections list --revision <base> --json` — the CLI
+  rejects a positional `<base>` —, `projections extractor list`,
+  `projections show <base> -p <id> --definition-revision <base> --json
+  --no-cache`) with a unit test covering both work orders. A second demo run
+  showed the agent prefixing the pinned CLI with an unrelated harness binary
+  (`unknown command "projections"`); the note now pins the `projections`
+  binary itself (`projections --version` must report `projections 0.4.0`,
+  never invoked as another CLI's subcommand), asserted by the same test.
 - **Check `reproducible` del structural-review-lab y gate de secrets #338
   bloqueaban la CI sobre el layout por carpeta (seguimiento de #453)**: el
   adapter advisory (`runner/lib/projections.mjs`) ahora detecta el layout del
