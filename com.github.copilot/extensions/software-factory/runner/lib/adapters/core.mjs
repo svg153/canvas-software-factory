@@ -62,7 +62,14 @@ export function resolveLaunch(cmd, args, env) {
   if (!resolved || !/\.(cmd|bat)$/i.test(resolved)) return { cmd: resolved || cmd, args };
   const bad = [resolved, ...args].find((a) => !CMD_SAFE_ARG.test(a));
   if (bad !== undefined) throw new Error('argument contains characters unsafe for a Windows .cmd shim; refusing to launch');
-  return { cmd: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', [resolved, ...args].map((a) => '"' + a + '"').join(' ')], verbatim: true };
+  // Do NOT quote the tokens: every token passed the CMD_SAFE_ARG allow-list above, so none
+  // contains spaces, quotes or cmd metacharacters, and unquoted tokens parse correctly.
+  // Quoting every token breaks cmd.exe /c: with /S present the documented quote-preservation
+  // rule never applies (see `cmd /?`), and an all-quoted line such as `"prog.CMD" "exec"` is
+  // reported as a single unrecognized token ("... no se reconoce como un comando interno o
+  // externo") instead of being launched. Verified on Windows with node's spawn +
+  // windowsVerbatimArguments: the unquoted join launches npm .cmd shims correctly.
+  return { cmd: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', [resolved, ...args].join(' ')], verbatim: true };
 }
 
 export function findOnPath(bin, env = process.env) {

@@ -41,7 +41,7 @@ test("config harness/model -> launch command for that harness and model", async 
     assert.equal(r.code, 0, r.stderr);
     assert.match(r.stdout, /harness=codex model=gpt-x/);
     assert.deepEqual(get("codex").buildCommand({ prompt: "p", model: "gpt-x" }),
-      { cmd: "codex", args: ["exec", "--full-auto", "--model", "gpt-x"], stdin: "p" });
+      { cmd: "codex", args: ["exec", "--sandbox", "workspace-write", "--model", "gpt-x"], stdin: "p" });
   } finally { await rm(repo, { recursive: true, force: true }); }
 });
 

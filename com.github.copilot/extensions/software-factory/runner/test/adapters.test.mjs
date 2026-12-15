@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { list, get, resolve } from '../lib/adapters/index.mjs';
-import { killTree } from '../lib/adapters/core.mjs';
+import { killTree, resolveLaunch } from '../lib/adapters/core.mjs';
 
 const fake = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'test-support', 'fake-harness.mjs');
 const command = { cmd: process.execPath, args: [fake] };
@@ -21,7 +21,7 @@ test('list/get/resolve', () => {
 const expected = {
   copilot: { args: ['-p', '--model', 'm1'], stdin: true },
   claude: { args: ['-p', '--permission-mode', 'acceptEdits', '--model', 'm1'], stdin: true },
-  codex: { args: ['exec', '--full-auto', '--model', 'm1'], stdin: true },
+  codex: { args: ['exec', '--sandbox', 'workspace-write', '--model', 'm1'], stdin: true },
   opencode: { args: ['run', '-m', 'm1'], stdin: true },
   gemini: { args: ['-p', '--model', 'm1'], stdin: true },
 };
@@ -39,6 +39,30 @@ for (const [id, e] of Object.entries(expected)) {
     assert.equal(got.stdin, e.stdin ? 'hello "x"' : '');
   });
 }
+
+// Regression: resolveLaunch used to wrap EVERY token in quotes for `cmd.exe /d /s /c`, and
+// cmd.exe misparses that form on Windows (the whole all-quoted line is reported as a single
+// unrecognized token, so npm .cmd shims like codex.CMD never launch). CMD_SAFE_ARG already
+// rejects spaces/quotes/metacharacters, so the command line must be joined UNQUOTED.
+test('resolveLaunch joins CMD-safe tokens without quoting', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-resolve-'));
+  fs.writeFileSync(path.join(dir, 'fakecli.CMD'), '@echo off\r\n');
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+  try {
+    const env = { PATH: dir, PATHEXT: '.CMD' };
+    const launch = resolveLaunch('fakecli', ['exec', '--sandbox', 'workspace-write', '--model', 'm1'], env);
+    assert.equal(launch.cmd, process.env.ComSpec || 'cmd.exe');
+    assert.deepEqual(launch.args.slice(0, 3), ['/d', '/s', '/c']);
+    assert.equal(launch.args[3], `${path.join(dir, 'fakecli.CMD')} exec --sandbox workspace-write --model m1`);
+    assert.equal(launch.verbatim, true);
+    assert.ok(!launch.args[3].includes('"'));
+    assert.throws(() => resolveLaunch('fakecli', ['bad arg'], env), /unsafe for a Windows \.cmd shim/);
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test('no model omits flag', () => {
   assert.deepEqual(get('copilot').buildCommand({ prompt: 'p' }).args, ['-p']);
