@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { createIssuesFromDraft } from "../lib/gh.mjs";
 import { defaultState, paths, saveState } from "../lib/state.mjs";
-import { architecturePaths, prepareArchitecture, architectureGate, reviewArchitecture, compareTopology, inspectArchitecture, architectureIssueBody, architectureTaskMatches, validateArchitecturePr, verifyBoundIssue } from "../lib/architecture.mjs";
+import { architecturePaths, prepareArchitecture, approveArchitecture, architectureGate, reviewArchitecture, compareTopology, inspectArchitecture, architectureIssueBody, architectureTaskMatches, validateArchitecturePr, verifyBoundIssue } from "../lib/architecture.mjs";
 const base="a".repeat(40),head="b".repeat(40);
 const graph={protocolVersion:0,schema:"dag/v0",presence:"present",entities:[{id:"job:build",kind:"job"},{id:"job:test",kind:"job"}],relationships:[{id:"link",kind:"precedes",from:"job:build",to:"job:test"}]};
 const changed={...graph,entities:[...graph.entities,{id:"job:review",kind:"job"}],relationships:[...graph.relationships,{id:"extra",kind:"precedes",from:"job:test",to:"job:review"}]};
@@ -104,6 +104,35 @@ test("failed Grill and multiple issues cannot be sealed",async t=>{
   state.tasks[0].status="done";
   await writeFile(p.draft,JSON.stringify({issues:[{title:"One"},{title:"Two"}]}));
   await assert.rejects(()=>prepareArchitecture(state,{run}),/Single executable/);
+});
+
+test("platform-identity approval binds an allowlisted gh login to the exact contract digest",async t=>{
+  const {state,files}=await setup(t);
+  const prev=process.env.SF_APPROVAL_ALLOWED_LOGINS;
+  t.after(()=>{prev===undefined?delete process.env.SF_APPROVAL_ALLOWED_LOGINS:process.env.SF_APPROVAL_ALLOWED_LOGINS=prev;});
+  delete process.env.SF_APPROVAL_ALLOWED_LOGINS;
+  await prepareArchitecture(state,{run});
+  const runGh=login=>async args=>args[0]==="api"&&args[1]==="user"?JSON.stringify({login,id:42}):(()=>{throw Error("unexpected gh call");})();
+  // Fail-closed: no allowlist means neither approval nor platform signing.
+  await assert.rejects(()=>approveArchitecture(state,{runGh:runGh("svg153")}),/allow-list/);
+  assert.equal((await architectureGate(state)).status,"blocked");
+  process.env.SF_APPROVAL_ALLOWED_LOGINS="someone-else";
+  await assert.rejects(()=>approveArchitecture(state,{runGh:runGh("svg153")}),/not allow-listed/);
+  process.env.SF_APPROVAL_ALLOWED_LOGINS="Other, SVG153 ";
+  const approval=await approveArchitecture(state,{runGh:runGh("svg153")});
+  assert.equal(approval.status,"approved");
+  assert.equal(approval.digest,(await architectureGate(state)).digest);
+  await assert.rejects(()=>approveArchitecture(state,{runGh:runGh("svg153")}),/EEXIST/);
+  assert.equal((await architectureGate(state)).status,"signed");
+  assert.equal((await inspectArchitecture(state,{run,runGh:runGh("svg153")})).status,"platform-approved");
+  // Liveness: a live gh identity outside the allowlist invalidates the record.
+  process.env.SF_APPROVAL_ALLOWED_LOGINS="someone-else";
+  assert.equal((await architectureGate(state)).status,"blocked");
+  // Contract tampering invalidates the bound approval record.
+  process.env.SF_APPROVAL_ALLOWED_LOGINS="Other, SVG153 ";
+  const bytes=JSON.parse(await readFile(files.contract));
+  await writeFile(files.contract,JSON.stringify({...bytes,planDigest:"f".repeat(64)},null,2)+"\n");
+  assert.equal((await architectureGate(state)).status,"blocked");
 });
 
 test("read-only inspection shows exact contract, target delta, signature and changed inputs",async t=>{

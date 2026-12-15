@@ -17,6 +17,14 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- **Aprobación del contrato por identidad de plataforma (ADR 0008, opción B)**:
+  `sf.mjs architecture approve` escribe un registro `sf-architecture-approval/v1`
+  que ancla `{repo, round, contractDigest, approver {login, id}, approvedAt}` al
+  digest exacto del contrato, resolviendo la identidad autenticada vía
+  `gh api user` y exigiendo allowlist `SF_APPROVAL_ALLOWED_LOGINS` (fail-closed).
+  Cada lectura revalida digest e identidad en vivo; la ruta Ed25519 existente queda
+  intacta y con precedence. Nuevo estado de inspección `platform-approved`.
+  Documentado en `docs/architecture-contract-runner.md` y ADR 0008.
 - **ADR 0008 — identidad de aprobación de contratos (#472)**: nuevo
   `docs/adr/0008-contract-approval-identity.md`. Documenta la problemática del par de
   claves Ed25519 local como identidad de aprobación del contrato `sf-architecture-contract/v1`

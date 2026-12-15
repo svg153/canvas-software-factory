@@ -52,7 +52,7 @@ import { validateTaskPrMapping, closingKeywordWarning } from "./lib/mapping.mjs"
 import { syncMainCheckout, isCommitInBase } from "./lib/git.mjs";
 import { claimableIssues, blockedIssues } from "./lib/graph.mjs";
 import { collectRoundProjections, collectProjectionReview, parseProjectionIds } from "./lib/projections.mjs";
-import { architectureEnabled, architecturePaths, prepareArchitecture, architectureGate, reviewArchitecture, architectureBinding, architectureTaskMatches, verifyBoundIssue, validateArchitecturePr } from "./lib/architecture.mjs";
+import { architectureEnabled, architecturePaths, prepareArchitecture, approveArchitecture, architectureGate, reviewArchitecture, architectureBinding, architectureTaskMatches, verifyBoundIssue, validateArchitecturePr } from "./lib/architecture.mjs";
 import { refreshDeliveryEvidence, isNonCodeIssue } from "./lib/delivery.mjs";
 import {
   readPrReadiness,
@@ -1639,6 +1639,10 @@ async function cmdArchitecture() {
     console.log(JSON.stringify(await prepareArchitecture(state),null,2));
     return;
   }
+  if (operation === "approve") {
+    console.log(JSON.stringify(await approveArchitecture(state),null,2));
+    return;
+  }
   if (operation === "status") {
     console.log(JSON.stringify({enabled:architectureEnabled(state),files:architecturePaths(state),gate:await architectureGate(state)},null,2));
     return;
@@ -1654,7 +1658,7 @@ async function cmdArchitecture() {
     console.log(JSON.stringify(result,null,2));
     return;
   }
-  throw Error("architecture: enable | prepare | status | review");
+  throw Error("architecture: enable | prepare | approve | status | review");
 }
 
 // Manifiesto de continuación (#347): determinista y de solo lectura (no escribe
