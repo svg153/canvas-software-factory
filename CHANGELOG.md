@@ -17,6 +17,15 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- **ADR 0008 — identidad de aprobación de contratos (#472)**: nuevo
+  `docs/adr/0008-contract-approval-identity.md`. Documenta la problemática del par de
+  claves Ed25519 local como identidad de aprobación del contrato `sf-architecture-contract/v1`
+  (posesión ≠ identidad, escalado inviable, evidencia de fricción en la Fase E de #453)
+  y compara tres soluciones: mantener el keypair local (fallback offline/bootstrap),
+  aprobación con identidad de plataforma anclada al digest del contrato (review APPROVE /
+  environment approval rule verificada vía `gh api`), y commits firmados GPG/SSH como
+  refuerzo de no-repudio. Propuesta: conservar el anclaje de digests y delegar la
+  identidad a la plataforma. Solo documentación; sin cambios de runner.
 - **Benchmark reproducible de architecture-review y corpus de evidencia (#419)**:
   nueva suite pública de fixtures deterministas en `experiments/architecture-benchmark/`
   (`corpus.mjs` + `run.mjs` + `demo.mjs`): corpus Git de 10 commits (`c0`–`c9`) con
