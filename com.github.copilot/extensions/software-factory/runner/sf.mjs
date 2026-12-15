@@ -61,6 +61,7 @@ import {
   architecturePaths,
   proposeIntentArchitecture,
   prepareArchitecture,
+  approveArchitecture,
   architectureGate,
   reviewArchitecture,
   architectureBinding,
@@ -1729,6 +1730,10 @@ async function cmdArchitecture() {
     );
     return;
   }
+  if (operation === "approve") {
+    console.log(JSON.stringify(await approveArchitecture(state),null,2));
+    return;
+  }
   if (operation === "status") {
     console.log(
       JSON.stringify(
@@ -1756,7 +1761,7 @@ async function cmdArchitecture() {
     console.log(JSON.stringify(result, null, 2));
     return;
   }
-  throw Error("architecture: enable | intent | prepare | status | review");
+  throw Error("architecture: enable | intent | prepare | approve | status | review");
 }
 
 // Manifiesto de continuación (#347): determinista y de solo lectura (no escribe

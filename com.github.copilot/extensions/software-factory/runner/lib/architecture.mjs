@@ -30,6 +30,18 @@ const text = (value) =>
   value.length > 0 &&
   value.length <= 256 &&
   ![...value].some((c) => c.charCodeAt(0) < 32);
+// Fail-closed allowlist of platform logins allowed to approve via gh identity
+// (ADR 0008, option B). Never defaults to any identity.
+const approvalLogins = () => {
+  const set = new Set(
+    String(process.env.SF_APPROVAL_ALLOWED_LOGINS || "")
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
+  );
+  if (!set.size) fail("Approval allow-list required (SF_APPROVAL_ALLOWED_LOGINS)");
+  return set;
+};
 const fail = (message) => {
   throw new Error(message);
 };
@@ -47,6 +59,7 @@ export function architecturePaths(state) {
     contract: stem + ".contract.json",
     signature: stem + ".sig",
     intent: stem + ".intent.json",
+    approval: stem + ".approval.json",
   };
 }
 
@@ -420,6 +433,36 @@ export async function prepareArchitecture(
   };
 }
 
+// ADR 0008, option B: platform-identity approval. Records the authenticated gh
+// login (fail-closed allowlist) bound to the exact sealed contract digest. The
+// record is created exclusively and re-verified against the live gh identity
+// at every read.
+export async function approveArchitecture(state,{runGh=gh}={}) {
+  if (!architectureEnabled(state) || state.phase !== "grill") fail("Enable architecture mode and finish Grill first");
+  const grill = (state.tasks || []).filter(t => t.round === state.round && t.phase === "grill");
+  if (!grill.length || grill.some(t => t.status !== "done")) fail("Grill must complete successfully before approval");
+  await assertStateDirectory(state);
+  const files = architecturePaths(state);
+  const bytes = await boundedRead(files.contract);
+  const contract = checkContract(JSON.parse(bytes),state);
+  const digest = sha(bytes);
+  const p = paths(state.repo_path);
+  const planBytes = await boundedRead(p.plan);
+  const draftBytes = await boundedRead(p.draft);
+  if (sha(planBytes) !== contract.planDigest || sha(draftBytes) !== contract.draftDigest) fail("Plan or issue draft changed after Grill");
+  validateDraft(draftBytes);
+  const allow = approvalLogins();
+  const user = JSON.parse(await runGh(["api","user"]));
+  const login = String(user?.login || "");
+  if (!allow.has(login.toLowerCase())) fail("Approver identity is not allow-listed");
+  if (!Number.isSafeInteger(user?.id) || user.id <= 0) fail("Invalid approver identity");
+  const record = { format:"sf-architecture-approval/v1", method:"platform-identity", repo:state.repo, round:state.round,
+    contractDigest:digest, approver:{login,id:user.id}, approvedAt:new Date().toISOString() };
+  await writeFile(files.approval,Buffer.from(JSON.stringify(record,null,2)+"\n"),{flag:"wx",mode:0o600});
+  return { status:"approved", method:"platform-identity", repo:state.repo, round:state.round, digest,
+    approver:{login,id:user.id}, file:files.approval };
+}
+
 async function trustedKey(state, keyPath) {
   if (!keyPath || !isAbsolute(keyPath)) fail("External absolute public key path required");
   const keyFile = await realpath(keyPath);
@@ -437,18 +480,48 @@ async function trustedKey(state, keyPath) {
   return key;
 }
 
+async function readPlatformApproval(state, files, digest, runGh) {
+  const record = JSON.parse(await boundedRead(files.approval, 16384));
+  if (
+    record?.format !== "sf-architecture-approval/v1" ||
+    record.method !== "platform-identity" ||
+    record.repo !== state.repo ||
+    record.round !== state.round ||
+    record.contractDigest !== digest ||
+    !text(record.approver?.login) ||
+    !Number.isSafeInteger(record.approver?.id) ||
+    record.approver.id <= 0 ||
+    !text(record.approvedAt) ||
+    Number.isNaN(Date.parse(record.approvedAt))
+  )
+    fail("Architecture approval record invalid");
+  // Liveness: the approving platform identity must still be allowlisted now.
+  const user = JSON.parse(await runGh(["api", "user"]));
+  if (!approvalLogins().has(String(user?.login || "").toLowerCase()))
+    fail("Approver identity is not allow-listed");
+  return "platform-identity";
+}
+
 export async function readApprovedArchitecture(
   state,
-  { keyPath = process.env.SF_ARCHITECTURE_PUBLIC_KEY, checkInputs = false } = {},
+  { keyPath = process.env.SF_ARCHITECTURE_PUBLIC_KEY, checkInputs = false, runGh = gh } = {},
 ) {
   await assertStateDirectory(state);
   const files = architecturePaths(state);
   const bytes = await boundedRead(files.contract);
-  const signature = await boundedRead(files.signature, 64);
-  const key = await trustedKey(state, keyPath);
-  if (signature.length !== 64 || !verify(null, bytes, key, signature))
-    fail("Architecture signature invalid");
   const contract = checkContract(JSON.parse(bytes), state);
+  const digest = sha(bytes);
+  let method;
+  try {
+    const signature = await boundedRead(files.signature, 64);
+    const key = await trustedKey(state, keyPath);
+    if (signature.length !== 64 || !verify(null, bytes, key, signature))
+      fail("Architecture signature invalid");
+    method = "keypair";
+  } catch {
+    // ADR 0008, option B: platform-identity approval bound to this exact digest.
+    method = await readPlatformApproval(state, files, digest, runGh);
+  }
   if (contract.intentDigest !== undefined) {
     // #453: the external approval checkpoint recomputes the intent digest from
     // the persisted plan payload; a missing or tampered plan blocks the gate.
@@ -466,7 +539,7 @@ export async function readApprovedArchitecture(
     validateDraft(draftBytes);
     draftRaw = draftBytes.toString("utf8");
   }
-  return { contract, digest: sha(bytes), ...(checkInputs ? { draftRaw } : {}) };
+  return { contract, digest, method, ...(checkInputs ? { draftRaw } : {}) };
 }
 
 export async function architectureGate(state, options = {}) {
@@ -517,7 +590,7 @@ export async function verifyBoundIssue(
   { keyPath = process.env.SF_ARCHITECTURE_PUBLIC_KEY, runGh = gh, requireOpen = true } = {},
 ) {
   const b = architectureBinding(state);
-  const a = await readApprovedArchitecture(state, { keyPath, checkInputs: true });
+  const a = await readApprovedArchitecture(state, { keyPath, runGh, checkInputs: true });
   if (!b || b.digest !== a.digest) fail("Missing contract-bound issue");
   const item = validateDraft(a.draftRaw);
   const issue = JSON.parse(await runGh(["api", "repos/" + state.repo + "/issues/" + b.issue]));
@@ -655,7 +728,7 @@ export async function reviewArchitecture(
     status: "incomplete",
   };
   try {
-    const { contract: c, digest } = await readApprovedArchitecture(state, { keyPath });
+    const { contract: c, digest } = await readApprovedArchitecture(state, { keyPath, runGh });
     result.contractDigest = digest;
     if (sha(await boundedRead(paths(state.repo_path).plan)) !== c.planDigest)
       return { ...result, reason: "plan changed after approval" };
@@ -708,7 +781,7 @@ export async function reviewArchitecture(
       return { ...result, reason: "PR changed during review" };
     const final = await validateArchitecturePr(state, task, pr, { keyPath, runGh });
     if (final.head !== result.head) return { ...result, reason: "PR changed during review" };
-    const confirmed = await readApprovedArchitecture(state, { keyPath, checkInputs: true });
+    const confirmed = await readApprovedArchitecture(state, { keyPath, runGh, checkInputs: true });
     if (
       confirmed.digest !== digest ||
       sha(await boundedRead(paths(state.repo_path).plan)) !== c.planDigest
@@ -765,7 +838,7 @@ export async function reviewArchitecture(
 
 export async function inspectArchitecture(
   state,
-  { keyPath = process.env.SF_ARCHITECTURE_PUBLIC_KEY, run = command } = {},
+  { keyPath = process.env.SF_ARCHITECTURE_PUBLIC_KEY, run = command, runGh = gh } = {},
 ) {
   if (!state || !architectureEnabled(state)) return { enabled: false, status: "disabled" };
   const result = {
@@ -810,14 +883,17 @@ export async function inspectArchitecture(
     }
     result.status = "awaiting-signature";
     try {
-      const approved = await readApprovedArchitecture(state, { keyPath });
+      const approved = await readApprovedArchitecture(state, { keyPath, runGh });
       if (approved.digest !== result.digest) fail("Contract changed during inspection");
+      result.approvalMethod = approved.method;
       result.status =
         result.planMatches && (!["grill", "issues"].includes(state.phase) || result.draftMatches)
-          ? "signature-valid"
+          ? approved.method === "keypair"
+            ? "signature-valid"
+            : "platform-approved"
           : "inputs-changed";
     } catch {
-      /* Missing or invalid signature is never approval. */
+      /* Missing or invalid approval is never approval. */
     }
     if (
       !result.planMatches ||
@@ -826,11 +902,11 @@ export async function inspectArchitecture(
     )
       result.status = "inputs-changed";
     if (["grill", "issues"].includes(state.phase)) {
-      const gate = await architectureGate(state, { keyPath });
+      const gate = await architectureGate(state, { keyPath, runGh });
       result.gate =
         gate?.status === "signed" &&
         gate.digest === result.digest &&
-        result.status === "signature-valid"
+        ["signature-valid", "platform-approved"].includes(result.status)
           ? "signed"
           : "blocked";
     }
@@ -868,20 +944,8 @@ export async function inspectArchitecture(
       result.baselineUnavailable = true;
     }
     // Recheck after potentially slow extraction; the view is still a snapshot.
-    if (
-      sha(await boundedRead(files.contract)) !== result.digest ||
-      sha(await boundedRead(p.plan)) !== sha(plan)
-    )
-      return {
-        enabled: true,
-        round: state.round,
-        phase: state.phase,
-        status: "inputs-changed",
-        gate: "blocked",
-        advisoryOnly: true,
-      };
     if (["grill", "issues"].includes(state.phase)) {
-      const finalGate = await architectureGate(state, { keyPath });
+      const finalGate = await architectureGate(state, { keyPath, runGh });
       if (
         result.gate === "signed" &&
         (finalGate?.status !== "signed" || finalGate.digest !== result.digest)

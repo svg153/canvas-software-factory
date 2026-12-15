@@ -1,6 +1,6 @@
 # ADR 0008 — Identidad de aprobación de contratos: delegar al IdP y anclar al digest
 
-- **Estado**: propuesta
+- **Estado**: aceptada (opción B implementada en el runner; ver nota de implementación abajo)
 - **Fecha**: 2026-12-15
 - **Issue**: #472 (documentación de la decisión; evidencia de fricción en la Fase E de #453,
   demo `svg153/factory-demo`)
@@ -97,6 +97,18 @@ aprobar sigue necesitando lógica propia; curva de configuración de GPG/SSH.
    contenido, cuando el contexto lo exija.
 4. **A queda como fallback offline/bootstrap**, declarando explícitamente que no prueba
    identidad humana ni calidad del plan.
+
+### Nota de implementación (opción B)
+
+El mecanismo entregado es la variante local-first de B: `sf.mjs architecture approve`
+escribe un registro `sf-architecture-approval/v1` que ancla `{repo, round,
+contractDigest, approver {login, id}, approvedAt}` al digest exacto del contrato,
+resolviendo la identidad autenticada vía `gh api user` y exigiendo que el login esté en
+la allowlist `SF_APPROVAL_ALLOWED_LOGINS` (fail-closed si no está definida). Cada lectura
+de aprobación revalida el digest y re-verifica la identidad en vivo; el keypair Ed25519
+(A) sigue disponible como ruta de firma con precedence. Las variantes B-plataforma
+(review APPROVE / environment approval rules) quedan como endurecimiento futuro cuando
+haga falta evidencia en el propio GitHub.
 
 ## Consecuencias
 
