@@ -15,6 +15,16 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ## [Unreleased]
 
+### Fixed
+
+- **BOM tolerance for agent-written architecture JSON (#453 Phase E demo)**:
+  the Grill agent wrote `architecture-r1.target.json` with a UTF-8 BOM and
+  `architecture prepare` failed with "Unexpected token '\uFEFF'". The
+  architecture seal now strips a leading BOM at the JSON parse boundary for
+  the target request and issue draft (unit test included). Digests stay bound
+  to the exact raw bytes, so post-signature replay validation is unchanged.
+  Binary inputs (raw Ed25519 signature, public key) are not touched.
+
 ### Added
 
 - **ADR 0008 — identidad de aprobación de contratos (#472)**: nuevo
