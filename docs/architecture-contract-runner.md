@@ -32,12 +32,24 @@ openssl pkeyutl -sign -inkey /operator-only/private.pem -rawin \
 
 Never expose the private key to the agent, its tools, the repository or Actions. An example test key is not human approval. The controller verifies the signature and the current plan/draft hashes before Grill advances and before Issues materializes work. Missing signature, failed Grill, wrong key or changed plan/draft blocks. No automatic re-sign or overwrite. A replacement needs an operator-managed replan; first pilot has no reset UX.
 
+### Platform-identity approval (ADR 0008, option B)
+
+Teams operating on GitHub already have authenticated platform identities, so a dedicated keypair per approver adds cost without adding trust when the approver is the repository owner anyway. The runner therefore also accepts a platform-identity approval record instead of a detached signature:
+
+```bash
+export SF_ARCHITECTURE_REQUIRED=1
+export SF_APPROVAL_ALLOWED_LOGINS=owner-login   # comma-separated, case-insensitive, fail-closed
+sf.mjs architecture approve /path/to/repo
+```
+
+This runs only after Grill is done and the contract is sealed. It verifies the current plan/draft hashes, resolves the authenticated identity via `gh api user`, requires that login to be in `SF_APPROVAL_ALLOWED_LOGINS` (no allowlist means no approval), and exclusively writes `architecture-rN.approval.json` (0600) binding `{repo, round, contractDigest, approver {login, id}, approvedAt}` to the exact contract bytes. Every read that consumes approval re-verifies the record against the current contract digest and re-checks the live `gh api user` identity against the allowlist; a removed or changed approver invalidates the approval. The Ed25519 signature path is unchanged and takes precedence when both are present. The approval record proves an authenticated platform login approved the exact digest; it is not a claim of offline human review quality. See [ADR 0008](adr/0008-contract-approval-identity.md).
+
 Review runs before emitting the review work order and can be refreshed via `architecture ... review` while in Review. It verifies the signature, plan, exact recorded PR base/head, baseline extraction and definition digest, then uses Projections on the exact head with the base-owned definition, without --trust. It rechecks live PR metadata before reporting match/deviation/incomplete. Custom extractor, absent/empty extraction, unexpected provenance limitations, missing inputs, wrong digest, changed base/head or multiple PRs cannot be reported as a match. The pinned CLI reports three known generic caveats for exact Git-object extraction (local execution not sandboxed, external toolchains not pinned, immutable Git objects without checkout filters). These are explicitly allowed and retained in review evidence, not silently discarded; other caveats fail closed. Review is advisory, never merge authority. The draft can legitimately evolve after issue creation, so the review checks the signed contract and plan, not the later draft.
 
 ## Trust boundaries and limitations
 
 - The trusted operator must configure the public key and keep the mandatory opt-in environment and runner beyond the implementer's write access. Same-UID agents can edit local state, environment or runner; no adversarial isolation claim.
-- The signature proves possession of the configured signing key, not human identity or quality of the plan. There is no independent human approval in synthetic CI.
+- The signature proves possession of the configured signing key, not human identity or quality of the plan. There is no independent human approval in synthetic CI. The platform-identity alternative proves an allowlisted authenticated `gh` login approved the exact contract digest; its trust rests on the platform account and its credentials, not on a dedicated keypair.
 - This is not a transaction spanning the file reads and GitHub issue writes; concurrent hostile filesystem changes are outside the pilot's trust model.
 - Only a single PR with unchanged base is covered. Multi-PR rounds, base drift/replanning, per-issue contracts, UI and durable approval provenance remain follow-ups.
 - Only IDs, kinds and relationship endpoints are compared. No attribute/data, execution semantics, rules or behavioral checks are replaced. v0.4.0 cannot establish complete extraction coverage.

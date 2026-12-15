@@ -51,8 +51,24 @@ import { detectCapabilities } from "./lib/capabilities.mjs";
 import { validateTaskPrMapping, closingKeywordWarning } from "./lib/mapping.mjs";
 import { syncMainCheckout, isCommitInBase } from "./lib/git.mjs";
 import { claimableIssues, blockedIssues } from "./lib/graph.mjs";
-import { collectRoundProjections, collectProjectionReview, parseProjectionIds } from "./lib/projections.mjs";
-import { architectureEnabled, architecturePaths, prepareArchitecture, architectureGate, reviewArchitecture, architectureBinding, architectureTaskMatches, verifyBoundIssue, validateArchitecturePr } from "./lib/architecture.mjs";
+import {
+  collectRoundProjections,
+  collectProjectionReview,
+  parseProjectionIds,
+} from "./lib/projections.mjs";
+import {
+  architectureEnabled,
+  architecturePaths,
+  proposeIntentArchitecture,
+  prepareArchitecture,
+  approveArchitecture,
+  architectureGate,
+  reviewArchitecture,
+  architectureBinding,
+  architectureTaskMatches,
+  verifyBoundIssue,
+  validateArchitecturePr,
+} from "./lib/architecture.mjs";
 import { refreshDeliveryEvidence, isNonCodeIssue } from "./lib/delivery.mjs";
 import {
   readPrReadiness,
@@ -77,11 +93,7 @@ import {
   recordFinding,
   setFindingStatus,
 } from "./lib/audit.mjs";
-import {
-  checkAuditContract,
-  checkAuditReport,
-  resolveAuditAxis,
-} from "./lib/contracts.mjs";
+import { checkAuditContract, checkAuditReport, resolveAuditAxis } from "./lib/contracts.mjs";
 import {
   acquireClaim,
   renewClaim,
@@ -111,7 +123,16 @@ const deliveryTtlMs = () => {
 // La simulación SOLO existe donde está implementada (clon aislado). init/start/
 // pause/complete/status no la implementan: deben rechazar la bandera en vez de
 // ignorarla en silencio y mutar el estado igualmente.
-const DRY_COMMANDS = new Set(["next", "advance", "issues", "claim", "claims", "prs", "migrate", "resume"]);
+const DRY_COMMANDS = new Set([
+  "next",
+  "advance",
+  "issues",
+  "claim",
+  "claims",
+  "prs",
+  "migrate",
+  "resume",
+]);
 
 function need(state) {
   if (!state) {
@@ -173,15 +194,15 @@ const phasePlan = {
         .filter((t) => t.phase === "implement" && t.round === s.round)
         .map((t) => Number(t.issue?.number ?? t.meta?.issue?.number)),
     );
-    const bound=architectureEnabled(s)?architectureBinding(s):null;
+    const bound = architectureEnabled(s) ? architectureBinding(s) : null;
     const work = claimableIssues(s)
-      .filter(i=>!architectureEnabled(s)||Number(i.number)===bound?.issue)
+      .filter((i) => !architectureEnabled(s) || Number(i.number) === bound?.issue)
       .filter((i) => !inRound.has(Number(i.number)))
       .slice(0, slots)
       .map((i) => ({
         title: `Implementar #${i.number} ${flattenIssueText(i.title)}`,
         prompt: (st, t) => implementPrompt(st, t, i),
-        meta: { issue: i, ...(bound?{architecture_digest:bound.digest}:{}) },
+        meta: { issue: i, ...(bound ? { architecture_digest: bound.digest } : {}) },
       }));
     // #33: un work order de feedback por PR abierto del round sin pase previo.
     for (const pr of pendingPrs(s)) {
@@ -204,13 +225,19 @@ async function emitTasks(state, { dryRun = false } = {}) {
     try {
       state.projections = await collectRoundProjections(state);
     } catch {
-      state.projections = { round: state.round, advisoryOnly: true, reviews: [], reason: "Projection configuration or evidence unavailable" };
+      state.projections = {
+        round: state.round,
+        advisoryOnly: true,
+        reviews: [],
+        reason: "Projection configuration or evidence unavailable",
+      };
     }
   }
   if (!dryRun && state.phase === "review" && architectureEnabled(state)) {
     state.architecture_review = await reviewArchitecture(state);
   }
-  if (!dryRun && state.phase==="implement" && architectureEnabled(state)) await verifyBoundIssue(state);
+  if (!dryRun && state.phase === "implement" && architectureEnabled(state))
+    await verifyBoundIssue(state);
   const plan = phasePlan[state.phase]?.(state) || [];
   for (const entry of plan) {
     const t = newTask(state, state.phase, entry.title);
@@ -461,9 +488,7 @@ async function cmdAudit() {
       }
       const reason = value("reason");
       if (!reason || !reason.trim()) {
-        console.error(
-          "audit record: --force-audit exige --reason \"<justificación>\" (#349).",
-        );
+        console.error('audit record: --force-audit exige --reason "<justificación>" (#349).');
         process.exit(2);
       }
       await logEvent(repoPath, `force-audit reason="${redactSecrets(reason.trim())}"`);
@@ -732,8 +757,9 @@ async function cmdNext() {
     }
   }
   const open = openTasks(state);
-  if (state.phase==="implement" && architectureEnabled(state)) {
-    if (open.some(t=>!architectureTaskMatches(state,t))) throw Error("Unbound implementation work order");
+  if (state.phase === "implement" && architectureEnabled(state)) {
+    if (open.some((t) => !architectureTaskMatches(state, t)))
+      throw Error("Unbound implementation work order");
     if (!dry && open.length) await verifyBoundIssue(state);
   }
   const failedNow = failedTasks(state).map((f) => ({ id: f.id, title: f.title }));
@@ -834,13 +860,13 @@ async function advancePhase(state, { dryRun = isDryRun(), noIntake = false } = {
   if (work.status === "done") return preview; // fábrica terminada: no avanza ni crea rondas extra
   let approvedDraftRaw, architectureDigest;
   if (["grill", "issues"].includes(work.phase) && architectureEnabled(work)) {
-    const gate = await architectureGate(work,{includeDraft:work.phase==="issues"});
+    const gate = await architectureGate(work, { includeDraft: work.phase === "issues" });
     if (gate?.status !== "signed") {
       preview.blocked = { reason: "architecture_contract_required" };
       return preview;
     }
-    approvedDraftRaw=gate.draftRaw;
-    architectureDigest=gate.digest;
+    approvedDraftRaw = gate.draftRaw;
+    architectureDigest = gate.digest;
   }
   if (work.phase === "issues") {
     const created = await createIssuesFromDraft(work, {
@@ -851,8 +877,8 @@ async function advancePhase(state, { dryRun = isDryRun(), noIntake = false } = {
     });
     preview.issues = created;
     preview.failures = created.failures;
-    if (architectureEnabled(work) && (created.length!==1 || created.failures?.length)) {
-      preview.blocked={reason:"architecture_issue_unbound"};
+    if (architectureEnabled(work) && (created.length !== 1 || created.failures?.length)) {
+      preview.blocked = { reason: "architecture_issue_unbound" };
       return preview;
     }
     if (architectureEnabled(work) && !dryRun) await verifyBoundIssue(work);
@@ -874,15 +900,21 @@ async function advancePhase(state, { dryRun = isDryRun(), noIntake = false } = {
       return preview;
     }
   }
-  if (work.phase==="implement" && architectureEnabled(work)) {
-    const b=architectureBinding(work);
-    const prs=(work.prs||[]).filter(p=>p.round===work.round);
-    const task=prs.length===1 && work.tasks.find(t=>t.id===prs[0].task_id);
-    if (!b || !task || !architectureTaskMatches(work,task) || task.status!=="done" || prs[0].architecture_digest!==b.digest) {
-      preview.blocked={reason:"architecture_delivery_required"};
+  if (work.phase === "implement" && architectureEnabled(work)) {
+    const b = architectureBinding(work);
+    const prs = (work.prs || []).filter((p) => p.round === work.round);
+    const task = prs.length === 1 && work.tasks.find((t) => t.id === prs[0].task_id);
+    if (
+      !b ||
+      !task ||
+      !architectureTaskMatches(work, task) ||
+      task.status !== "done" ||
+      prs[0].architecture_digest !== b.digest
+    ) {
+      preview.blocked = { reason: "architecture_delivery_required" };
       return preview;
     }
-    if (!dryRun) await validateArchitecturePr(work,task,prs[0].number);
+    if (!dryRun) await validateArchitecturePr(work, task, prs[0].number);
   }
   if (work.phase === "review") {
     // #349: parada por rendimientos decrecientes. Si el ledger no reporta
@@ -1038,9 +1070,7 @@ async function cmdComplete() {
       } catch {
         content = "";
       }
-      const verdict = axis
-        ? checkAuditContract(content, axis)
-        : checkAuditReport(content);
+      const verdict = axis ? checkAuditContract(content, axis) : checkAuditReport(content);
       if (!verdict.ok) {
         const scope = axis ? `del eje "${axis}"` : "de auditoría (sin eje declarado)";
         console.error(
@@ -1113,11 +1143,24 @@ async function cmdPr() {
   }
   let architectureRegistration;
   if (architectureEnabled(state)) {
-    if (state.phase!=="implement" || url!=="https://github.com/"+state.repo+"/pull/"+number) throw Error("Architecture PR must be registered during implementation in the target repository");
-    architectureRegistration=await validateArchitecturePr(state,t,number);
+    if (
+      state.phase !== "implement" ||
+      url !== "https://github.com/" + state.repo + "/pull/" + number
+    )
+      throw Error(
+        "Architecture PR must be registered during implementation in the target repository",
+      );
+    architectureRegistration = await validateArchitecturePr(state, t, number);
   }
   state.prs = state.prs || [];
-  const entry = { number, url, round: state.round, task_id: taskId, recorded_at: nowIso(), ...(architectureRegistration?{architecture_digest:architectureRegistration.digest}: {}) };
+  const entry = {
+    number,
+    url,
+    round: state.round,
+    task_id: taskId,
+    recorded_at: nowIso(),
+    ...(architectureRegistration ? { architecture_digest: architectureRegistration.digest } : {}),
+  };
   const existing = state.prs.find((p) => Number(p.number) === number);
   // #266: persistir los campos reales del PR (head y status open/merged/closed).
   // Best-effort como la validación de mapeo (#324): sin gh o sin PR legible el
@@ -1261,10 +1304,11 @@ async function cmdIssues() {
   const state = dry ? structuredClone(state0) : state0;
   let approvedDraftRaw, architectureDigest;
   if (architectureEnabled(state)) {
-    const gate = await architectureGate(state,{includeDraft:true});
-    if (state.phase !== "issues" || gate?.status !== "signed") throw Error("Architecture mode requires a signed contract and issues phase");
-    approvedDraftRaw=gate.draftRaw;
-    architectureDigest=gate.digest;
+    const gate = await architectureGate(state, { includeDraft: true });
+    if (state.phase !== "issues" || gate?.status !== "signed")
+      throw Error("Architecture mode requires a signed contract and issues phase");
+    approvedDraftRaw = gate.draftRaw;
+    architectureDigest = gate.digest;
   }
   const created = await createIssuesFromDraft(state, {
     approvedDraftRaw,
@@ -1272,7 +1316,8 @@ async function cmdIssues() {
     dryRun: dry,
     persistState: () => (dry ? Promise.resolve() : saveState(state.repo_path, state)),
   });
-  if (architectureEnabled(state) && (created.length!==1 || created.failures?.length)) throw Error("Architecture issue unbound");
+  if (architectureEnabled(state) && (created.length !== 1 || created.failures?.length))
+    throw Error("Architecture issue unbound");
   if (architectureEnabled(state) && !dry) await verifyBoundIssue(state);
   if (!dry) {
     await logEvent(repoPath, `issues manual: ${created.length}`);
@@ -1432,7 +1477,13 @@ async function cmdNotes() {
   }
   console.log(
     JSON.stringify(
-      { ok: true, changed: result.changed, deduped: result.deduped, removed: result.removed, notes: result.notes },
+      {
+        ok: true,
+        changed: result.changed,
+        deduped: result.deduped,
+        removed: result.removed,
+        notes: result.notes,
+      },
       null,
       2,
     ),
@@ -1612,7 +1663,18 @@ async function cmdProjections() {
   const ids = parseProjectionIds(flags("ids") || process.env.SF_PROJECTIONS_IDS);
   const number = flags("pr");
   const evidence = number
-    ? { round: state.round, advisoryOnly: true, reviews: [await collectProjectionReview({ repoPath, repo: repoSlug(state), pr: Number(number), ids })] }
+    ? {
+        round: state.round,
+        advisoryOnly: true,
+        reviews: [
+          await collectProjectionReview({
+            repoPath,
+            repo: repoSlug(state),
+            pr: Number(number),
+            ids,
+          }),
+        ],
+      }
     : await collectRoundProjections(state, { rawIds: ids.join(",") });
   await updateState(repoPath, (current) => {
     if (!current || current.round !== state.round || current.repo !== state.repo) return false;
@@ -1626,35 +1688,80 @@ async function cmdArchitecture() {
   const operation = rest[0] || "status";
   const state = need(await loadState(repoPath));
   if (operation === "enable") {
-    if (!["discover","plan","grill"].includes(state.phase)) throw Error("Enable architecture mode before issues");
-    await updateState(repoPath, current => {
-      if (!current || current.round !== state.round || !["discover","plan","grill"].includes(current.phase)) throw Error("Phase changed");
+    if (!["discover", "plan", "grill"].includes(state.phase))
+      throw Error("Enable architecture mode before issues");
+    await updateState(repoPath, (current) => {
+      if (
+        !current ||
+        current.round !== state.round ||
+        !["discover", "plan", "grill"].includes(current.phase)
+      )
+        throw Error("Phase changed");
       current.architecture_required = true;
       return current;
     });
-    console.log(JSON.stringify({enabled:true,files:architecturePaths(state)},null,2));
+    console.log(JSON.stringify({ enabled: true, files: architecturePaths(state) }, null, 2));
+    return;
+  }
+  if (operation === "intent") {
+    // #453 deadlock fix: propose the structural intent plan BEFORE sealing.
+    // Persists the plan next to the contract and prints its canonical digest
+    // for the owner to review; the approval gate recomputes it later from the
+    // persisted payload, so arbitrary digests can never be bound at prepare.
+    const objective = flags("objective");
+    if (typeof objective !== "string" || !objective.length)
+      throw Error("architecture intent requires --objective <text>");
+    const head = typeof flags("head") === "string" ? flags("head") : null;
+    console.log(
+      JSON.stringify(await proposeIntentArchitecture(state, { objective, head }), null, 2),
+    );
     return;
   }
   if (operation === "prepare") {
-    console.log(JSON.stringify(await prepareArchitecture(state),null,2));
+    // #453: the sealed intent digest must match a persisted intent plan
+    // (--intent-plan, or one previously proposed via `architecture intent`).
+    // --intent-digest only confirms that recomputed digest; never derived
+    // from a bare value, and never signed here.
+    const intentPlan = typeof flags("intent-plan") === "string" ? flags("intent-plan") : null;
+    const intentDigest =
+      flags("intent-digest") || process.env.SF_ARCHITECTURE_INTENT_DIGEST || null;
+    console.log(
+      JSON.stringify(await prepareArchitecture(state, { intentPlan, intentDigest }), null, 2),
+    );
+    return;
+  }
+  if (operation === "approve") {
+    console.log(JSON.stringify(await approveArchitecture(state),null,2));
     return;
   }
   if (operation === "status") {
-    console.log(JSON.stringify({enabled:architectureEnabled(state),files:architecturePaths(state),gate:await architectureGate(state)},null,2));
+    console.log(
+      JSON.stringify(
+        {
+          enabled: architectureEnabled(state),
+          files: architecturePaths(state),
+          gate: await architectureGate(state),
+        },
+        null,
+        2,
+      ),
+    );
     return;
   }
   if (operation === "review") {
-    if (!architectureEnabled(state) || state.phase !== "review") throw Error("Architecture review requires review phase");
+    if (!architectureEnabled(state) || state.phase !== "review")
+      throw Error("Architecture review requires review phase");
     const result = await reviewArchitecture(state);
-    await updateState(repoPath, current => {
-      if (!current || current.round !== state.round || current.phase !== "review") throw Error("Phase changed");
+    await updateState(repoPath, (current) => {
+      if (!current || current.round !== state.round || current.phase !== "review")
+        throw Error("Phase changed");
       current.architecture_review = result;
       return current;
     });
-    console.log(JSON.stringify(result,null,2));
+    console.log(JSON.stringify(result, null, 2));
     return;
   }
-  throw Error("architecture: enable | prepare | status | review");
+  throw Error("architecture: enable | intent | prepare | approve | status | review");
 }
 
 // Manifiesto de continuación (#347): determinista y de solo lectura (no escribe
