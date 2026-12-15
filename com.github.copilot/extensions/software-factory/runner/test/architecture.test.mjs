@@ -5,6 +5,8 @@ import { mkdtemp, mkdir, writeFile, readFile, rm, symlink } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
+// fileURLToPath handles Windows drive-letter file:// URLs (decodeURIComponent(pathname) would yield "/C:/...").
+import { fileURLToPath } from "node:url";
 import { createIssuesFromDraft } from "../lib/gh.mjs";
 import { defaultState, paths, saveState } from "../lib/state.mjs";
 import { architecturePaths, prepareArchitecture, architectureGate, reviewArchitecture, compareTopology, inspectArchitecture, architectureIssueBody, architectureTaskMatches, validateArchitecturePr, verifyBoundIssue } from "../lib/architecture.mjs";
@@ -72,7 +74,7 @@ test("real CLI transition blocks unsigned and modified draft, permits signed Gri
   const {state,p,keyPath,approve}=await setup(t);
   await saveState(state.repo_path,state);
   const cli=new URL("../sf.mjs",import.meta.url);
-  const advance=()=>JSON.parse(execFileSync(process.execPath,[decodeURIComponent(cli.pathname), "advance",state.repo_path,"--dry","--no-intake"],{encoding:"utf8",env:{...process.env,SF_ARCHITECTURE_PUBLIC_KEY:keyPath}}));
+  const advance=()=>JSON.parse(execFileSync(process.execPath,[fileURLToPath(cli), "advance",state.repo_path,"--dry","--no-intake"],{encoding:"utf8",env:{...process.env,SF_ARCHITECTURE_PUBLIC_KEY:keyPath}}));
   assert.equal(advance().blocked.reason,"architecture_contract_required");
   await prepareArchitecture(state,{run});
   await approve();
@@ -255,7 +257,7 @@ test("real next dry-run selects approved issue instead of older unrelated backlo
   state.issues=[{number:1,title:"Unrelated old work",type:"task"},{number:20,title:"Implement review",type:"task"}];
   await saveState(state.repo_path,state);
   const cli=new URL("../sf.mjs",import.meta.url);
-  const output=JSON.parse(execFileSync(process.execPath,[decodeURIComponent(cli.pathname),"next",state.repo_path,"--dry-run","--no-intake"],{encoding:"utf8",env:{...process.env,SF_ARCHITECTURE_PUBLIC_KEY:keyPath}}));
+  const output=JSON.parse(execFileSync(process.execPath,[fileURLToPath(cli),"next",state.repo_path,"--dry-run","--no-intake"],{encoding:"utf8",env:{...process.env,SF_ARCHITECTURE_PUBLIC_KEY:keyPath}}));
   assert.equal(output.tasks.length,1);
   assert.match(output.tasks[0].title,/#20\b/);
   assert.doesNotMatch(output.tasks[0].title,/#1\b/);

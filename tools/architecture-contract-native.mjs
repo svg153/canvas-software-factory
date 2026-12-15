@@ -3,6 +3,8 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
+// fileURLToPath handles Windows drive-letter file:// URLs (decodeURIComponent(pathname) would yield "/C:/...").
+import { fileURLToPath } from "node:url";
 import { generateKeyPairSync, sign } from "node:crypto";
 import assert from "node:assert/strict";
 import { defaultState, paths, saveState } from "../com.github.copilot/extensions/software-factory/runner/lib/state.mjs";
@@ -50,7 +52,7 @@ try {
   assert.equal((await architectureGate(state,{keyPath})).status,"signed");
   await saveState(repo,state);
   const cli=new URL("../com.github.copilot/extensions/software-factory/runner/sf.mjs",import.meta.url);
-  const advance=JSON.parse(execFileSync(process.execPath,[decodeURIComponent(cli.pathname),"advance",repo,"--no-intake"],{encoding:"utf8",env:{...process.env,SF_ARCHITECTURE_PUBLIC_KEY:keyPath}}));
+  const advance=JSON.parse(execFileSync(process.execPath,[fileURLToPath(cli),"advance",repo,"--no-intake"],{encoding:"utf8",env:{...process.env,SF_ARCHITECTURE_PUBLIC_KEY:keyPath}}));
   assert.equal(advance.to,"issues");
   await writeFile(workflow,original+"  review:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo review\n");
   git("add",".");git("commit","-qm","Implement sealed target");
