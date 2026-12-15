@@ -417,6 +417,19 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
   and asserts the exit code before parsing the output. Architecture suite: 14 pass /
   0 fail on Windows; install-tests: 28/28 from repo root and from the runner dir.
 
+- **Projection ID discovery path in architecture work orders (#453 Phase E
+  demo)**: Plan and Grill work orders required "the ID of an existing static
+  projection" but never told the agent how to discover one. On a target repo
+  without repo-local definitions the agent failed closed, wrote no target and
+  no report, and the Grill task failed. `architecturePlanNote` now ships the
+  discovery commands (`projections list --revision <base> --json` — the CLI
+  rejects a positional `<base>` —, `projections extractor list`,
+  `projections show <base> -p <id> --definition-revision <base> --json
+  --no-cache`) with a unit test covering both work orders. A second demo run
+  showed the agent prefixing the pinned CLI with an unrelated harness binary
+  (`unknown command "projections"`); the note now pins the `projections`
+  binary itself (`projections --version` must report `projections 0.4.0`,
+  never invoked as another CLI's subcommand), asserted by the same test.
 - **Check `reproducible` del structural-review-lab y gate de secrets #338
   bloqueaban la CI sobre el layout por carpeta (seguimiento de #453)**: el
   adapter advisory (`runner/lib/projections.mjs`) ahora detecta el layout del

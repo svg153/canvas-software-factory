@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { createIssuesFromDraft } from "../lib/gh.mjs";
 import { defaultState, paths, saveState } from "../lib/state.mjs";
 import { architecturePaths, prepareArchitecture, architectureGate, reviewArchitecture, compareTopology, inspectArchitecture, architectureIssueBody, architectureTaskMatches, validateArchitecturePr, verifyBoundIssue } from "../lib/architecture.mjs";
+import { planPrompt, grillPrompt } from "../lib/prompts.mjs";
 const base="a".repeat(40),head="b".repeat(40);
 const graph={protocolVersion:0,schema:"dag/v0",presence:"present",entities:[{id:"job:build",kind:"job"},{id:"job:test",kind:"job"}],relationships:[{id:"link",kind:"precedes",from:"job:build",to:"job:test"}]};
 const changed={...graph,entities:[...graph.entities,{id:"job:review",kind:"job"}],relationships:[...graph.relationships,{id:"extra",kind:"precedes",from:"job:test",to:"job:review"}]};
@@ -261,4 +262,24 @@ test("real next dry-run selects approved issue instead of older unrelated backlo
   assert.equal(output.tasks.length,1);
   assert.match(output.tasks[0].title,/#20\b/);
   assert.doesNotMatch(output.tasks[0].title,/#1\b/);
+});
+
+test("architecture work orders carry a projection ID discovery path",()=>{
+  // Phase E demo failure: a repo with no repo-local definitions gave the agent no
+  // way to find a usable projection ID, so it failed closed and Grill never wrote
+  // its report. Plan and Grill work orders must ship the discovery commands.
+  const state={...defaultState("C:\\repo"),architecture_required:true};
+  for (const prompt of [planPrompt(state,{round:1}),grillPrompt(state,{round:1})]) {
+    assert.match(prompt,/projections list --revision <base> --json/);
+    assert.match(prompt,/projections extractor list/);
+    assert.match(prompt,/projections show <base> -p <id> --definition-revision <base> --json --no-cache/);
+    // The CLI rejects a positional base; the note must never teach that form.
+    assert.equal(/projections list <base>/.test(prompt),false);
+    // Phase E demo failure: the agent prefixed the pinned CLI with an unrelated
+    // harness binary and failed closed; the note must pin the binary itself.
+    assert.match(prompt,/projections --version/);
+    assert.match(prompt,/no lo invoques como subcomando de otro CLI/i);
+  }
+  const disabled=planPrompt({...state,architecture_required:false},{round:1});
+  assert.equal(/projections extractor list/.test(disabled),false);
 });
