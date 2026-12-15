@@ -105,3 +105,17 @@ metadato, nunca código), `rules[]` pinnadas por checksum en `files[]`,
 `portable: true` y `coverage: "declared-only"`. Sigue vigente la decisión de
 esta ADR (copia aditiva versionada): sin registry remoto, sin descargar ni
 ejecutar contenido, sin fork upstream y sin otorgar trust.
+
+## Actualización (Projections v0.5.0 — layout por carpeta, #453)
+
+FASE A del plan de #453 migró el lado factory al layout por carpeta de
+Projections 0.5.0: las definitions viven ahora en
+`.github/projections/<id>/projection.json` (con `rules.yaml` junto a la
+definition) y las rutas `source` del manifiesto `factory-core` se actualizaron a
+esas rutas. El contrato del pack no cambia: los `target` instalados siguen
+planos (`.github/projections/<id>.json`), los sha256 son idénticos (la migración
+fue renames sin cambios de bytes), `compatibleCli` sigue siendo
+`projections 0.4.0` y la versión del pack 0.2.0. Las referencias a
+`.github/projections/factory-pipeline.json` y `.github/projections/agent-topology.json`
+en la sección Referencias describen el estado histórico de #364; el estado
+vigente del pack está en `docs/projection-packs.md`.

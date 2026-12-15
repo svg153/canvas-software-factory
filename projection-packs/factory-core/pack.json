@@ -33,12 +33,12 @@
   "files": [
     {
       "target": ".github/projections/factory-pipeline.json",
-      "source": ".github/projections/factory-pipeline.json",
+      "source": ".github/projections/factory-pipeline/projection.json",
       "sha256": "c909ca3bfbfb7dde02f11a44b252cd4089e39dc9f03a057db1211bd1dda9d309"
     },
     {
       "target": ".github/projections/agent-topology.json",
-      "source": ".github/projections/agent-topology.json",
+      "source": ".github/projections/agent-topology/projection.json",
       "sha256": "f5fa8c67690552343ac56a954836ed5eb61475d897382d64183de81bd80cf072"
     },
     {
@@ -48,7 +48,7 @@
     },
     {
       "target": ".github/projections/factory-pipeline.rules.yaml",
-      "source": ".github/projections/factory-pipeline.rules.yaml",
+      "source": ".github/projections/factory-pipeline/rules.yaml",
       "sha256": "6e35d6012113d8d354adab6de656e99dcc56167b5cad18655c6d501bd55ca65a"
     }
   ]

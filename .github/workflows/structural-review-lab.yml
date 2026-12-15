@@ -26,10 +26,20 @@ jobs:
           curl -fsSL --retry 2 -o "$RUNNER_TEMP/gh-projections" https://github.com/githubnext/projections/releases/download/v0.4.0/gh-projections-linux-amd64
           echo "328d70361bf13367f77cb3648076d1244d6d60a5a9f15bf6b5e376d31247927b  $RUNNER_TEMP/gh-projections" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/gh-projections"
+          # v0.5.0 (folder layout, #453 FASE A): reads this repo's migrated definitions;
+          # the runner adapter below pins the CLI to the checked-out layout (folder => 0.5.0).
+          curl -fsSL --retry 2 -o "$RUNNER_TEMP/gh-projections-050" https://github.com/githubnext/projections/releases/download/v0.5.0/gh-projections-linux-amd64
+          echo "10a70abe6e93da11cfcf962b85ef47d0c66a97b707838c57f0158e4fc46dd6c1  $RUNNER_TEMP/gh-projections-050" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/gh-projections-050"
           echo "PROJECTIONS_CLI=$RUNNER_TEMP/gh-projections" >> "$GITHUB_ENV"
+          echo "PROJECTIONS_CLI_050=$RUNNER_TEMP/gh-projections-050" >> "$GITHUB_ENV"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Run reproducible native comparison fixtures
         run: node experiments/structural-review-lab/run.mjs
+      # The lab adapter pins the CLI to the layout checked out here (folder => 0.5.0,
+      # flat => 0.4.0; #453 FASE A). The production advisory gate keeps its 0.4.0 pin
+      # until the FASE B policy decision; the signed architecture contract stays bound
+      # to its version and is untouched.
       - name: Actual runner adapter against exact PR metadata and CLI
         if: github.event_name == 'pull_request'
         env:
@@ -39,11 +49,12 @@ jobs:
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
           import fs from 'node:fs';
-          import { collectProjectionReview } from './com.github.copilot/extensions/software-factory/runner/lib/projections.mjs';
-          const result = await collectProjectionReview({ repoPath: process.cwd(), repo: process.env.GITHUB_REPOSITORY, pr: Number(process.env.PR), ids: ['factory-ci'] });
+          import { collectProjectionReview, detectProjectionLayout, pinnedCliVersionForLayout } from './com.github.copilot/extensions/software-factory/runner/lib/projections.mjs';
+          const expected = pinnedCliVersionForLayout(detectProjectionLayout(process.cwd()));
+          const result = await collectProjectionReview({ repoPath: process.cwd(), repo: process.env.GITHUB_REPOSITORY, pr: Number(process.env.PR), ids: ['factory-ci'], cliVersion: expected });
           console.log(JSON.stringify(result));
           fs.writeFileSync('artifacts/structural-review-lab/runner-real.json',JSON.stringify(result,null,2));
-          assert.equal(result.version,'0.4.0');
+          assert.equal(result.version,expected);
           assert.match(result.base,/^[a-f0-9]{40}$/);
           assert.match(result.head,/^[a-f0-9]{40}$/);
           assert.notEqual(result.status,'incomplete');
@@ -60,7 +71,8 @@ jobs:
           O=artifacts/structural-review-lab
           for sha in e2f4bdf5b71c128fd60ed8ba580c7ab1d9d59cff 40c3aee2341008d344c8e97860868271c1eed827 2f1f85859275d8f7ddada199280eabd250f82c0c; do
             git cat-file -e "$sha^{commit}"
-            time "$PROJECTIONS_CLI" compare "$sha^..$sha" -p factory-pilot-ci --definition-revision working-tree --no-cache --output "$O/history-$sha.json"
+            # folder-layout definitions require CLI >= 0.5.0 (#453); 0.4.0 only reads flat layouts
+            time "$PROJECTIONS_CLI_050" compare "$sha^..$sha" -p factory-pilot-ci --definition-revision working-tree --no-cache --output "$O/history-$sha.json"
           done
           node --input-type=module <<'JS'
           import fs from 'node:fs';

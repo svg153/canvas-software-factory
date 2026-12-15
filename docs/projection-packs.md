@@ -39,6 +39,13 @@ declarativo) y `execution.determinism: pure`. Desde 0.2.0 el pack también
 incluye `factory-pipeline.rules.yaml` (regla advisory `implement-requires-declared-review`),
 declarada en `rules[]` y pinnada por checksum en `files[]` (4 ficheros en total).
 
+Desde la migración FASE A de #453 (layout por carpeta de Projections v0.5.0) los
+`source` del pack apuntan al lado factory a `.github/projections/<id>/projection.json`
+y `.github/projections/factory-pipeline/rules.yaml`, mientras los `target` instalados
+siguen siendo planos (`.github/projections/<id>.json`, `factory-pipeline.rules.yaml`)
+para que los repos destino sigan siendo legibles por el CLI que declara `compatibleCli`.
+Los sha256 no cambiaron: la migración fue un rename sin cambios de bytes.
+
 ## Instalación, actualización y rollback
 
 El instalador es `tools/projection-pack.mjs`: determinista, offline, sin ejecutar

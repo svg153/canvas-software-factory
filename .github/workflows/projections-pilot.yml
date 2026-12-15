@@ -31,8 +31,8 @@ jobs:
       - name: Download pinned CLI and check digest
         run: |
           set -euo pipefail
-          curl -fsSL --retry 2 -o "$RUNNER_TEMP/gh-projections" https://github.com/githubnext/projections/releases/download/v0.4.0/gh-projections-linux-amd64
-          echo "328d70361bf13367f77cb3648076d1244d6d60a5a9f15bf6b5e376d31247927b  $RUNNER_TEMP/gh-projections" | sha256sum -c -
+          curl -fsSL --retry 2 -o "$RUNNER_TEMP/gh-projections" https://github.com/githubnext/projections/releases/download/v0.5.0/gh-projections-linux-amd64
+          echo "10a70abe6e93da11cfcf962b85ef47d0c66a97b707838c57f0158e4fc46dd6c1  $RUNNER_TEMP/gh-projections" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/gh-projections"
           "$RUNNER_TEMP/gh-projections" --version
       - name: Reproduce actual snapshots and planned vs built comparison
@@ -85,7 +85,9 @@ jobs:
           time "$P" compare HEAD~1..HEAD -p factory-ci --definition-revision working-tree --no-cache --output "$O/ci-history.json"
           # Sweep is exploratory, bounded and reported separately; failure is not clear.
           set +e
-          timeout 150 "$P" explore --sweep -p github-actions-jobs-validate --last 20 > "$O/sweep.txt" 2>&1
+          # v0.5.0: -p selects an adopted projection id; the default sweep walks
+          # extractor candidates (code-running ones are skipped without --trust).
+          timeout 150 "$P" explore --sweep --last 20 > "$O/sweep.txt" 2>&1
           code=$?
           set -e
           printf 'sweep exit=%s\n' "$code" | tee "$O/sweep-status.txt"
