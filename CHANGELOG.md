@@ -27,6 +27,14 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Added
 
+- **Projections version policy (`docs/projections-version-policy.md`)**:
+  supported-CLI-version policy (0.4.0 frozen for the signed Phase E contract,
+  0.5.0 superseded historical canary, 0.6.0 current production pinned by tag
+  SHA and asset digests), pinning and contract-reproducibility rules, and the
+  folder-layout Projection Pack evaluation (legacy `factory-core@0.2.0` kept;
+  `0.3.0` proposal deferred to a separate change). Referenced from
+  `docs/projection-packs.md`. Refs #453.
+
 - **ADR 0008 — identidad de aprobación de contratos (#472)**: nuevo
   `docs/adr/0008-contract-approval-identity.md`. Documenta la problemática del par de
   claves Ed25519 local como identidad de aprobación del contrato `sf-architecture-contract/v1`
@@ -179,10 +187,11 @@ ledger, presupuesto de hallazgos, PRs abiertos y siguiente work order. `--json` 
 el manifiesto; sin flag, un prompt de continuación listo para pegar que marca los ejes
 ya cubiertos para NO re-auditarlos tras un handoff. El canvas expone el botón
 «Copiar continuación» (acción `resume`) que copia ese texto al portapapeles.
+
 - **Panel de evidencia de Projections en Canvas (#414)**: la sección
   «Revisión estructural · Projections» ahora muestra evidencia dry-run publicada
   por CI como **enlaces externos** validados (`target="_blank"
-  rel="noopener noreferrer"`) — URL del artefacto HTML interactivo (un clic), PNG
+rel="noopener noreferrer"`) — URL del artefacto HTML interactivo (un clic), PNG
   de respaldo, estado de comparación, cobertura, y aviso de caducidad
   (`CADUCADA`/expirando en una ventana de 48 h). Nueva lib pura
   `runner/lib/projection-evidence.mjs` (validación de URLs https+github.com,
@@ -196,7 +205,6 @@ ya cubiertos para NO re-auditarlos tras un handoff. El canvas expone el botón
   dry-run desde disco para inspección. Tests: `runner/test/issue-414.test.mjs`
   (12 casos: rechazo de URLs inseguras, límites de frescura, parseo de
   artefactos, binding SHA en dry-run y render seguro).
-
 
 - **Dry-run harness y decisión go/no-go de Projections (#364)**: nueva herramienta
   `tools/projections-dry-run.mjs` que produce un artefacto de evidencia estructural
@@ -460,7 +468,7 @@ ready | unknown`), ordena el PR train por ola y planifica el merge con `--repo`
   discovery commands (`projections list --revision <base> --json` — the CLI
   rejects a positional `<base>` —, `projections extractor list`,
   `projections show <base> -p <id> --definition-revision <base> --json
-  --no-cache`) with a unit test covering both work orders. A second demo run
+--no-cache`) with a unit test covering both work orders. A second demo run
   showed the agent prefixing the pinned CLI with an unrelated harness binary
   (`unknown command "projections"`); the note now pins the `projections`
   binary itself (`projections --version` must report `projections 0.4.0`,

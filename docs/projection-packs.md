@@ -1,7 +1,9 @@
 # Projection packs — distribución opt-in de projections factory-owned (#365)
 
 Este documento describe el pack `factory-core`, su instalación/actualización/rollback
-y cómo un tercero puede autor y suministrar su propio pack. La decisión de diseño está
+y cómo un tercero puede autor y suministrar su propio pack. La política de versiones
+soportadas del CLI y la evaluación del pack folder-layout para v0.6.0 están en
+[`docs/projections-version-policy.md`](projections-version-policy.md); la decisión de diseño está
 en [`docs/adr/0007-projection-pack-distribution.md`](adr/0007-projection-pack-distribution.md);
 la capa base de evidencia (definitions, extractor estático, harness dry-run) vino con
 #364 (`docs/projections-pilot.md`, `docs/projections-go-no-go.md`).
@@ -10,18 +12,18 @@ la capa base de evidencia (definitions, extractor estático, harness dry-run) vi
 
 `projection-packs/factory-core/pack.json` (esquema `projection-pack/v1`) declara:
 
-| Campo                    | Significado                                                                                             |
-| ------------------------ | ------------------------------------------------------------------------------------------------------- |
-| `packId` / `version`     | Identificador del pack y versión semver pinneada                                                        |
-| `compatibleCli`          | CLI de Projections verificado (actualmente `projections 0.4.0`)                                         |
-| `profiles`               | Perfiles de aplicación; solo se aplican perfiles relevantes al repo                                     |
-| `trustClass`             | Clase de trust del contenido (`trusted-definition`: definitions y extractors factory-owned, revisados)  |
-| `provenance` / `license` | Repositorio de origen y licencia                                                                        |
-| `projections`            | IDs de projections y ruta de su definition                                                              |
-| `files[]`                | `target` (ruta en `.github/projections/`), `source` (ruta en el repo factory) y `sha256` sobre bytes LF |
+| Campo                    | Significado                                                                                                                                        |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packId` / `version`     | Identificador del pack y versión semver pinneada                                                                                                   |
+| `compatibleCli`          | CLI de Projections verificado (actualmente `projections 0.4.0`)                                                                                    |
+| `profiles`               | Perfiles de aplicación; solo se aplican perfiles relevantes al repo                                                                                |
+| `trustClass`             | Clase de trust del contenido (`trusted-definition`: definitions y extractors factory-owned, revisados)                                             |
+| `provenance` / `license` | Repositorio de origen y licencia                                                                                                                   |
+| `projections`            | IDs de projections y ruta de su definition                                                                                                         |
+| `files[]`                | `target` (ruta en `.github/projections/`), `source` (ruta en el repo factory) y `sha256` sobre bytes LF                                            |
 | `portable` / `coverage`  | Declaraciones opcionales (#417): el pack es portable entre repos y su cobertura es `declared-only` (solo modela lo declarado, sin inferir runtime) |
-| `projections[].renderer` | Renderer opcional por projection (#417); la ausencia —o `graph`— es el fallback nativo integrado. Es metadato declarativo, nunca código |
-| `rules`                  | Reglas declaradas opcionales (#417); cada `file` debe vivir bajo `.github/projections/` y estar pinnado por checksum en `files[]` |
+| `projections[].renderer` | Renderer opcional por projection (#417); la ausencia —o `graph`— es el fallback nativo integrado. Es metadato declarativo, nunca código            |
+| `rules`                  | Reglas declaradas opcionales (#417); cada `file` debe vivir bajo `.github/projections/` y estar pinnado por checksum en `files[]`                  |
 
 El pack shipped (`factory-core@0.2.0`) entrega las dos projections P0:
 
