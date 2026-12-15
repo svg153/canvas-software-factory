@@ -103,7 +103,22 @@ import {
   claimKeyForTask,
 } from "./lib/claim.mjs";
 
-const [, , cmd, repoArg = ".", ...rest] = process.argv;
+// Los work orders de auditoría han emitido históricamente `audit record <repo>`
+// (subcomando antes de la ruta), mientras el CLI canónico es `audit <repo> record`.
+// Se aceptan ambos órdenes: si el 2º argumento es un subcomando conocido de audit,
+// se normaliza a cmd=audit, repo=<3º arg o ".">, rest=[<subcomando>, ...].
+const AUDIT_SUBCOMMANDS = new Set(["record", "show", "summary", "update"]);
+const [, , rawCmd, rawRepoOrSub = ".", ...rawRest] = process.argv;
+let cmd = rawCmd;
+let repoArg = rawRepoOrSub;
+let rest = rawRest;
+if (rawCmd === "audit" && AUDIT_SUBCOMMANDS.has(rawRepoOrSub)) {
+  const sub = rawRepoOrSub;
+  const first = rawRest[0];
+  const repoFirst = first !== undefined && !first.startsWith("--");
+  repoArg = repoFirst ? first : ".";
+  rest = repoFirst ? [sub, ...rawRest.slice(1)] : [sub];
+}
 const repoPath = resolve(repoArg);
 const flags = (name) => {
   const i = rest.findIndex((a) => a === `--${name}`);
@@ -1731,7 +1746,7 @@ async function cmdArchitecture() {
     return;
   }
   if (operation === "approve") {
-    console.log(JSON.stringify(await approveArchitecture(state),null,2));
+    console.log(JSON.stringify(await approveArchitecture(state), null, 2));
     return;
   }
   if (operation === "status") {

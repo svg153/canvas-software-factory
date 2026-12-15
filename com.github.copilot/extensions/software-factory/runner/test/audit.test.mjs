@@ -206,6 +206,61 @@ test("CLI: audit record es idempotente y audit show devuelve el resumen", async 
   assert.equal(show.axes.security.total, 1);
 });
 
+test("CLI: subcomando antes de la ruta (`audit record <repo>`) se normaliza al orden canónico", async (t) => {
+  // Los work orders (#350) emiten `audit record "<repo>" ...`; el CLI canónico
+  // es `audit "<repo>" record ...`. Ambos órdenes deben operar el mismo ledger.
+  const dir = await repo(t);
+  await run(["init", dir, "--repo", "o/r"]);
+
+  const recorded = JSON.parse(
+    (
+      await run([
+        "audit",
+        "record",
+        dir,
+        "--axis",
+        "security",
+        "--file",
+        "runner/lib/x.mjs:12",
+        "--severity",
+        "P2",
+        "--rule",
+        "shell",
+      ])
+    ).stdout,
+  );
+  assert.equal(recorded.status, "new");
+  assert.equal(recorded.summary.findings.total, 1);
+
+  const show = JSON.parse((await run(["audit", dir, "show"])).stdout);
+  assert.equal(show.findings.total, 1);
+
+  // `audit show <repo>` (subcomando primero) también funciona.
+  const showFirst = JSON.parse((await run(["audit", "show", dir])).stdout);
+  assert.equal(showFirst.findings.total, 1);
+
+  // Duplicado con el mismo fingerprint → known, sin duplicar.
+  const dup = JSON.parse(
+    (
+      await run([
+        "audit",
+        dir,
+        "record",
+        "--axis",
+        "security",
+        "--file",
+        "runner/lib/x.mjs:12",
+        "--severity",
+        "P2",
+        "--rule",
+        "shell",
+      ])
+    ).stdout,
+  );
+  assert.equal(dup.status, "known");
+  assert.equal(dup.summary.findings.total, 1);
+});
+
 test("CLI: eje inválido falla con exit 1 y no escribe ledger", async (t) => {
   const dir = await repo(t);
   await run(["init", dir, "--repo", "o/r"]);
