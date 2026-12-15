@@ -309,9 +309,14 @@ It "sf-install: --check nunca reporta archivos fuera del layout gestionado" {
 }
 
 It "sf-install: rutas por arnes" {
-  $out = & node --input-type=module -e "import {targetsFor} from './tools/sf-install.mjs'; console.log(JSON.stringify(['copilot','claude','codex','opencode'].map(h=>targetsFor(h,'/h').skillDir.replace(/\\\\/g,'/'))))"
-  $out = $out.Replace('\\','/')
-  Assert-True ($out -match '/h/.copilot/skills/software-factory' -and $out -match '/h/.config/opencode/skill/software-factory' -and $out -match '.codex/skills' -and $out -match '.claude/skills') "rutas incorrectas: $out"
+  # Import sf-install.mjs by absolute file URL and run from a foreign cwd: the test must not
+  # depend on the caller's working directory (relative imports broke it when run from elsewhere).
+  $sfInstallUrl = ([System.Uri](Join-Path $RepoRoot "tools\sf-install.mjs")).AbsoluteUri
+  $script = "import path from 'node:path'; import {targetsFor} from '$sfInstallUrl'; console.log(JSON.stringify(['copilot','claude','codex','opencode'].map(h=>targetsFor(h,'/h').skillDir.split(path.sep).join('/'))))"
+  Push-Location ([System.IO.Path]::GetTempPath())
+  try { $out = & node --input-type=module -e $script } finally { Pop-Location }
+  Assert-True ($LASTEXITCODE -eq 0 -and $out) "sf-install.mjs did not run (exit $LASTEXITCODE): $out"
+  Assert-True ($out -match '/h/.copilot/skills/software-factory' -and $out -match '/h/.config/opencode/skill/software-factory' -and $out -match '.codex/skills' -and $out -match '.claude/skills') "wrong harness routes: $out"
 }
 
 Write-Host "`n== Deteccion de deriva (-Check) y release =="
