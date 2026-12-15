@@ -25,7 +25,10 @@ jobs:
     # reusable pull-request workflow, which compares it with the base branch's
     # artifact natively. Fork-safety and the reconciliation live upstream; do not
     # reimplement them here.
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    # push events (base-branch runs) are same-repo by definition and must run:
+    # they upload the baseline artifact the reusable workflow compares PRs
+    # against (#1005 reconciliation). Without them, compare skips on missing base.
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
