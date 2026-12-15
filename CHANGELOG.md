@@ -17,6 +17,14 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Fixed
 
+- **`audit` accepts both argument orders (#453 Phase E demo)**: work orders have
+  historically emitted `sf audit record <repo> --axis …` (subcommand before the
+  repo path) while the CLI parser only accepted the canonical `sf audit <repo>
+record …`. Agents following the emitted work order hit the usage error and
+  could not record findings. The parser now normalizes subcommand-first audit
+  invocations (`record|show|summary|update`) to the canonical order; behavior
+  for existing calls is unchanged. Regression test covers both orders,
+  cross-order ledger visibility, and dedupe.
 - **BOM tolerance for agent-written architecture JSON (#453 Phase E demo)**:
   the Grill agent wrote `architecture-r1.target.json` with a UTF-8 BOM and
   `architecture prepare` failed with "Unexpected token '\uFEFF'". The
