@@ -14,11 +14,12 @@ const MAX_PRS = 3;
 const MAX_IDS = 3;
 const MAX_SAMPLE = 12;
 
-// Definition-layout detection (#453): the folder layout needs CLI 0.5.0; the flat
-// layout keeps the 0.4.0 pin. The production advisory gate stays on the 0.4.0
-// default until the FASE B policy decision — only explicit callers (e.g. the
-// structural review lab, whose checkout layout is known) pin another version.
-const PINNED_CLI_VERSIONS = new Set(["0.4.0", "0.5.0"]);
+// Definition-layout detection (#453): the folder layout needs CLI >= 0.5.0 and is
+// pinned to 0.6.0 since the Phase B native adoption; the flat layout keeps the
+// 0.4.0 pin. The production advisory gate stays on the 0.4.0 default — only
+// explicit callers (e.g. the structural review lab, whose checkout layout is
+// known) pin another version.
+const PINNED_CLI_VERSIONS = new Set(["0.4.0", "0.5.0", "0.6.0"]);
 
 export function detectProjectionLayout(repoPath) {
   const dir = join(repoPath, ".github", "projections");
@@ -37,7 +38,7 @@ export function detectProjectionLayout(repoPath) {
 }
 
 export function pinnedCliVersionForLayout(layout) {
-  return layout === "folder" ? "0.5.0" : "0.4.0";
+  return layout === "folder" ? "0.6.0" : "0.4.0";
 }
 
 export function parseProjectionIds(raw) {
@@ -109,7 +110,7 @@ export async function collectProjectionReview({ repoPath, repo, pr, ids, timeout
   result.base = meta.base.sha;
   result.head = meta.head.sha;
   let binary = "";
-  for (const candidate of ["projections", "gh-projections", "gh-projections-050"]) {
+  for (const candidate of ["projections", "gh-projections", "gh-projections-050", "gh-projections-060"]) {
     try {
       const version = await runCmd(candidate, ["--version"], repoPath);
       if (version === "projections " + cliVersion) { binary = candidate; result.version = cliVersion; break; }

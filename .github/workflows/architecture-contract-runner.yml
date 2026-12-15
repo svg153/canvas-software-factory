@@ -27,6 +27,9 @@ jobs:
       - name: Install exact Projections binary
         run: |
           set -euo pipefail
+          # Stays pinned at v0.4.0: the signed Ed25519 architecture contract binds
+          # the tool version and binary digests per contract; re-signing is out of
+          # scope for the v0.6.0 adoption (#453).
           curl -fsSL --retry 2 -o "$RUNNER_TEMP/gh-projections" https://github.com/githubnext/projections/releases/download/v0.4.0/gh-projections-linux-amd64
           echo "328d70361bf13367f77cb3648076d1244d6d60a5a9f15bf6b5e376d31247927b  $RUNNER_TEMP/gh-projections" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/gh-projections"

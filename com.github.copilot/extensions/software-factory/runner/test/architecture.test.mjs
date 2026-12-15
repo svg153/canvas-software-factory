@@ -5,9 +5,12 @@ import { mkdtemp, mkdir, writeFile, readFile, rm, symlink } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
+// fileURLToPath handles Windows drive-letter file:// URLs (decodeURIComponent(pathname) would yield "/C:/...").
+import { fileURLToPath } from "node:url";
 import { createIssuesFromDraft } from "../lib/gh.mjs";
 import { defaultState, paths, saveState } from "../lib/state.mjs";
 import { architecturePaths, prepareArchitecture, approveArchitecture, architectureGate, reviewArchitecture, compareTopology, inspectArchitecture, architectureIssueBody, architectureTaskMatches, validateArchitecturePr, verifyBoundIssue } from "../lib/architecture.mjs";
+import { planPrompt, grillPrompt } from "../lib/prompts.mjs";
 const base="a".repeat(40),head="b".repeat(40);
 const graph={protocolVersion:0,schema:"dag/v0",presence:"present",entities:[{id:"job:build",kind:"job"},{id:"job:test",kind:"job"}],relationships:[{id:"link",kind:"precedes",from:"job:build",to:"job:test"}]};
 const changed={...graph,entities:[...graph.entities,{id:"job:review",kind:"job"}],relationships:[...graph.relationships,{id:"extra",kind:"precedes",from:"job:test",to:"job:review"}]};
@@ -72,7 +75,7 @@ test("real CLI transition blocks unsigned and modified draft, permits signed Gri
   const {state,p,keyPath,approve}=await setup(t);
   await saveState(state.repo_path,state);
   const cli=new URL("../sf.mjs",import.meta.url);
-  const advance=()=>JSON.parse(execFileSync(process.execPath,[decodeURIComponent(cli.pathname), "advance",state.repo_path,"--dry","--no-intake"],{encoding:"utf8",env:{...process.env,SF_ARCHITECTURE_PUBLIC_KEY:keyPath}}));
+  const advance=()=>JSON.parse(execFileSync(process.execPath,[fileURLToPath(cli), "advance",state.repo_path,"--dry","--no-intake"],{encoding:"utf8",env:{...process.env,SF_ARCHITECTURE_PUBLIC_KEY:keyPath}}));
   assert.equal(advance().blocked.reason,"architecture_contract_required");
   await prepareArchitecture(state,{run});
   await approve();
@@ -133,6 +136,21 @@ test("platform-identity approval binds an allowlisted gh login to the exact cont
   const bytes=JSON.parse(await readFile(files.contract));
   await writeFile(files.contract,JSON.stringify({...bytes,planDigest:"f".repeat(64)},null,2)+"\n");
   assert.equal((await architectureGate(state,{runGh:runGh("svg153")})).status,"blocked");
+});
+
+test("BOM-prefixed agent-written target and draft seal without failing, digests stay byte-exact",async t=>{
+  const {state,p,files,keyPath,approve}=await setup(t);
+  await writeFile(files.target,"\uFEFF"+JSON.stringify({projection:"ci",base,target:changed}));
+  await writeFile(p.draft,"\uFEFF"+JSON.stringify({issues:[{title:"Implement review"}]}));
+  const sealed=await prepareArchitecture(state,{run});
+  assert.equal(sealed.status,"awaiting-signature");
+  await approve();
+  const gate=await architectureGate(state,{keyPath});
+  assert.equal(gate.status,"signed");
+  // Digests bind the raw bytes including the BOM, so replay validation matches.
+  const raw=await readFile(files.target);
+  assert.equal(raw[0],0xef);
+  assert.deepEqual(JSON.parse(raw.subarray(3).toString("utf8")).projection,"ci");
 });
 
 test("read-only inspection shows exact contract, target delta, signature and changed inputs",async t=>{
@@ -284,8 +302,28 @@ test("real next dry-run selects approved issue instead of older unrelated backlo
   state.issues=[{number:1,title:"Unrelated old work",type:"task"},{number:20,title:"Implement review",type:"task"}];
   await saveState(state.repo_path,state);
   const cli=new URL("../sf.mjs",import.meta.url);
-  const output=JSON.parse(execFileSync(process.execPath,[decodeURIComponent(cli.pathname),"next",state.repo_path,"--dry-run","--no-intake"],{encoding:"utf8",env:{...process.env,SF_ARCHITECTURE_PUBLIC_KEY:keyPath}}));
+  const output=JSON.parse(execFileSync(process.execPath,[fileURLToPath(cli),"next",state.repo_path,"--dry-run","--no-intake"],{encoding:"utf8",env:{...process.env,SF_ARCHITECTURE_PUBLIC_KEY:keyPath}}));
   assert.equal(output.tasks.length,1);
   assert.match(output.tasks[0].title,/#20\b/);
   assert.doesNotMatch(output.tasks[0].title,/#1\b/);
+});
+
+test("architecture work orders carry a projection ID discovery path",()=>{
+  // Phase E demo failure: a repo with no repo-local definitions gave the agent no
+  // way to find a usable projection ID, so it failed closed and Grill never wrote
+  // its report. Plan and Grill work orders must ship the discovery commands.
+  const state={...defaultState("C:\\repo"),architecture_required:true};
+  for (const prompt of [planPrompt(state,{round:1}),grillPrompt(state,{round:1})]) {
+    assert.match(prompt,/projections list --revision <base> --json/);
+    assert.match(prompt,/projections extractor list/);
+    assert.match(prompt,/projections show <base> -p <id> --definition-revision <base> --json --no-cache/);
+    // The CLI rejects a positional base; the note must never teach that form.
+    assert.equal(/projections list <base>/.test(prompt),false);
+    // Phase E demo failure: the agent prefixed the pinned CLI with an unrelated
+    // harness binary and failed closed; the note must pin the binary itself.
+    assert.match(prompt,/projections --version/);
+    assert.match(prompt,/no lo invoques como subcomando de otro CLI/i);
+  }
+  const disabled=planPrompt({...state,architecture_required:false},{round:1});
+  assert.equal(/projections extractor list/.test(disabled),false);
 });
