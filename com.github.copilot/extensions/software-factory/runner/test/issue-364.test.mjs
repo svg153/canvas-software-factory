@@ -35,7 +35,10 @@ const makeFixture = (overrides = {}) => ({
 
 test("stub dry run with no workflow change is conclusive, digest-bound and advisory", async () => {
   const { artifact, serialized, exitCode } = await runDryRun({
-    repo, pr: 438, ids: ["factory-ci"], fixture: makeFixture(),
+    repo,
+    pr: 438,
+    ids: ["factory-ci"],
+    fixture: makeFixture(),
   });
   assert.equal(exitCode, 0);
   assert.equal(artifact.summary.status, "no-structural-change");
@@ -50,19 +53,27 @@ test("stub dry run with no workflow change is conclusive, digest-bound and advis
 
 test("stub dry run detects a known workflow change with bounded sample", async () => {
   const { artifact, exitCode } = await runDryRun({
-    repo, pr: 438, ids: ["factory-ci"],
+    repo,
+    pr: 438,
+    ids: ["factory-ci"],
     fixture: makeFixture({ comparisons: { "factory-ci": workflowChangeDoc } }),
   });
   assert.equal(exitCode, 0);
   assert.equal(artifact.summary.status, "findings");
   const changed = artifact.reviews[0].projections[0].counts;
   assert.equal(changed.modified, 1);
-  assert.ok(artifact.reviews[0].projections[0].sample.some((s) => s.id === "job:deploy" && s.status === "modified"));
+  assert.ok(
+    artifact.reviews[0].projections[0].sample.some(
+      (s) => s.id === "job:deploy" && s.status === "modified",
+    ),
+  );
 });
 
 test("provider absent is explicit incomplete evidence, never clear", async () => {
   const { artifact, exitCode } = await runDryRun({
-    repo, pr: 438, ids: ["factory-ci"],
+    repo,
+    pr: 438,
+    ids: ["factory-ci"],
     fixture: makeFixture({ version: undefined }),
   });
   assert.equal(exitCode, 3);
@@ -74,7 +85,9 @@ test("provider absent is explicit incomplete evidence, never clear", async () =>
 
 test("malformed comparison document stays incomplete", async () => {
   const { artifact, exitCode } = await runDryRun({
-    repo, pr: 438, ids: ["factory-ci"],
+    repo,
+    pr: 438,
+    ids: ["factory-ci"],
     fixture: makeFixture({ comparisons: { "factory-ci": { format: "wrong" } } }),
   });
   assert.equal(exitCode, 3);
@@ -83,9 +96,15 @@ test("malformed comparison document stays incomplete", async () => {
 });
 
 test("timeout is classified explicitly and never passes", async () => {
-  const timeoutErr = Object.assign(new Error("projections compare timed out"), { killed: true, signal: "SIGTERM" });
+  const timeoutErr = Object.assign(new Error("projections compare timed out"), {
+    killed: true,
+    signal: "SIGTERM",
+  });
   const { artifact, exitCode } = await runDryRun({
-    repo, pr: 438, ids: ["factory-ci"], fixture: makeFixture(),
+    repo,
+    pr: 438,
+    ids: ["factory-ci"],
+    fixture: makeFixture(),
     run: async (bin, args) => {
       if (args[0] === "--version") return "projections 0.4.0";
       if (bin === "git") return "";
@@ -101,7 +120,10 @@ test("timeout is classified explicitly and never passes", async () => {
 test("stale head revalidation drops projections to incomplete", async () => {
   let ghCalls = 0;
   const { artifact, exitCode } = await runDryRun({
-    repo, pr: 438, ids: ["factory-ci"], fixture: makeFixture(),
+    repo,
+    pr: 438,
+    ids: ["factory-ci"],
+    fixture: makeFixture(),
     runGh: async () => {
       ghCalls++;
       return JSON.stringify(ghCalls === 1 ? pull : { ...pull, head: { sha: "c".repeat(40) } });
@@ -122,13 +144,23 @@ test("dry run never installs, downloads or requests trust", async () => {
     return JSON.stringify(noChangeDoc);
   };
   await runDryRun({
-    repo, pr: 438, ids: ["factory-ci"], fixture: makeFixture(),
-    run: record(calls), runGh: async () => JSON.stringify(pull),
+    repo,
+    pr: 438,
+    ids: ["factory-ci"],
+    fixture: makeFixture(),
+    run: record(calls),
+    runGh: async () => JSON.stringify(pull),
   });
   for (const call of calls) {
-    assert.ok(["projections", "gh-projections", "git"].includes(call.bin), "unexpected binary " + call.bin);
+    assert.ok(
+      ["projections", "gh-projections", "git"].includes(call.bin),
+      "unexpected binary " + call.bin,
+    );
     assert.ok(!call.args.includes("--trust"), "must not request trust");
-    assert.ok(!call.args.some((a) => /install|download/i.test(String(a))), "must not install or download");
+    assert.ok(
+      !call.args.some((a) => /install|download/i.test(String(a))),
+      "must not install or download",
+    );
   }
 });
 
@@ -143,7 +175,10 @@ test("collect clamps the timeout window and stays bounded", () => {
 test("dry run passes the clamped timeout into the collector", async () => {
   let seen;
   const { exitCode } = await runDryRun({
-    repo, pr: 1, ids: ["factory-ci"], timeoutMs: 10,
+    repo,
+    pr: 1,
+    ids: ["factory-ci"],
+    timeoutMs: 10,
     collect: async (opts) => {
       seen = opts.timeoutMs;
       return { status: "no-structural-change", projections: [] };
@@ -155,8 +190,14 @@ test("dry run passes the clamped timeout into the collector", async () => {
 
 test("dry run validates usage and repository/PR shapes", async () => {
   assert.throws(() => parseDryRunArgs(["--pr", "1"]), /--repo must be owner\/name/);
-  assert.throws(() => parseDryRunArgs(["--repo", repo, "--pr", "0"]), /--pr must be a positive integer/);
-  assert.throws(() => parseDryRunArgs(["--repo", repo, "--pr", "1", "--timeout", "10"]), /--timeout/);
+  assert.throws(
+    () => parseDryRunArgs(["--repo", repo, "--pr", "0"]),
+    /--pr must be a positive integer/,
+  );
+  assert.throws(
+    () => parseDryRunArgs(["--repo", repo, "--pr", "1", "--timeout", "10"]),
+    /--timeout/,
+  );
   assert.deepEqual(parseDryRunArgs(["--repo", repo, "--pr", "1"]).ids, ["factory-ci"]);
   await assert.rejects(
     () => runDryRun({ repo: "not a repo", pr: 1, ids: ["factory-ci"], fixture: makeFixture() }),
@@ -168,7 +209,13 @@ test("dry run writes at most one bounded artifact when --out is set", async () =
   const dir = await mkdtemp(path.join(tmpdir(), "sf-364-artifact-"));
   try {
     const out = path.join(dir, "artifact.json");
-    const first = await runDryRun({ repo, pr: 438, ids: ["factory-ci"], fixture: makeFixture(), out });
+    const first = await runDryRun({
+      repo,
+      pr: 438,
+      ids: ["factory-ci"],
+      fixture: makeFixture(),
+      out,
+    });
     const file = await readFile(out, "utf8");
     assert.deepEqual(JSON.parse(file), first.artifact);
     assert.ok(Buffer.byteLength(file) < 1_000_000);
@@ -180,14 +227,26 @@ test("dry run writes at most one bounded artifact when --out is set", async () =
 });
 
 test("round collection dedupes PRs and never mutates state", async () => {
-  const state = { repo, repo_path: ".", round: 2, prs: [{ number: 2, round: 2 }, { number: 2, round: 2 }, { number: 3, round: 2 }] };
+  const state = {
+    repo,
+    repo_path: ".",
+    round: 2,
+    prs: [
+      { number: 2, round: 2 },
+      { number: 2, round: 2 },
+      { number: 3, round: 2 },
+    ],
+  };
   const before = structuredClone(state);
   const result = await collectRoundProjections(state, {
     rawIds: "factory-ci",
     collect: async ({ pr }) => ({ pr, status: "no-structural-change", projections: [] }),
   });
   assert.deepEqual(state, before);
-  assert.deepEqual(result.reviews.map((r) => r.pr), [2, 3]);
+  assert.deepEqual(
+    result.reviews.map((r) => r.pr),
+    [2, 3],
+  );
   assert.equal(result.advisoryOnly, true);
 });
 
@@ -195,7 +254,10 @@ test("runner wiring keeps Projections opt-in, advisory and budget-safe", async (
   // Default off: collection only inside an explicit env gate and never in dry-run (#364 AC1).
   const sf = await readFile(new URL("../sf.mjs", import.meta.url), "utf8");
   assert.match(sf, /process\.env\.SF_PROJECTIONS_ENABLED === "1"/);
-  assert.match(sf, /if \(!dryRun && state\.phase === "review" && process\.env\.SF_PROJECTIONS_ENABLED === "1"\)/);
+  assert.match(
+    sf,
+    /if \(!dryRun && state\.phase === "review" && process\.env\.SF_PROJECTIONS_ENABLED === "1"\)/,
+  );
   assert.match(sf, /Projection configuration or evidence unavailable/);
   // The review prompt injects status-only advisory evidence, never raw data, and
   // never grants merge authority (convergence and budget behavior unchanged).
@@ -203,5 +265,6 @@ test("runner wiring keeps Projections opt-in, advisory and budget-safe", async (
   assert.match(prompts, /Evidencia estructural advisory/);
   assert.match(prompts, /no sustituye pruebas, code review o aprobación/);
   // Only status is injected into the work order — raw comparison payloads stay out.
-  assert.match(prompts, /projectionReviews\.slice\(0, 3\)\.map/);
+  // Format-tolerant: Prettier may split the chain across lines.
+  assert.match(prompts, /projectionReviews\s*\.slice\(0,\s*3\)\s*\.map/);
 });
