@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {extract} from '../.github/projections/agentic-pipeline/extract.mjs';
+import {summarize,renderEvidence} from '../precomputed-evidence.mjs';
+const p=JSON.parse(readFileSync(new URL('../fixtures/planned.json',import.meta.url)));
+const b=JSON.parse(readFileSync(new URL('../fixtures/built-bypass.json',import.meta.url)));
+const wrap=extraction=>({projection:{id:'agentic-pipeline'},extraction});
+const sample=changes=>({format:'projections.comparison',version:0,before:wrap(extract(p)),after:wrap(extract(b)),comparison:{changes}});
+const sarif={version:'2.1.0',runs:[{results:[]}]};
+test('preserves reported counts and separates the bypass assessment',()=>{let x=summarize(sample([{id:'edge:implement:deliver',status:'added'}]),sarif);assert.equal(x.total,1);assert.equal(x.counts.added,1);assert.equal(x.findingTotal,0);assert.equal(x.declaredFlow.reviewOnEveryDeclaredDeliveryPath,'warn');});
+test('bounded display does not hide total count',()=>{const x=summarize(sample(Array.from({length:1000},(_,i)=>({id:'synthetic:'+i,status:'added'}))),sarif);assert.equal(x.total,1000);assert.equal(x.rows.length,60);assert.equal(x.omitted,940);});
+test('rejects invalid status, duplicate ID and absent SARIF',()=>{assert.throws(()=>summarize(sample([{id:'a',status:'unknown'}]),sarif));assert.throws(()=>summarize(sample([{id:'a',status:'added'},{id:'a',status:'removed'}]),sarif));assert.throws(()=>summarize(sample([]),{}));});
+test('escapes native text and never uses script, worker or external frame',()=>{let html=renderEvidence(sample([{id:'<img onerror=alert(1)>',status:'added'}]),sarif,{comparison:'a',sarif:'b'});assert.match(html,/&lt;img/);assert.doesNotMatch(html,/<img|<script|<iframe/);assert.match(html,/Bypass witness/);});

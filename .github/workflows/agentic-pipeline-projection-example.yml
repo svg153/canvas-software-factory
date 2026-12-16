@@ -56,6 +56,10 @@ jobs:
           jq -e '.extraction' "$O/bypass.saved.json" > "$O/bypass.json"
           "$P" enforce -p agentic-pipeline --from "$O/bypass.json" --sarif "$O/bypass.sarif"
           jq -e '[.runs[].results[]? | select(.ruleId == "agentic-pipeline/implement-requires-review")] | length == 0' "$O/bypass.sarif"
+          "$P" compare -p agentic-pipeline --before-extraction "$O/planned.json" --after-extraction "$O/bypass.json" --output "$O/bypass-comparison.json"
+          node precomputed-evidence.mjs "$O/comparison.json" "$O/built.sarif" "$O/precomputed-drift.html"
+          node precomputed-evidence.mjs "$O/bypass-comparison.json" "$O/bypass.sarif" "$O/precomputed-bypass.html"
+          grep -q 'Bypass witness' "$O/precomputed-bypass.html"
       - name: Install existing browser test dependencies
         run: |
           npm ci --ignore-scripts
