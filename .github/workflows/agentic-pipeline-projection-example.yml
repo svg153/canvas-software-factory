@@ -1,0 +1,78 @@
+name: Agentic pipeline projection example
+on:
+  pull_request:
+    paths:
+      - 'experiments/agentic-pipeline-projections/**'
+      - '.github/workflows/agentic-pipeline-projection-example.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  example:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install pinned CLI
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 -o "$RUNNER_TEMP/gh-projections" https://github.com/githubnext/projections/releases/download/v0.6.0/gh-projections-linux-amd64
+          echo "d8a3851cb7ff8b106fac393927069941a19ce929943702f913945c7682e7fc97  $RUNNER_TEMP/gh-projections" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/gh-projections"
+          "$RUNNER_TEMP/gh-projections" --version
+      - name: Reproduce synthetic rule and structural changes
+        run: |
+          set -euo pipefail
+          P="$RUNNER_TEMP/gh-projections"
+          O="$RUNNER_TEMP/example-evidence"
+          mkdir "$O"
+          cp -a experiments/agentic-pipeline-projections "$RUNNER_TEMP/example-repo"
+          cd "$RUNNER_TEMP/example-repo"
+          git init -q
+          git add .
+          git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm planned
+          node --test tests/*.test.mjs | tee "$O/node-tests.txt"
+          "$P" check -p agentic-pipeline --no-render --trust
+          "$P" show -p agentic-pipeline --trust --no-cache --output "$O/planned.saved.json"
+          jq -e 'if .format == "projections.extraction" and (.extraction | type == "object") then .extraction else error("Expected saved extraction") end' "$O/planned.saved.json" > "$O/planned.json"
+          "$P" enforce -p agentic-pipeline --from "$O/planned.json" --sarif "$O/planned.sarif"
+          cp fixtures/built-drift.json pipeline.json
+          "$P" show -p agentic-pipeline --trust --no-cache --output "$O/built.saved.json"
+          jq -e 'if .format == "projections.extraction" and (.extraction | type == "object") then .extraction else error("Expected saved extraction") end' "$O/built.saved.json" > "$O/built.json"
+          "$P" enforce -p agentic-pipeline --from "$O/built.json" --sarif "$O/built.sarif"
+          "$P" compare -p agentic-pipeline --before-extraction "$O/planned.json" --after-extraction "$O/built.json" --output "$O/comparison.json"
+          jq -e '[.runs[].results[]? | select(.ruleId == "agentic-pipeline/implement-requires-review")] | length == 0' "$O/planned.sarif"
+          jq -e '[.runs[].results[]? | select(.ruleId == "agentic-pipeline/implement-requires-review")] | length == 1' "$O/built.sarif"
+          jq -e '[.comparison.changes[] | select(.id == "phase:review")] | length == 1' "$O/comparison.json"
+          "$P" show --from "$O/comparison.json" --mode side-by-side --png "$O/comparison.png"
+          "$P" show --from "$O/comparison.json" --html "$O/comparison.html"
+          node render.mjs fixtures/planned.json fixtures/built-drift.json "$O/conformance.html"
+          node render.mjs fixtures/planned.json fixtures/built-bypass.json "$O/conformance-bypass.html"
+          cp fixtures/built-bypass.json pipeline.json
+          "$P" show -p agentic-pipeline --trust --no-cache --output "$O/bypass.saved.json"
+          jq -e '.extraction' "$O/bypass.saved.json" > "$O/bypass.json"
+          "$P" enforce -p agentic-pipeline --from "$O/bypass.json" --sarif "$O/bypass.sarif"
+          jq -e '[.runs[].results[]? | select(.ruleId == "agentic-pipeline/implement-requires-review")] | length == 0' "$O/bypass.sarif"
+          "$P" compare -p agentic-pipeline --before-extraction "$O/planned.json" --after-extraction "$O/bypass.json" --output "$O/bypass-comparison.json"
+          node precomputed-evidence.mjs "$O/comparison.json" "$O/built.sarif" "$O/precomputed-drift.html"
+          node precomputed-evidence.mjs "$O/bypass-comparison.json" "$O/bypass.sarif" "$O/precomputed-bypass.html"
+          grep -q 'Bypass witness' "$O/precomputed-bypass.html"
+      - name: Install existing browser test dependencies
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium
+      - name: Model the reported PR artifact CSP (not GitHub itself)
+        env:
+          EXAMPLE_EVIDENCE: ${{ runner.temp }}/example-evidence
+        run: node experiments/agentic-pipeline-projections/csp-browser.mjs
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: agentic-pipeline-example
+          path: ${{ runner.temp }}/example-evidence
+          retention-days: 30
+          if-no-files-found: warn
