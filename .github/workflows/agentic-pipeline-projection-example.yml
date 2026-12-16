@@ -50,6 +50,14 @@ jobs:
           "$P" show --from "$O/comparison.json" --mode side-by-side --png "$O/comparison.png"
           "$P" show --from "$O/comparison.json" --html "$O/comparison.html"
           node render.mjs fixtures/planned.json fixtures/built-drift.json "$O/conformance.html"
+      - name: Install existing browser test dependencies
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium
+      - name: Model the reported PR artifact CSP (not GitHub itself)
+        env:
+          EXAMPLE_EVIDENCE: ${{ runner.temp }}/example-evidence
+        run: node experiments/agentic-pipeline-projections/csp-browser.mjs
       - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@v7
