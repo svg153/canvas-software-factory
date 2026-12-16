@@ -21,12 +21,22 @@ export function assessDeclaredFlow(doc) {
   }
   const route=findPath(implement,deliver);
   const witness=findPath(implement,deliver,review);
-  // Explicit status constants keep the evidence vocabulary consistent.
-  const status = Object.freeze({ pass: 'pass', warn: 'warn', unknown: 'unknown', na: 'not-applicable' });
+  // Evaluate the three statuses independently; no vacuous path success.
+  const positive = 'pass';
+  const warning = 'warn';
+  const unknown = 'unknown';
+  const notApplicable = 'not-applicable';
+  let reviewDeclared = notApplicable;
+  if (ids.has(implement)) reviewDeclared = ids.has(review) ? positive : warning;
+  let deliveryReachable = unknown;
+  if (route) deliveryReachable = positive;
+  else if (ids.has(implement) && ids.has(deliver)) deliveryReachable = warning;
+  let reviewOnEveryDeclaredDeliveryPath = unknown;
+  if (route) reviewOnEveryDeclaredDeliveryPath = witness ? warning : positive;
   return {
-    reviewDeclared: ids.has(implement) ? (ids.has(review) ? status.pass : status.warn) : status.na,
-    deliveryReachable: route ? status.pass : (ids.has(implement) && ids.has(deliver) ? status.warn : status.unknown),
-    reviewOnEveryDeclaredDeliveryPath: !route ? status.unknown : (witness ? status.warn : status.pass),
+    reviewDeclared,
+    deliveryReachable,
+    reviewOnEveryDeclaredDeliveryPath,
     bypassWitness:witness??[],
     scope:'Declared transitions only; does not establish runtime enforcement, completion or approval.'
   };
