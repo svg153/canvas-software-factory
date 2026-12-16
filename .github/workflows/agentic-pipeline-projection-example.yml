@@ -36,10 +36,12 @@ jobs:
           git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm planned
           node --test tests/*.test.mjs | tee "$O/node-tests.txt"
           "$P" check -p agentic-pipeline --no-render --trust
-          "$P" show -p agentic-pipeline --trust --no-cache --output "$O/planned.json"
+          "$P" show -p agentic-pipeline --trust --no-cache --output "$O/planned.saved.json"
+          jq -e 'if .format == "projections.extraction" and (.extraction | type == "object") then .extraction else error("Expected saved extraction") end' "$O/planned.saved.json" > "$O/planned.json"
           "$P" enforce -p agentic-pipeline --from "$O/planned.json" --sarif "$O/planned.sarif"
           cp fixtures/built-drift.json pipeline.json
-          "$P" show -p agentic-pipeline --trust --no-cache --output "$O/built.json"
+          "$P" show -p agentic-pipeline --trust --no-cache --output "$O/built.saved.json"
+          jq -e 'if .format == "projections.extraction" and (.extraction | type == "object") then .extraction else error("Expected saved extraction") end' "$O/built.saved.json" > "$O/built.json"
           "$P" enforce -p agentic-pipeline --from "$O/built.json" --sarif "$O/built.sarif"
           "$P" compare -p agentic-pipeline --before-extraction "$O/planned.json" --after-extraction "$O/built.json" --output "$O/comparison.json"
           jq -e '[.runs[].results[]? | select(.ruleId == "agentic-pipeline/implement-requires-review")] | length == 0' "$O/planned.sarif"
