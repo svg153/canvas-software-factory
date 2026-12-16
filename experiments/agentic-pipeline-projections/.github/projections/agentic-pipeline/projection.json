@@ -1,0 +1,22 @@
+{
+  "id": "agentic-pipeline",
+  "title": "Declared agentic pipeline",
+  "extractor": {
+    "command": [
+      "node",
+      ".github/projections/agentic-pipeline/extract.mjs"
+    ],
+    "sources": [
+      ".github/projections/agentic-pipeline/extract.mjs"
+    ],
+    "access": "files"
+  },
+  "renderer": "graph",
+  "execution": {
+    "determinism": "pure",
+    "scope": [
+      "pipeline.json",
+      ".github/projections/agentic-pipeline/extract.mjs"
+    ]
+  }
+}

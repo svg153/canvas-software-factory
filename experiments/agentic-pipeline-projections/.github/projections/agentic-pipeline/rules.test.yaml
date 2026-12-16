@@ -1,0 +1,26 @@
+format: projections.rule-tests
+version: 0
+cases:
+  - name: implementation and review declared
+    extraction:
+      protocolVersion: 0
+      schema: graph/v0
+      entities:
+        - {id: 'phase:implement', kind: phase, label: implement, data: {role: agent}}
+        - {id: 'phase:review', kind: phase, label: review, data: {role: check}}
+      relationships:
+        - {id: 'edge:implement:review', kind: declared-transition, from: 'phase:implement', to: 'phase:review'}
+    expect:
+      implement-requires-review: {outcome: pass}
+  - name: review removed while implementation remains
+    extraction:
+      protocolVersion: 0
+      schema: graph/v0
+      entities:
+        - {id: 'phase:implement', kind: phase, label: implement, data: {role: agent}}
+      relationships: []
+    expect:
+      implement-requires-review:
+        outcome: violation
+        violations:
+          - {entity: 'phase:implement'}

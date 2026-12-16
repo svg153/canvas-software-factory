@@ -1,0 +1,18 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync,mkdtempSync,writeFileSync,symlinkSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {extract,readPipeline} from '../.github/projections/agentic-pipeline/extract.mjs';
+import {render} from '../render.mjs';
+const fixture=n=>JSON.parse(readFileSync(new URL('../fixtures/'+n,import.meta.url)));
+const p=fixture('planned.json'), b=fixture('built-drift.json');
+test('stable output irrespective of declaration ordering',()=>assert.deepEqual(extract(p),extract({phases:[...p.phases].reverse(),edges:[...p.edges].reverse()})));
+test('known declared drift: missing review and bypass edge',()=>{let x=extract(b);assert(!x.entities.some(e=>e.id==='phase:review'));assert(x.relationships.some(e=>e.id==='edge:implement:deliver'));});
+test('duplicate phase rejected',()=>assert.throws(()=>extract({...p,phases:[...p.phases,p.phases[0]]}),/duplicate/));
+test('unknown endpoint rejected',()=>assert.throws(()=>extract({...p,edges:[['plan','missing']]}),/Invalid edge/));
+test('self and duplicate edges rejected',()=>{assert.throws(()=>extract({...p,edges:[['plan','plan']]}));assert.throws(()=>extract({...p,edges:[p.edges[0],p.edges[0]]}));});
+test('unsupported roles and malformed IDs rejected',()=>{assert.throws(()=>extract({phases:[{id:'<script>',kind:'agent'}],edges:[]}));assert.throws(()=>extract({phases:[{id:'x',kind:'unrecognized'}],edges:[]}));});
+test('read rejects symlink out of repository',()=>{const t=mkdtempSync(join(tmpdir(),'projection-'));try{const other=join(t,'other');writeFileSync(other,JSON.stringify(p));const base=mkdtempSync(join(t,'repo-'));symlinkSync(other,join(base,'pipeline.json'));assert.throws(()=>readPipeline(base),/Unsafe/);}finally{rmSync(t,{recursive:true,force:true});}});
+test('static prototype reports four changes, no external scripts or worker',()=>{let html=render(extract(p),extract(b));assert.match(html,/4 structural differences/);assert.match(html,/edge:implement:deliver/);assert.doesNotMatch(html,/<script|<iframe|WebAssembly|new Worker|https?:\/\//);});
+test('escape untrusted model labels',()=>{let a=extract(p);a.entities[0].label='<img src=x onerror=alert(1)>';let html=render(a,a);assert.match(html,/&lt;img/);assert.doesNotMatch(html,/<img/);});
