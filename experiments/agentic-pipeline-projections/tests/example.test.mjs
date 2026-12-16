@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {extract,readPipeline} from '../.github/projections/agentic-pipeline/extract.mjs';
 import {render} from '../render.mjs';
+import {assessDeclaredFlow} from '../conformance.mjs';
 const fixture=n=>JSON.parse(readFileSync(new URL('../fixtures/'+n,import.meta.url)));
 const p=fixture('planned.json'), b=fixture('built-drift.json');
 test('stable output irrespective of declaration ordering',()=>assert.deepEqual(extract(p),extract({phases:[...p.phases].reverse(),edges:[...p.edges].reverse()})));
@@ -16,3 +17,10 @@ test('unsupported roles and malformed IDs rejected',()=>{assert.throws(()=>extra
 test('read rejects symlink out of repository',()=>{const t=mkdtempSync(join(tmpdir(),'projection-'));try{const other=join(t,'other');writeFileSync(other,JSON.stringify(p));const base=mkdtempSync(join(t,'repo-'));symlinkSync(other,join(base,'pipeline.json'));assert.throws(()=>readPipeline(base),/Unsafe/);}finally{rmSync(t,{recursive:true,force:true});}});
 test('static prototype reports four changes, no external scripts or worker',()=>{let html=render(extract(p),extract(b));assert.match(html,/4 structural differences/);assert.match(html,/edge:implement:deliver/);assert.doesNotMatch(html,/<script|<iframe|WebAssembly|new Worker|https?:\/\//);});
 test('escape untrusted model labels',()=>{let a=extract(p);a.entities[0].label='<img src=x onerror=alert(1)>';let html=render(a,a);assert.match(html,/&lt;img/);assert.doesNotMatch(html,/<img/);});
+
+test('planned graph has no declared bypass',()=>{let x=assessDeclaredFlow(extract(p));assert.equal(x.reviewDeclared,'pass');assert.equal(x.reviewOnEveryDeclaredDeliveryPath,'pass');});
+test('review can be present but bypassed',()=>{let x=assessDeclaredFlow(extract(fixture('built-bypass.json')));assert.equal(x.reviewDeclared,'pass');assert.equal(x.reviewOnEveryDeclaredDeliveryPath,'warn');assert.deepEqual(x.bypassWitness,['phase:implement','phase:deliver']);});
+test('missing review reports witness',()=>{let x=assessDeclaredFlow(extract(b));assert.equal(x.reviewDeclared,'warn');assert.equal(x.reviewOnEveryDeclaredDeliveryPath,'warn');});
+test('unreachable delivery never passes path coverage vacuously',()=>{let x=assessDeclaredFlow(extract({...p,edges:p.edges.filter(e=>e[1]!=='deliver')}));assert.equal(x.deliveryReachable,'warn');assert.equal(x.reviewOnEveryDeclaredDeliveryPath,'unknown');});
+test('cycle traversal terminates and still finds a bypass',()=>{let x=assessDeclaredFlow(extract({...p,edges:[...p.edges,['review','implement'],['implement','plan'],['plan','deliver']]}));assert.equal(x.reviewOnEveryDeclaredDeliveryPath,'warn');assert.deepEqual(x.bypassWitness,['phase:implement','phase:plan','phase:deliver']);});
+test('prototype distinguishes structural match from policy result',()=>{let html=render(extract(p),extract(fixture('built-bypass.json')));assert.match(html,/1 structural differences/);assert.match(html,/Bypass witness:/);assert.match(html,/phase:implement → phase:deliver/);assert.match(html,/Independent graph check, not the native rule engine/);});

@@ -50,6 +50,12 @@ jobs:
           "$P" show --from "$O/comparison.json" --mode side-by-side --png "$O/comparison.png"
           "$P" show --from "$O/comparison.json" --html "$O/comparison.html"
           node render.mjs fixtures/planned.json fixtures/built-drift.json "$O/conformance.html"
+          node render.mjs fixtures/planned.json fixtures/built-bypass.json "$O/conformance-bypass.html"
+          cp fixtures/built-bypass.json pipeline.json
+          "$P" show -p agentic-pipeline --trust --no-cache --output "$O/bypass.saved.json"
+          jq -e '.extraction' "$O/bypass.saved.json" > "$O/bypass.json"
+          "$P" enforce -p agentic-pipeline --from "$O/bypass.json" --sarif "$O/bypass.sarif"
+          jq -e '[.runs[].results[]? | select(.ruleId == "agentic-pipeline/implement-requires-review")] | length == 0' "$O/bypass.sarif"
       - name: Install existing browser test dependencies
         run: |
           npm ci --ignore-scripts
