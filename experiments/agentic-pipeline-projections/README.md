@@ -7,4 +7,10 @@ node --test tests/*.test.mjs
 node render.mjs fixtures/planned.json fixtures/built-drift.json preview.html
 ```
 
-The static prototype uses no JS, network, WASM or workers. It is not a native renderer or validated PR artifact. The dedicated public CI validates the pinned CLI, rule tests, repeatable extraction, positive/negative SARIF, saved comparison, PNG/HTML and uploads outputs. Native compatibility is pending until the actual run succeeds. No external contribution submitted. See docs/agent-context-benchmark-design.md and docs/adad-native-artifacts-design.md in Canvas.
+The static prototype uses no JS, network, WASM or workers. It is not a native renderer or validated PR artifact. The dedicated public CI validates the pinned CLI, rule tests, repeatable extraction, positive/negative SARIF, saved comparison, PNG/HTML and uploads outputs. Native extraction, rule verification and export passed in the public CI run below. No external contribution submitted. See docs/agent-context-benchmark-design.md and docs/adad-native-artifacts-design.md in Canvas.
+
+## Verified public evidence (2026-12-16)
+
+- [Native v0.6.0 run](https://github.com/svg153/canvas-software-factory/actions/runs/49684442829): 9 Node tests, 2 rule cases, deterministic scoped extraction, original model pass, drift warning, 4 structural changes (1 added, 3 removed), native PNG/HTML and SARIF.
+- [Browser CSP reproduction](https://github.com/svg153/canvas-software-factory/actions/runs/49684900498): the native v0.6.0 HTML renders normally but fails in a sandboxed iframe with a modeled subset of the policy reported in githubnext/projections#1181. Chromium explicitly reports worker-src 'none' blocking worker creation. The static prototype renders and its details element opens. WASM and nested frame constraints are additional code-derived hypotheses, not isolated causal measurements in this test. This is not a test of the actual authenticated GitHub preview.
+- [Evidence bundle](https://github.com/svg153/canvas-software-factory/actions/runs/49684900498/artifacts/16946198940): native comparison, static conformance HTML, screenshots and CSP report (30-day retention).
