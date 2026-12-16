@@ -1,0 +1,7 @@
+# Projections v0.6.0 producer hardening (pilot)
+
+Refs #453. Upstream checkpoint: v0.6.0 c0d19fff983fc14f23d59643c0fb99c5ca608dd9. The base-producer guard from #464 is already fixed. Observed push runs 49447093767 and 49451504692 uploaded `projections`; PR run 49446809500 uploaded the native artifact and controlled single HTML; consumer 49446929798 ran compare/publish/comment, but its artifact listing contains only the comparison archive, not native HTML. Do not claim a changed-projection viewer was produced.
+
+The native producer now runs only on supported push/pull_request events, uses contents:read (upload needs no actions:write), and has enforce:false because this pilot is advisory. Custom commands default to untrusted and may not produce evidence; the explicit repo variable CANVAS_PROJECTIONS_TRUST_CUSTOM=true opts in on own refs only, never forks, without write permissions or secrets. Same-repo is not independent review. The separate controlled experiment retains its existing read-only custom extractor path. No approval or risk gate depends on the native comment.
+
+The original path filters remain to bound pilot cost; unfiltered PR coverage, historical version policy, native per-PR HTML link and full custom extraction isolation are separate tasks. Validate a changed built-in projection, a no-change PR, fork, missing base, moved head and manual dispatch (native skipped; experiment remains available). Confirm actual artifact and comment; workflow_run activates only once workflow is on default branch. No merge or production rollout assumed.
