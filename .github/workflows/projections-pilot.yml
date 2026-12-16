@@ -28,12 +28,11 @@ jobs:
     # push events (base-branch runs) are same-repo by definition and must run:
     # they upload the baseline artifact the reusable workflow compares PRs
     # against (#1005 reconciliation). Without them, compare skips on missing base.
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
       contents: read
-      actions: write # the Action uploads its projections artifact
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,10 +44,10 @@ jobs:
           # A SHA pin resolves the CLI to the mutable 'latest' release, so the
           # version is pinned explicitly here as well.
           version: v0.6.0
-          # Same-repo runs only (guard above): our own extractors and renderers,
-          # never fork or untrusted PR code (#936). The reusable comparison
-          # workflow never checks out PR code, so forks stay untrusted there.
-          trust: true
+          # Static extraction by default. Explicit opt-in only on our own refs,
+          # with read-only permissions and no secrets. Forks never enable trust.
+          trust: ${{ vars.CANVAS_PROJECTIONS_TRUST_CUSTOM == 'true' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) }}
+          enforce: false
           artifact-name: projections
           retention-days: 30
   experiment:
