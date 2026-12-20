@@ -1,108 +1,156 @@
-# Kojo Model Routing — Referencia de modelos NaN.builders
+# Kojo Model Routing — Referencia completa de modelos NaN.builders
 
-## Arquitectura de tiers
+## Arquitectura de perfiles
 
-Kojo usa un modelo de **capas**: cada rol se asigna a un tier y cada tier tiene un modelo principal con fallback.
+Kojo soporta **dos perfiles de configuración** que puedes alternar según el proyecto:
 
-| Tier | Rol principal | Modelo | Fallback | Coste típico |
-|------|--------------|--------|----------|--------------|
-| `fast` | Subagentes, tareas rutinarias | `mimo-v2.6-flash` | `deepseek-v4-flash` | ~0.6 cr |
-| `strong` | Orchestrator, Goal Critic, Code Review | `glm5.3` | `deepseek-v4-pro` | ~11.5 cr |
-| `ultra` | Tareas de máxima complejidad | `kimi-k3.1-pro` | `gpt-6-astra` | ~19.9 cr |
+| Perfil | strong model | Uso recomendado |
+|--------|--------------|-----------------|
+| `perfil-economia` | glm5.4 (~7.2 cr/1M) | Projects pequeños, alto throughput |
+| `perfil-potencia` | **qwen4-max ILIMITADO** | Code review, security audit, repos grandes |
 
-## Modelo por tarea (decision matrix)
+**Distribución objetivo (ambos perfiles):**
+- 90% fast tier
+- 8% strong tier  
+- 2% ultra tier
+
+## Modelos por tarea (decision matrix)
 
 | Tarea | Tier | Modelo | Por qué |
 |-------|------|--------|---------|
-| Triage de issues | `fast` | `mimo-v2.6-flash` | Rápido, barato, tool calling |
-| Fix bug simple | `fast` | `mimo-v2.6-flash` | No necesita reasoning profundo |
-| Implement feature | `fast` | `mimo-v2.6-flash` | Escribir código es tarea de subagentes |
-| Code review | `strong` | `glm5.3` | Requiere comprensión contextual amplia |
-| Security audit | `strong` | `glm5.3` | Pattern detection + reasoning |
-| Refactor complejo | `strong` | `glm5.3` | Long-horizon agentic task |
-| Goal critic | `strong` | `glm5.3` | Verificación estricta |
-| Orchestrator | `strong` | `glm5.3` | Decidir flujo de tareas |
-| Risk classifier | `fast` | `mimo-v2.6-flash` | Clasificación binaria/simple |
-| NL→Schedule | `fast` | `mimo-v2.6-flash` | Natural language a cron |
-| Memory search | `fast` | `mimo-v2.6-flash` | Búsqueda y resumen |
+| Triage de issues | `fast` | `claude-haiku-5-5` | Más barato, rápido, tool calling |
+| Fix bug simple | `fast` | `claude-haiku-5-5` | No necesita reasoning profundo |
+| Implement feature | `fast` | `claude-haiku-5-5` | Código es tarea de subagentes |
+| Code review | `strong` | `qwen4-max` (potencia) | **ILIMITADO** → revisar cualquier diff |
+| Security audit | `strong` | `qwen4-max` (potencia) | Pattern detection + reasoning |
+| Refactor complejo | `strong` | `qwen4-max` (potencia) | Long-horizon agentic task |
+| Goal critic | `strong` | glm5.4 / qwen4-max | Verificación estricta |
+| Orchestrator | `strong` | glm5.4 / qwen4-max | Decidir flujo de tareas |
+| Risk classifier | `fast` | `claude-haiku-5-5` | Clasificación binaria |
+| NL→Schedule | `fast` | `claude-haiku-5-5` | Natural language a cron |
+| Memory search | `fast` | `claude-haiku-5-5` | Búsqueda y resumen |
 
-## Modelos NaN.builders — ficha técnica completa
+## Datos reales del dashboard — 18 modelos
 
-### Tier fast (caché bajo, alto throughput)
+### Tier fast (más baratos, alto throughput)
 
-| Modelo | Input/1M | Output/1M | Cache-read/1M | Cache-write/1M | Typical cr | Context | Modalidades |
-|--------|----------|-----------|---------------|----------------|------------|---------|-------------|
-| **mimo-v2.6-flash** | 0.30 | 0.60 | 0.15 | 0.60 | 0.6 | 131k | text, image, audio |
-| deepseek-v4-flash | 0.27 | 0.70 | 0.067 | 0.27 | 1.1 | 128k | text, image |
-| glm5.3-flash | 0.40 | 0.80 | 0.40 | 0.80 | 1.4 | 128k | text |
-| qwen3.8-flash | 0.55 | 1.10 | 0.44 | 1.10 | 1.9 | 256k | text |
-| hy4-flash | 0.27 | 0.70 | 0.20 | 0.60 | 1.1 | 128k | text |
+| Modelo | Input/1M cr | Output/1M cr | Typical cr/1M | Tokens/1000cr | Context | Notas |
+|--------|-------------|--------------|---------------|---------------|---------|-------|
+| **claude-haiku-5-5** | 5 | 25 | **0.5** | **1,953M** | 128k | Más barato, tool+reasoning+vision+audio |
+| **mimo-v2.6-flash** | 7 | 14 | **0.6** | **1,666M** | 1M | Omnimodal (text+image+audio) |
+| deepseek-v4-flash (4.1-1214) | 10.5 | 42 | 1.1 | 930M | 1M | Muy eficiente y potente, tool+reasoning |
+| hy4-flash | 10.5 | 42 | 1.1 | 930M | 1M | Tencent, similar a DeepSeek |
+| glm5.3-flash | 5.25 | 17.5 | 1.4 | 706M | 128k | GLM para agents y coding |
+| qwen3.8-flash | 10.12 | 31.73 | 2.6 | 380M | 1M | Qwen para tareas cotidianas |
 
 ### Tier strong (razonamiento profundo)
 
-| Modelo | Input/1M | Output/1M | Cache-read/1M | Cache-write/1M | Typical cr | Context | Modalidades |
-|--------|----------|-----------|---------------|----------------|------------|---------|-------------|
-| **glm5.3** | 0.40 | 1.60 | 0.40 | 1.60 | 11.5 | 1M | text |
-| glm5.4 | 0.50 | 2.00 | 0.50 | 2.00 | ~14 | 128k | text |
-| deepseek-v4-pro | 1.10 | 4.40 | 0.33 | 1.10 | 7.7 | 256k | text, image |
-| hy4 | 0.70 | 2.80 | 0.40 | 0.60 | 5.5 | 128k | text |
-| kimi-k3.1-pro | 1.50 | 6.00 | 1.50 | 15.0 | 19.9 | 256k | text, image |
-| qwen4-max | 2.30 | 9.20 | 1.84 | 9.20 | 14.3 | 131k | text |
-| gpt-6-astra | premium | premium | premium | premium | — | 128k | text |
-| claude-opus-5.5 | premium | premium | premium | premium | — | 200k | text, image |
+| Modelo | Input/1M cr | Output/1M cr | Typical cr/1M | Tokens/1000cr | Context | Notas |
+|--------|-------------|--------------|---------------|---------------|---------|-------|
+| **qwen4-max** | 70.65 | 212 | 14.3 | 69.9M | 1M | **ILIMITADO** ← game changer |
+| glm5.4 | 70 | 220 | **7.2** | 139M | 1M | Siempre reasoning, ZDR, external |
+| deepseek-v4-pro (0813) | 86.13 | 258.39 | 10.0 | 99.9M | 1M | Large reasoning y coding |
+| gpt-6.1-terra | 50 | 250 | 5.1 | 195M | 1M | OpenAI, herramientas via /v1/responses |
+| hy4 | 41.7 | 125.05 | 5.5 | 181M | 1M | Tencent, long documents |
+| glm5.3 | 49 | 154 | 11.5 | 87.3M | 1M | "Coding agents and long-horizon" |
+| gpt-6.1-sol | 100 | 500 | 10.2 | 97.6M | 1M | Frontier reasoning, tools via /v1/responses |
+| kimi-k3.1-pro | 100 | 500 | 19.9 | 50.3M | 1M | Frontier reasoning, Moonshot |
+| claude-sonnet-5.5 | 100 | 500 | 10.2 | 97.6M | 1M | Claude para agents y coding |
+| claude-opus-5.5 | 200 | 1,000 | 20.5 | 48.8M | 1M | Claude más potente, carísimo |
+| gpt-6-astra | 500 | 2,500 | 51.2 | 19.5M | 1M | Máximo GPT, solo si nada más funciona |
+| qwen3.8-max | 120 | 360 | 24.2 | 41.2M | 1M | Mayor Qwen 3.8, hard reasoning |
 
-### Tier ultra (frontier reasoning)
+### Resumen por coste típico (créditos por 1M tokens)
 
-| Modelo | Input/1M | Output/1M | Typical cr | Uso recomendado |
-|--------|----------|-----------|------------|-----------------|
-| kimi-k3.1-pro | 1.50 | 6.00 | 19.9 | Frontier reasoning, tareas imposibles para strong |
-| gpt-6-astra | premium | premium | — | Si se necesita GPT sin razonamiento expuesto |
-| claude-opus-5.5 | premium | premium | — | Si se necesita Claude para creatividad/planificación |
+| Rango | Modelo | Uso recomendado |
+|-------|--------|-----------------|
+| 0.5 cr | claude-haiku-5-5 | Fast default, subagentes |
+| 0.6 cr | mimo-v2.6-flash | Omnimodal fast, vision tasks |
+| 1.1 cr | deepseek-v4-flash | Fast fallback, código general |
+| 1.1 cr | hy4-flash | Fast alternative |
+| 1.4 cr | glm5.3-flash | Fast, agents rápidos |
+| 2.6 cr | qwen3.8-flash | Tareas cotidianas fast |
+| 5.1 cr | gpt-6.1-terra | Strong alternativo, OpenAI |
+| 5.5 cr | hy4 | Long documents, agents |
+| 7.2 cr | glm5.4 | Strong, always reasoning |
+| 10.0 cr | deepseek-v4-pro | Strong, coding heavy |
+| 10.2 cr | gpt-6.1-sol | Ultra razonable |
+| 10.2 cr | claude-sonnet-5.5 | Strong/ultra, coding |
+| 11.5 cr | glm5.3 | Strong, long-horizon |
+| 14.3 cr | **qwen4-max** | **ILIMITADO** ← siempre strong |
+| 19.9 cr | kimi-k3.1-pro | Ultra frontier |
+| 20.5 cr | claude-opus-5.5 | Ultra, máxima creatividad |
+| 24.2 cr | qwen3.8-max | Ultra, hard reasoning |
+| 51.2 cr | gpt-6-astra | Ultra extremo, último recurso |
 
-### Modelos gratuitos (prototipos)
+## Qwen 4 — ILIMITADO
 
-| Modelo | Input/1M | Output/1M | Uso |
-|--------|----------|-----------|-----|
-| gemma4 | gratis | gratis | Prototipos, testing, validation |
-| qwen4-35b-a3b | gratis | gratis | Prototipos, testing, validation |
+**qwen4-max** es el modelo ilimitado de NaN.builders:
+- Sin límite de tokens por uso ni por día
+- Ideal para: code review extenso, documentation analysis, security audit, cualquier tarea que necesite analizar mucho código
+- Coste: 70.65 cr input/1M, 212 cr output/1M, ~14.3 cr típico
+- **Pero al ser ilimitado**, puedes usarlo para todo lo strong sin miedo a rate limits
+- Cache-write ultra-barato: 3.55 cr/1M (el más barato de los large)
+
+## DeepSeek V4-Flash (4.1-1214)
+
+**deepseek-v4-flash** es la versión 4.1 (fecha de release 1214):
+- Muy eficiente y potente — no es el "flash básico"
+- 10.5 cr input/1M, 42 cr output/1M, ~1.1 cr típico
+- 930M tokens por 1,000 créditos
+- 1M context, tool calling, reasoning, vision
+- Usar como fallback del tier fast cuando se necesita más capacidad que Haiku
 
 ## Caché de NaN.builders
 
-Caché importante: **MiMo Flash tiene cache a 2% del input** — la más barata, pero requiere prompts bien estructurados para que haya hits de caché.
+El caching es clave para estirar créditos. Cada modelo tiene diferente costo de cache-write:
+
+| Modelo | Cache-write/1M cr | Nota |
+|--------|-------------------|------|
+| deepseek-v4-flash | 0.21 | El más barato absoluto |
+| hy4-flash | 0.21 | El más barato absoluto |
+| qwen4-max | 3.55 | Más barato de los large |
+| deepseek-v4-pro | 2.87 | Bien |
+| glm5.3 | 9.10 | Bueno |
+| claude-haiku-5-5 | 6.25 | Moderado |
+| qwen3.8-flash | 10.00 | Moderado |
+| gpt-6.1-terra | 62.50 | Carísimo, usar con moderación |
 
 **Estrategias para maximizar caché**:
 1. **Template fijo**: Usar siempre el mismo formato de prompt para tareas similares
 2. **Variables al final**: El template fijo va primero, las variables del repo al final
-3. **Modelos con buen ratio cache**:
-   - glm5.3: cache-read 100% del input, cache-write 100% → ideal para prompts con template fijo
-   - Mimo: cache-write solo 2% → muy barato si hay cache-hit, pero raro que haya hit
+3. **Modelos con mejor ratio cache**:
+   - deepseek-v4-flash: cache-write 0.21 cr/1M → ideal para reusar contextos largos
+   - qwen4-max: cache-write 3.55 cr/1M → muy barato para ser large
 
-**Ejemplo de estructura para caché**:
+## Coste estimado por sesión (con tu configuración real)
 
+Con 9,933.7 créditos restantes:
+
+| Escenario | % fast | % strong | % ultra | Cr/session típica | Sessions/9933cr |
+|-----------|--------|----------|---------|-------------------|-----------------|
+| Ligero (95/5/0) | 95% | 5% | 0% | ~2 cr | ~4,966 |
+| Medido (90/8/2) | 90% | 8% | 2% | ~5 cr | ~1,986 |
+| Balanceado (70/25/5) | 70% | 25% | 5% | ~15 cr | ~662 |
+| Heavy (50/40/10) | 50% | 40% | 10% | ~30 cr | ~331 |
+
+## Cambiar entre perfiles
+
+### Desde el dashboard Kojo
+1. Settings → Models → edit tiers
+2. Cambiar modelo del tier `strong`
+3. Guardar
+
+### Desde la CLI
+```bash
+# Aplicar perfil economía
+kojo config apply --file settings/models.yaml
+
+# O editar manualmente los tiers en el dashboard
 ```
-# Template (siempre igual, entra en caché)
-Eres un agente de código. Tarea: {task_type}.
-Repositorio: {repo}.
-Rama: {branch}.
 
-# Variables (cambian cada turno, fuera de caché)
-## Código relevante
-{relevant_code_snippets}
-
-## Errores observados
-{error_messages}
-```
-
-## Coste estimado por sesión
-
-| Escenario | % fast | % strong | Cr/session típica | Sessions/1000cr |
-|-----------|--------|----------|-------------------|-----------------|
-| Ligero | 95% | 5% | ~2 cr | ~500 |
-| Balanceado | 70% | 30% | ~8 cr | ~125 |
-| Medio | 50% | 50% | ~15 cr | ~66 |
-| Heavy (solo strong) | 0% | 100% | ~25 cr | ~40 |
-
-1,000 créditos ≈ 26€.
+### Desde código (referencia)
+Comentar/descomentar en `settings/models.yaml` los bloques `settings.models.tiers` según el perfil deseado.
 
 ## Comandos de validación
 
@@ -113,15 +161,8 @@ kojo doctor
 # Ejecutar en modo embedded (directo a NaN)
 kojo run --repo .
 
-# Ejecutar evals para comparar tiers
-kojo eval --engine kojo --tier fast
-kojo eval --engine kojo --tier strong
-
 # Ejecutar con replay (mock, sin coste)
 kojo run --gateway replay --repo .
-
-# Ejecutar con modelo gratuito (testing)
-# Configurar tier fast → gemma4 en kojo.yaml temporal
 ```
 
 ## Instalación
@@ -129,43 +170,16 @@ kojo run --gateway replay --repo .
 ### Variables de entorno
 
 ```bash
-# Opciones de API key de NaN.builders
+# API key de NaN.builders (ya configurada en tu cuenta)
 export NAN_API_KEY="nan-xxxxx"
 
 # Para usar un proxy externo en lugar de embedded:
 # KOJO_GATEWAY_URL=http://localhost:8080/v1
 ```
 
-### Verificar instalación
-
-```bash
-# Ver que ambos tiers responden
-kojo doctor
-
-# Ver config actual
-kojo config show
-
-# Ver budgets
-kojo config budgets
-```
-
-### Actualizar config runtime
-
-```bash
-# Ajustar precios según tokens reales observados
-kojo config set models.tiers.fast.price.input_per_mtok 0.000200
-
-# Ajustar max_steps por skill
-kojo config set skills."<skill-name>".max_steps 30
-
-# Ver fallback chain
-kojo config show models.tiers.fast.fallbacks
-```
-
 ## Referencias
 
 - NaN Models: https://nan.builders/docs/models
-- NaN Model Guide: https://nan.builders/model-guide
-- NaN Choose a Model: https://nan.builders/docs/choose-a-model
+- NaN Dashboard: https://nan.builders/dashboard
 - Kojo Models: https://xavidop.github.io/kojo/docs/models/
 - Kojo Agents: https://xavidop.github.io/kojo/docs/agents/

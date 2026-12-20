@@ -1,15 +1,18 @@
 # Kojo Configuration — NaN.builders model gateway
 #
-# Esta configuración orquesta la flota de modelos de NaN.builders (OpenAI-compatible)
+# Orquesta la flota de modelos de NaN.builders (OpenAI-compatible)
 # para optimizar coste, velocidad y capacidad según el tipo de tarea.
 #
 # Gateway: embedded (directo vía Genkit Go plugin, sin proxy externo)
 # Provider: OpenAI → https://api.nan.builders/v1
 #
-# Coste estimado (1,000 créditos NaN ≈ 26€):
-#   Ligero (95% fast):  ~2 cr/session  → ~500 sessions/1000cr
-#   Balanceado (70/30): ~8 cr/session  → ~125 sessions/1000cr
-#   Heavy (50/50):      ~15 cr/session → ~66 sessions/1000cr
+# ────────────────────────────────────────────────────────────────────
+# Pricing real (tu plan suscriptor, 5% discount aplicado):
+#   9,933.7 / 14,000 créditos restantes este periodo (packs 26€/1000cr)
+#   1,000 cr ≈ 930M tokens de DeepSeek V4-Flash (≈1.1 cr/1M tokens)
+#   1,000 cr ≈ 1,953M tokens de Claude Haiku 5.5 (≈0.5 cr/1M tokens) ← MÁS BARATO
+#   Qwen 4 MAX = ILIMITADO (sin límite de tokens) ← GAME CHANGER
+# ────────────────────────────────────────────────────────────────────
 
 models:
   gateway: embedded
@@ -19,66 +22,119 @@ models:
       api_key: "${NAN_API_KEY}"
       base_url: "https://api.nan.builders/v1"
 
-  # Embedder: usar el más barato con buena calidad semántica
   embedder:
     provider: openai
     model: qwen3-embedding
 
   # ──────────────────────────────────────────────────────────────
-  # TIERS — asignación por rol
+  # TIERS — asignación por rol (comedida y realista)
+  #
+  # Principio: 90% fast, 8% strong, 2% ultra
+  # Costo promedio con esta mezcla: ~3-5 cr/session
+  # ═══════════════════════════════════════════════════════════
+  # fast (90% de uso): ~0.5-1.1 cr/1M tokens
+  #   → claude-haiku-5.5: 0.5 cr típico, 1,953M tokens/1000cr ← MÁS BARATO
+  #   → deepseek-v4-flash (4.1-1214): 1.1 cr, 930M tokens/1000cr
+  #   → mimo-v2.6-flash: 0.6 cr, 1,666M tokens/1000cr, omnimodal
+  # ═══════════════════════════════════════════════════════════
+  # strong (8% de uso): ~5-11 cr/1M tokens
+  #   → qwen4-max: ILIMITADO ← game changer para code review/documentación
+  #   → glm5.4: 7.2 cr, 139M tokens/1000cr (always reasoning)
+  #   → deepseek-v4-pro: 10.0 cr, 99.9M tokens/1000cr
+  # ═══════════════════════════════════════════════════════════
+  # ultra (2% de uso): ~10-20 cr/1M tokens
+  #   → gpt-6.1-sol: 10.2 cr, 97.6M tokens/1000cr (frontier razonable)
+  #   → kimi-k3.1-pro: 19.9 cr, 50.3M tokens/1000cr (máxima potencia)
   # ──────────────────────────────────────────────────────────────
 
   tiers:
 
     # fast: subagentes, tareas rutinarias, triage, memory search, NL→schedule
-    # Principal: Mimo V2.6 Flash — más barato (0.6 cr típico), omnimodal, tool+reasoning
-    # Fallback: DeepSeek V4 Flash — general-purpose, vision, tool+reasoning (1.1 cr)
+    #
+    # Principal: claude-haiku-5-5 — más barato de la flota (≈0.5 cr/1M tokens)
+    #   → 1,953M tokens por 1,000cr, 128k context, tool+reasoning+vision+audio
+    #
+    # Fallback 1: deepseek-v4-flash (4.1-1214) — muy eficiente y potente
+    #   → 930M tokens por 1,000cr, 1M context, tool+reasoning+vision
+    #   → Mejor calidad para código que Haiku, aún así muy barato (1.1 cr)
+    #
+    # Fallback 2: mimo-v2.6-flash — omnimodal (text+image+audio)
+    #   → 1,666M tokens por 1,000cr, 1M context
+    #   → Útil cuando se necesita multimodalidad
     fast:
       provider: openai
-      model: "mimo-v2.6-flash"
+      model: "claude-haiku-5-5"    # más barato: 0.5 cr/1M, 1,953M tokens/1000cr
       fallbacks:
         - provider: openai
-          model: "deepseek-v4-flash"
+          model: "deepseek-v4-flash"  # 4.1-1214, 1.1 cr, 930M tokens/1000cr, 1M ctx
+        - provider: openai
+          model: "mimo-v2.6-flash"   # omnimodal, 0.6 cr, 1,666M tokens/1000cr, 1M ctx
       price:
-        input_per_mtok: 0.000182    # 7 cr * 0.026€
-        output_per_mtok: 0.00364    # 14 cr * 0.026€
+        input_per_mtok: 0.000108    # 5 cr * 0.026€ (Haiku 5.5)
+        output_per_mtok: 0.000554   # 25 cr * 0.026€
+      requests_per_minute: 120
+      max_tokens: 4096
+
+    # strong: orchestrator, goal critic, code review, security audit, refactor complejo
+    #
+    # Principal: qwen4-max — ILIMITADO (sin límite de tokens)
+    #   → Ideal para code review extenso, documentation, análisis largo
+    #   → 1M context, 14.3 cr/1M tokens típico
+    #
+    # Fallback 1: glm5.4 — siempre reasoning, más barato (7.2 cr/1M típico)
+    #   → 139M tokens por 1,000cr, 1M context
+    #   → Siempre hace reasoning (no se puede desactivar)
+    #
+    # Fallback 2: deepseek-v4-pro — good ratio coste/calidad (10 cr/1M típico)
+    #   → 99.9M tokens por 1,000cr, 1M context
+    #   → Especializado en coding agents y long-horizon
+    strong:
+      provider: openai
+      model: "qwen4-max"            # ILIMITADO ← game changer para code review
+      fallbacks:
+        - provider: openai
+          model: "glm5.4"           # 7.2 cr/1M, 139M tokens/1000cr, always reasoning
+        - provider: openai
+          model: "deepseek-v4-pro"  # 10.0 cr/1M, 99.9M tokens/1000cr, coding
+      price:
+        input_per_mtok: 0.001579    # 70.65 cr * 0.026€ (Qwen 4 Max)
+        output_per_mtok: 0.004478   # 212 cr * 0.026€
       requests_per_minute: 60
       max_tokens: 8192
 
-    # strong: orchestrator, goal critic, code review, security audit, refactor complejo
-    # Principal: GLM 5.3 — diseñado específicamente para "coding agents and long-horizon"
-    # Fallback: DeepSeek V4 Pro — mejor ratio coste/calidad large (7.7 cr, 35% menos que Qwen)
-    strong:
-      provider: openai
-      model: "glm5.3"
-      fallbacks:
-        - provider: openai
-          model: "deepseek-v4-pro"
-      price:
-        input_per_mtok: 0.03198     # 49 cr * 0.026€
-        output_per_mtok: 0.04000    # 154 cr * 0.026€
-      requests_per_minute: 30
-      max_tokens: 8192
-
     # ultra: máxima complejidad (solo si strong no basta)
-    # Principal: Kimi K3.1 Pro — frontier reasoning
-    # Fallback: GPT 6 Astra — si se necesita
+    #
+    # Principal: gpt-6.1-sol — frontier reasoning a coste razonable (10.2 cr/1M)
+    #   → 97.6M tokens por 1,000cr, 1M context
+    #   → Mejor relación calidad/precio del tier ultra
+    #
+    # Fallback 1: kimi-k3.1-pro — frontier reasoning (19.9 cr/1M, el más caro)
+    #   → 50.3M tokens por 1,000cr, 1M context
+    #   → Moonshot's frontier model para agents y coding
+    #
+    # Fallback 2: gpt-6-astra — máximo GPT (51.2 cr/1M, extremadamente caro)
+    #   → Solo si nada más funciona
     ultra:
       provider: openai
-      model: "kimi-k3.1-pro"
+      model: "gpt-6.1-sol"
       fallbacks:
         - provider: openai
-          model: "gpt-6-astra"
+          model: "kimi-k3.1-pro"
         - provider: openai
-          model: "claude-opus-5.5"
+          model: "gpt-6-astra"
       price:
-        input_per_mtok: 0.05190     # 19.9 cr * 0.026€ (aprox.)
-        output_per_mtok: 0.15600    # 6 cr * 0.026€ / token (ajustar según uso real)
+        input_per_mtok: 0.001579    # 100 cr * 0.026€ (Sol)
+        output_per_mtok: 0.007800   # 500 cr * 0.026€
       requests_per_minute: 10
       max_tokens: 8192
 
   # ──────────────────────────────────────────────────────────────
-  # BUDGETS — límites de gasto
+  # BUDGETS — límites de gasto (medidos)
+  #
+  # Con 9,933.7 créditos restantes:
+  #   Ligero (95% fast):   ~3 cr/session → ~3,300 sessions
+  #   Balanceado (90/8/2): ~5 cr/session → ~2,000 sessions
+  #   Heavy (70/25/5):     ~15 cr/session → ~660 sessions
   # ──────────────────────────────────────────────────────────────
 
   budgets:
@@ -88,16 +144,6 @@ models:
   # ──────────────────────────────────────────────────────────────
   # ASIGNACIÓN POR SKILL — overrides por skill
   # ──────────────────────────────────────────────────────────────
-  #
-  # model_tier en frontmatter de SKILL.md:
-  #   model_tier: fast        # subagentes usan este tier
-  #   model_tier: strong      # subagentes necesitan modelo fuerte
-  #
-  # judge.model_tier en goals.yaml o frontmatter:
-  #   judge:
-  #     model_tier: strong    # goal critic usa este tier
-  #
-  # max_steps: limitar pasos para tasks cost-optimizadas
 
   defaults:
     model_tier: fast
