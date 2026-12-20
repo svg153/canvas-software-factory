@@ -1,0 +1,102 @@
+# Kojo Runtime Settings — models.yaml
+#
+# Este archivo muestra cómo configurar los tiers de modelos vía settings/models
+# (org-wide, operator role). Kojo lee estas configuraciones al arrancar.
+#
+# Aplicar con: kojo config apply --file settings/models.yaml
+# O editar directamente la configuración runtime de Kojo en el dashboard.
+
+settings:
+  models:
+    # Tiers definidos por el usuario — se aplican a todos los ops
+    tiers:
+      fast:
+        # Subagentes, tareas rutinarias
+        provider: openai
+        model: "mimo-v2.6-flash"
+        fallbacks:
+          - provider: openai
+            model: "deepseek-v4-flash"
+        price:
+          input_per_mtok: 0.000182
+          output_per_mtok: 0.00364
+        requests_per_minute: 60
+        max_tokens: 8192
+
+      strong:
+        # Orchestrator, goal critic, code review
+        provider: openai
+        model: "glm5.3"
+        fallbacks:
+          - provider: openai
+            model: "deepseek-v4-pro"
+        price:
+          input_per_mtok: 0.03198
+          output_per_mtok: 0.04000
+        requests_per_minute: 30
+        max_tokens: 8192
+
+      ultra:
+        # Tareas de máxima complejidad
+        provider: openai
+        model: "kimi-k3.1-pro"
+        fallbacks:
+          - provider: openai
+            model: "gpt-6-astra"
+          - provider: openai
+            model: "claude-opus-5.5"
+        price:
+          input_per_mtok: 0.05190
+          output_per_mtok: 0.15600
+        requests_per_minute: 10
+        max_tokens: 8192
+
+    # Defaults globales
+    defaults:
+      model_tier: fast
+      judge:
+        model_tier: strong
+      max_steps: 50
+
+    # Budgets globales
+    budgets:
+      per_session_usd: 25
+      per_day_usd: 150
+
+# ───────────────────────────────────────────────────────────────
+# OVERRIDES POR SKILL (ejemplo)
+# ───────────────────────────────────────────────────────────────
+#
+# Para sobrescribir el tier default de una skill específica:
+#
+# skills:
+#   software-factory:
+#     model_tier: fast          # subagentes → fast (override si se quiere)
+#     judge:
+#       model_tier: strong      # goal critic → strong
+#     max_steps: 100
+#
+#   debug-mode:
+#     model_tier: strong        # subagentes → strong (necesitan reasoning)
+#     judge:
+#       model_tier: strong
+#     max_steps: 30
+
+# ───────────────────────────────────────────────────────────────
+# RECOMENDACIONES POR TIPO DE WORKSPACE
+# ───────────────────────────────────────────────────────────────
+#
+# Monorepo grande (>100k líneas):
+#   - strong → glm5.3 (1M context, maneja el tree entero)
+#   - fast → mimo-v2.6-flash (para tareas aisladas)
+#
+# Microservicios (<10k líneas):
+#   - strong → deepseek-v4-pro (menos contexto necesario, más barato)
+#   - fast → glm5.3-flash (caché alta, buen ratio)
+#
+# Proyectos con UI/figma:
+#   - strong → glm5.3 (vision para screenshots)
+#   - fast → mimo-v2.6-flash (omnimodal: text+image+audio)
+#
+# Solo lectura (auditoría):
+#   - fast → qwen3.8-flash (256k context, no necesita tool calling)
