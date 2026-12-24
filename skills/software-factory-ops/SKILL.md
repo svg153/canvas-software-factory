@@ -5,6 +5,13 @@ license: "MIT"
 metadata:
   author: "svg153"
   version: "1.0"
+# Kojo model routing
+# model_tier: fast → subagentes usan Mimo V2.6 Flash (0.6 cr típico)
+# judge.model_tier: strong → goal critic usa GLM 5.3 (11.5 cr)
+model_tier: fast
+judge:
+  model_tier: strong
+max_steps: 80
 ---
 
 # Software Factory — Playbook operativo (cómo se trabaja de verdad)
