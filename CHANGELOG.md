@@ -17,6 +17,16 @@ Convención CHANGELOG (estilo Keep a Changelog, issue #224):
 
 ### Fixed
 
+- **Closed GitHub issues no longer get re-dispatched (#482)**: `unclaimedIssues`
+  lacked an open/closed gate, so an issue closed on GitHub whose delivery
+  evidence was stale or missing (`blocked`, `failed`, or absent) stayed
+  claimable and the runner kept emitting `implement` work orders for it.
+  `classifyDelivery` now persists `issueState` (the issue's GitHub state) into
+  the delivery evidence, `unclaimedIssues` skips issues with
+  `delivery.issueState === "closed"`, and `refreshDeliveryEvidence` accepts
+  `extraNumbers` so claimable issues that no task references also get their
+  evidence refreshed on the first `sf next` call. Regression tests in
+  `runner/test/issue-482.test.mjs`.
 - **`audit` accepts both argument orders (#453 Phase E demo)**: work orders have
   historically emitted `sf audit record <repo> --axis …` (subcommand before the
   repo path) while the CLI parser only accepted the canonical `sf audit <repo>
