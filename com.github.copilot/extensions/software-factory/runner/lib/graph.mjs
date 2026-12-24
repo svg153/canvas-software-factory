@@ -41,6 +41,11 @@ export function unclaimedIssues(state) {
     // #174: una issue ya entregada (merge verificado) no se vuelve a reclamar,
     // aunque el bookkeeping de la tarea se haya perdido (crash/restart).
     if (issue.delivery?.state === "merged") return false;
+    // #482: issue cerrada en GitHub con evidencia reciente = trabajo ya entregado o
+    // cerrado a propósito. Sin este gate, una issue cerrada cuya evidencia sea
+    // stale/ausente (`blocked`, `failed` o sin delivery) seguía reclamable y el
+    // runner re-despachaba work orders de implement sobre issues cerradas.
+    if (issue.delivery?.issueState === "closed") return false;
     const task = latest.get(Number(issue.number));
     return !task || task.status === "failed";
   });

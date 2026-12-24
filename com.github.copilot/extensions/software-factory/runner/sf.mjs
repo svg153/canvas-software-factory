@@ -650,6 +650,14 @@ async function cmdNext() {
       // #358: ancla las notas previas para poder trasladar solo lo añadido en esta
       // ejecución al persistir bajo lock (ver persistDeliveryEvidence).
       const notesBeforeDelivery = state0.notes || "";
+      // #482: además de las dependencias referenciadas, refresca las issues
+      // reclamables para detectar `issueState: closed` (la caché TTL acota el coste;
+      // el cap `maxIssues` acota las llamadas por invocación).
+      const claimableExtras = new Set(
+        claimableIssues(state0)
+          .map((i) => Number(i.number))
+          .filter((n) => Number.isInteger(n) && n > 0),
+      );
       const delivery = await refreshDeliveryEvidence(state0, {
         slug,
         runGh: gh,
@@ -658,6 +666,7 @@ async function cmdNext() {
         // llamadas `gh` en cada invocación del bucle (solo puede retrasar, nunca liberar
         // sin evidencia). `SF_DELIVERY_TTL_MS=0` fuerza a releer siempre.
         maxAgeMs: deliveryTtlMs(),
+        extraNumbers: claimableExtras,
         checkContained: (sha) => isCommitInBase(repoPath, sha, targetBase),
         nonCodeFor: (it) => isNonCodeIssue(it),
         onNote: (msg) => {
