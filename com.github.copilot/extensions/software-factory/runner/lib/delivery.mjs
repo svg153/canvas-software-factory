@@ -155,6 +155,10 @@ export function classifyDelivery({
   const reason = typeof issue.stateReason === "string" ? issue.stateReason : null;
   const base = {
     targetBase,
+    // #482: estado GitHub de la issue. El gate de implement usa esto para no
+    // reclamar issues cerradas aunque su evidencia sea `blocked`/`failed`
+    // (cerrada sin merge verificado no es trabajo pendiente).
+    issueState: state,
     nonCode: nonCode === true,
     prs: Array.isArray(prs) ? prs.length : 0,
     failures: Array.isArray(failures) ? failures.slice() : [],
@@ -344,9 +348,10 @@ export async function readIssueDelivery(
   };
 }
 
-// Issues del run que son objetivo de alguna dependencia (las únicas cuya
-// evidencia decide si se desbloquea trabajo). Ordenadas por número.
-export function selectDeliveryTargets(issues, { maxIssues = 50 } = {}) {
+// Issues del run que son objetivo de alguna dependencia, más los números extra
+// que el llamador añada (#482: las issues reclamables, para detectar issueState
+// closed sin esperar a que aparezcan en un depends_on). Ordenadas por número.
+export function selectDeliveryTargets(issues, { maxIssues = 50, extraNumbers = null } = {}) {
   const list = Array.isArray(issues) ? issues : [];
   const referenced = new Set();
   for (const it of list) {
@@ -355,8 +360,16 @@ export function selectDeliveryTargets(issues, { maxIssues = 50 } = {}) {
       if (Number.isInteger(n) && n > 0) referenced.add(n);
     }
   }
+  const extras =
+    extraNumbers instanceof Set
+      ? extraNumbers
+      : new Set(Array.isArray(extraNumbers) ? extraNumbers : []);
   const targets = list
-    .filter((it) => Number.isInteger(Number(it?.number)) && referenced.has(Number(it.number)))
+    .filter(
+      (it) =>
+        Number.isInteger(Number(it?.number)) &&
+        (referenced.has(Number(it.number)) || extras.has(Number(it.number))),
+    )
     .sort((a, b) => Number(a.number) - Number(b.number));
   return targets.slice(0, Math.max(1, Number(maxIssues) || 50));
 }
@@ -379,12 +392,14 @@ export async function refreshDeliveryEvidence(
     onNote = () => {},
     maxIssues = 50,
     maxAgeMs = 0,
+    // #482: números extra a refrescar además de los referenciados en depends_on.
+    extraNumbers = null,
     concurrency = DEFAULT_CONCURRENCY,
     now = () => new Date().toISOString(),
   } = {},
 ) {
   const issues = Array.isArray(state?.issues) ? state.issues : [];
-  const targets = selectDeliveryTargets(issues, { maxIssues });
+  const targets = selectDeliveryTargets(issues, { maxIssues, extraNumbers });
   const checkedAt = Date.now();
   const isFresh = (it) => {
     if (!(Number(maxAgeMs) > 0)) return false;
