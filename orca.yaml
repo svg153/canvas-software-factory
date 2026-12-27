@@ -1,0 +1,10 @@
+# Orca workspace configuration for svg153/canvas-software-factory.
+# Node; dependencias con package-lock.json en raiz.
+scripts:
+  setup: "npm ci --no-audit --no-fund"
+  archive: "echo Workspace archived"
+setupAgentStartupPolicy: wait-for-setup
+defaultTabs:
+  - title: Agent
+  - title: Git status
+    command: git status --short
