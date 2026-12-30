@@ -360,3 +360,16 @@ runner and has its own release cadence. It can still be listed from a marketplac
 (`marketplace.json`) like sibling plugins. MIT licensed, except the vendored
 Agent Plugins schema under `tools/schemas/` which is Apache-2.0 (see
 `tools/schemas/NOTICE.md`).
+
+[![CI](https://github.com/svg153/canvas-software-factory/actions/workflows/ci.yml/badge.svg)](https://github.com/svg153/canvas-software-factory/actions/workflows/ci.yml)
+
+## Architecture
+
+```mermaid
+flowchart TB
+  subgraph factory[Software Factory pipeline]
+    D[Discovery] --> P[GSD plan] --> G[Grill / review] --> I[Issues + Project] --> IM[Implement] --> R[Review round]
+  end
+  I --> W[Worktrees / agents]
+  R --> M[Merge + release]
+```
