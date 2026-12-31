@@ -1,0 +1,54 @@
+{
+  "phases": [
+    {
+      "id": "discover",
+      "kind": "agent"
+    },
+    {
+      "id": "plan",
+      "kind": "agent"
+    },
+    {
+      "id": "approve",
+      "kind": "human"
+    },
+    {
+      "id": "implement",
+      "kind": "agent"
+    },
+    {
+      "id": "review",
+      "kind": "check"
+    },
+    {
+      "id": "deliver",
+      "kind": "delivery"
+    }
+  ],
+  "edges": [
+    [
+      "discover",
+      "plan"
+    ],
+    [
+      "plan",
+      "approve"
+    ],
+    [
+      "approve",
+      "implement"
+    ],
+    [
+      "implement",
+      "review"
+    ],
+    [
+      "review",
+      "deliver"
+    ],
+    [
+      "implement",
+      "deliver"
+    ]
+  ]
+}
