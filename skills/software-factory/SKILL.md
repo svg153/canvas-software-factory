@@ -5,6 +5,13 @@ description: >
   plan GSD → grill-me → creación de issues + GitHub Project → implementación →
   revisión/auditoría, en rounds. Úsala cuando el usuario pida "lanza la fábrica",
   "software factory", o al recibir un prompt de arranque del canvas Software Factory.
+# Kojo model routing
+# model_tier: fast → subagentes usan Mimo V2.6 Flash (0.6 cr típico)
+# judge.model_tier: strong → goal critic usa GLM 5.3 (11.5 cr)
+model_tier: fast
+judge:
+  model_tier: strong
+max_steps: 100
 ---
 
 # Software Factory — bucle de mejora autónoma

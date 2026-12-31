@@ -1,0 +1,90 @@
+# Goals YAML — Ejemplo de asignación de model_tier para judges
+#
+# Este archivo muestra cómo configurar judge.model_tier en goals para el bucle
+# Software Factory. Cada goal tiene un judge que evalúa si se ha completado.
+#
+# Regla general:
+#   - goals de implementación → judge.model_tier: strong (verificación estricta)
+#   - goals de descubrimiento → judge.model_tier: fast (verificación rápida)
+#   - goals de auditoría → judge.model_tier: strong (verificación profunda)
+
+goals:
+  - id: discover-deep
+    name: "Discover deudas técnicas profundas"
+    model_tier: fast
+    judge:
+      model_tier: strong
+      prompt: "Verifica que las 10 debilidades tienen evidencia archivo:línea y priorización P1/P2/P3"
+    max_steps: 30
+
+  - id: plan-gsd
+    name: "Plan GSD a nivel roadmap"
+    model_tier: strong
+    judge:
+      model_tier: strong
+      prompt: "Verifica grafo de dependencias: sin ciclos, orden topológico, olas wave1/2/3"
+    max_steps: 40
+
+  - id: grill-me
+    name: "Grill autocrítica"
+    model_tier: strong
+    judge:
+      model_tier: strong
+      prompt: "Verifica que la autocrítica incluye: objeción, respuesta, opción recomendada"
+    max_steps: 20
+
+  - id: implement-feature
+    name: "Implementar feature"
+    model_tier: fast
+    judge:
+      model_tier: strong
+      prompt: "Verifica: PR Closes #N (inglés), build/lint/tests passing, sin conflictos"
+    max_steps: 50
+
+  - id: code-review
+    name: "Code review de PRs"
+    model_tier: fast
+    judge:
+      model_tier: strong
+      prompt: "Verifica que la review cubre: seguridad, tests, rendimiento, legibilidad"
+    max_steps: 30
+
+  - id: security-review
+    name: "Security audit"
+    model_tier: fast
+    judge:
+      model_tier: strong
+      prompt: "Verifica tabla de seguridad con severidad (CRITICAL/HIGH/MEDIUM/LOW) y evidencias"
+    max_steps: 30
+
+  - id: refactor-module
+    name: "Refactor módulo compartido"
+    model_tier: strong
+    judge:
+      model_tier: strong
+      prompt: "Verifica: no romper consumers, tests passing, cobertura mantenida"
+    max_steps: 40
+
+  - id: update-docs
+    name: "Actualizar documentación"
+    model_tier: fast
+    judge:
+      model_tier: fast
+      prompt: "Verifica que la docs menciona las APIs/cambios relevantes"
+    max_steps: 15
+
+  - id: fix-bug-simple
+    name: "Fix bug simple"
+    model_tier: fast
+    judge:
+      model_tier: fast
+      prompt: "Verifica: bug reproduzible antes del fix, tests passing después"
+    max_steps: 20
+
+  - id: optimize-performance
+    name: "Optimización de rendimiento"
+    model_tier: strong
+    judge:
+      model_tier: strong
+      prompt: "Verifica: benchmark antes/después, no regressions, perfilado con data"
+    max_steps: 35
